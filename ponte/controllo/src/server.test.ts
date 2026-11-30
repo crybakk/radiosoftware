@@ -201,6 +201,21 @@ describe('pagine: player pubblico su / e pannello su /dashboard', () => {
       expect(h.status).toBe(200)
       expect(h.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
     }
+    // vecchi indirizzi pubblici di AzuraCast (nome breve predefinito "radio", oppure 1)
+    for (const [from, to] of [['/public/radio', '/'], ['/public/1/', '/'], ['/public/radio/history', '/'], ['/public/radio/podcasts', '/podcast.html']]) {
+      const r = await fetch(base + from, { redirect: 'manual' })
+      expect(r.status).toBe(302)
+      expect(r.headers.get('location')).toBe(to)
+    }
+    const emb = await fetch(`${base}/public/radio/embed`)
+    expect(emb.status).toBe(200)
+    expect(emb.headers.get('content-security-policy')).toContain('frame-ancestors *')
+    expect(await emb.text()).toContain('/player.js')
+    const pls = await fetch(`${base}/public/radio/playlist.pls`)
+    expect(pls.headers.get('content-type')).toBe('audio/x-scpls')
+    expect(await pls.text()).toContain('[playlist]')
+    expect(await (await fetch(`${base}/public/1/playlist.m3u`)).text()).toContain('#EXTM3U')
+    expect((await fetch(`${base}/public/altra`, { redirect: 'manual' })).status).toBe(404)
     for (const [from, to] of [['/index.html', '/dashboard'], ['/ascolta.html', '/'], ['/player.html', '/']]) {
       const r = await fetch(base + from, { redirect: 'manual' })
       expect(r.status).toBe(302)
@@ -500,6 +515,56 @@ describe('titolo in onda (/api/nowplaying)', () => {
     const np = await (await fetch(`${base}/api/nowplaying/1`)).json()
     expect(np.live.is_live).toBe(true)
     expect(np.now_playing.song.title).toBe('Prima')
+  }, 20_000)
+})
+
+describe('altri indirizzi pubblici di AzuraCast (per le app)', () => {
+  it('stazioni, stazione, palinsesto, stato, ora, vecchio ascolto e titolo in diretta (SSE)', async () => {
+    const { port } = await startServer({ RICONOSCIMENTO: 'no', DOMINIO: 'radio.test', ICECAST_MOUNT: '/listen/radio/radio.mp3' })
+    const base = `http://127.0.0.1:${port}`
+    const list = await (await fetch(`${base}/api/stations`)).json()
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ id: 1, shortcode: 'radio', listen_url: 'https://radio.test/listen/radio/radio.mp3' })
+    expect(await (await fetch(`${base}/api/station/1`)).json()).toMatchObject({ shortcode: 'radio' })
+    expect((await fetch(`${base}/api/station/altra`)).status).toBe(404)
+    expect(await (await fetch(`${base}/api/station/radio/schedule`)).json()).toEqual([])
+    expect((await (await fetch(`${base}/api/status`)).json()).online).toBe(true)
+    expect(typeof (await (await fetch(`${base}/api/time`)).json()).timestamp).toBe('number')
+    const old = await fetch(`${base}/radio/8000/radio.mp3`, { redirect: 'manual' })
+    expect(old.status).toBe(302)
+    expect(old.headers.get('location')).toBe('https://radio.test/listen/radio/radio.mp3')
+    // SSE: il primo messaggio porta il titolo in onda
+    const ac = new AbortController()
+    const sse = await fetch(`${base}/api/live/nowplaying/sse?cf_connect=${encodeURIComponent('{"subs":{"station:radio":{"recover":true}}}')}`, { signal: ac.signal })
+    expect(sse.headers.get('content-type')).toBe('text/event-stream')
+    const reader = sse.body!.getReader()
+    const { value } = await reader.read()
+    const msg = JSON.parse(new TextDecoder().decode(value).replace(/^data: /, ''))
+    expect(msg.connect.subs['station:radio'].publications[0].data.np.station.shortcode).toBe('radio')
+    ac.abort()
+    expect((await fetch(`${base}/api/live/nowplaying/sse?cf_connect=${encodeURIComponent('{"subs":{"station:altra":{}}}')}`)).status).toBe(404)
+  }, 20_000)
+})
+
+describe('utenti DJ delle dirette esterne', () => {
+  it('l\'amministratore crea il DJ, Liquidsoap chiede l\'accesso e in onda c\'è il suo nome', async () => {
+    const { port, internal } = await startServer({ RICONOSCIMENTO: 'no', ESTERNA_PORTA: '8005', DOMINIO: 'radio.test' })
+    const base = `http://127.0.0.1:${port}`
+    const admin = await login(port, 'admin', 'adminadmin')
+    const headers = { Cookie: admin.cookie!, 'Content-Type': 'application/json' }
+    const r = await (await fetch(`${base}/api/dj`, { method: 'POST', headers, body: JSON.stringify({ azione: 'nuovo', nome: 'marco' }) })).json()
+    expect(r).toMatchObject({ server: 'radio.test', porta: 8005, mount: '/', djs: [{ name: 'marco' }] })
+    const accesso = (user: string, password: string) =>
+      fetch(`http://127.0.0.1:${internal}/internal/esterna-accesso`, { method: 'POST', body: JSON.stringify({ user, password, address: '1.2.3.4' }) })
+    expect((await accesso('marco', 'sbagliata')).status).toBe(403)
+    expect((await accesso('source', `marco:${r.nuovo.password}`)).status).toBe(200)
+    await fetch(`http://127.0.0.1:${internal}/internal/event`, { method: 'POST', body: JSON.stringify({ kind: 'esterna_collegata', detail: '' }) })
+    const np = await (await fetch(`${base}/api/nowplaying/1`)).json()
+    expect(np.live).toMatchObject({ is_live: true, streamer_name: 'marco' })
+    // chi non è amministratore non vede i DJ
+    expect((await fetch(`${base}/api/dj`)).status).toBe(401)
+    const del = await (await fetch(`${base}/api/dj`, { method: 'POST', headers, body: JSON.stringify({ azione: 'elimina', nome: 'marco' }) })).json()
+    expect(del.djs).toEqual([])
   }, 20_000)
 })
 

@@ -136,6 +136,10 @@ Pagine per gli ascoltatori (servite dal controllo, dietro Caddy):
   `copertine/` nella cartella dati e le serve da `/api/copertina/<chiave>.jpg`, anche nell'`/api/nowplaying`
   per l'app;
 - `https://<dominio>/podcast.html`: programmi e puntate on demand (solo ascolto in streaming).
+- vecchi indirizzi di AzuraCast: `/public/<nome breve>` (e `/public/1`) porta al player, `/public/<nome breve>/embed`
+  è il player da mettere in un riquadro (`<iframe>`) di un altro sito, `/public/<nome breve>/playlist.pls|m3u` dà la
+  playlist e `/public/<nome breve>/podcasts` porta alle puntate. Per i vecchi link il nome breve deve essere quello
+  che c'era su AzuraCast.
 
 ## Programmi e puntate on demand
 
@@ -165,7 +169,23 @@ Statistiche degli ascoltatori: ogni minuto il controllo legge l'Icecast principa
 `ICECAST_ESTERNO_ADMIN_UTENTE`/`ICECAST_ESTERNO_ADMIN_PASSWORD`); i dati restano un anno nella cartella dati
 `ascoltatori/`. Si vedono dal pannello (Ascoltatori) e dalla regia; `GET /api/ascoltatori?periodo=giorno|settimana&data=AAAA-MM-GG`.
 
+Altri indirizzi pubblici di AzuraCast, per le app che li usano: `GET /api/stations`, `/api/station/<nome breve>`,
+`/api/station/<nome breve>/schedule` (fasce dei programmi visibili, `?days=` fino a 30), `/api/nowplaying/<nome breve>/art`
+(rimanda alla copertina in onda), `/api/status`, `/api/time`, `/api/live/nowplaying/sse?cf_connect=…` (titolo in onda in
+diretta, messaggi come Centrifugo di AzuraCast) e il vecchio ascolto con la porta `/radio/8000/<file>` (rimanda a
+`ASCOLTO_URL`). Il websocket `/api/live/nowplaying/websocket` non c'è. Le richieste senza accesso a indirizzi `/api/`
+sconosciuti finiscono nel registro come `[api sconosciuta]`, per scoprire cosa cerca un'app.
+
 Il nome breve si imposta dal pannello (Programmi → Impostazioni); al posto del nome breve va bene anche `1`.
+
+Puntate che non nascono dalle registrazioni del ponte (`src/importaPuntate.ts`):
+
+- `PUT /api/puntate/carica?programma=&titolo=&descrizione=&data=AAAA-MM-GG` (conduttori, dal pannello): qualsiasi file
+  audio fino a 2 GB; gli MP3 restano come sono, gli altri diventano MP3 a 128 kbit/s con ffmpeg; la puntata è subito
+  pubblicata.
+- **Importa da AzuraCast** (Programmi → Impostazioni, amministratori): legge `/api/station/1/public/podcasts` e le
+  puntate del vecchio server, scarica audio e copertine e tiene gli stessi identificativi (gli indirizzi delle API
+  restano uguali). In sottofondo, con l'avanzamento nel pannello; programmi e puntate già presenti si saltano.
 Non c'è il feed RSS (niente Spotify o Apple Podcasts).
 
 ## Icecast secondario
@@ -304,8 +324,14 @@ Se la diretta cade il ponte riprova da solo (fino a 5 volte di seguito) e manda 
 Nell'app che usavi per collegarti come DJ ad AzuraCast (BUTT, Larix, Luci Live o simili, in modalità Icecast)
 metti:
 
-- **server**: il dominio; **porta**: `ESTERNA_PORTA` (9010);
-- **mount**, **utente** e **password**: `ESTERNA_MOUNT`, `ESTERNA_UTENTE`, `ESTERNA_PASSWORD`.
+- **server**: il dominio; **porta**: `ESTERNA_PORTA` (9010; 8005 se si vuole la stessa porta DJ di AzuraCast);
+- **mount**: `ESTERNA_MOUNT`;
+- **utente** e **password**: quelli del DJ, creati nel pannello (☰ → Utenti → DJ delle dirette esterne), come gli
+  "streamer" di AzuraCast. Liquidsoap chiede al controllo se accettare ogni collegamento
+  (`POST /internal/esterna-accesso`, `src/djUtenti.ts`): password con scrypt in `dj.json` nella cartella dati, 10
+  tentativi sbagliati dallo stesso indirizzo = 5 minuti di blocco. Come AzuraCast, con utente `source` o vuoto si può
+  scrivere `nome:password` nella password. Il vecchio utente unico `ESTERNA_UTENTE`/`ESTERNA_PASSWORD` vale ancora se
+  la password è compilata. Il nome del DJ va nella notifica e in `live.streamer_name` di `/api/nowplaying`.
 
 Quando l'app si collega, il ponte passa alla diretta esterna con una breve dissolvenza; quando si scollega
 torna alla regia (o alla musica di riserva). Le due cose arrivano anche come notifica. Nel frattempo la regia

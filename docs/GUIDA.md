@@ -300,32 +300,40 @@ il tasto **🎧 Ascolta chi è fuori (solo tu)**: lo senti solo tu, non va alla 
 
 ### Con un'app Icecast (BUTT, Larix…)
 
-**Cosa ti serve:** l'app, internet (anche quella del telefono) e questi dati:
+**Cosa ti serve:** l'app, internet (anche quella del telefono) e i **tuoi dati da DJ**: ognuno ha il suo nome e
+la sua password, che ti dà un amministratore della radio.
 
 | Nell'app | Cosa scrivere |
 |---|---|
 | Tipo di server | **Icecast** |
 | Server (indirizzo) | l'indirizzo della radio, oggi `player.radioattivainformazione.it` (senza `https://`) |
-| Porta | **9010** |
+| Porta | quella che ti dà l'amministratore (per la nostra radio **8005**, come su AzuraCast) |
 | Mount (punto di montaggio) | **/** (una barra sola) |
-| Utente | **esterna** |
-| Password | quella delle dirette esterne (vedi sotto) |
+| Utente | il tuo nome da DJ |
+| Password | la tua password da DJ |
 
-Mount e utente si vedono anche nel pannello: menu **☰** → **Impostazioni server** → **Dirette esterne**.
+Se l'app non ha il campo **Utente**, nel campo **Password** scrivi nome e password uniti dai due punti, per esempio
+`marco:abcd2345efgh`.
 
-![Dirette esterne nelle impostazioni del server](immagini/pannello-esterne.png)
+**Per gli amministratori: creare i DJ.** Nel pannello apri il menu **☰** → **Utenti** e, in fondo, **DJ delle
+dirette esterne**:
 
-**Dove trovo la password?** L'ha stampata l'installazione del server, al punto 5 ("Dirette esterne"). Nel pannello
-le password non si vedono: se non la ricordi, scrivine una nuova nel campo **Password** (con 👁 vedi cosa
-scrivi), premi **Salva e applica** e mettila nell'app. Attenzione: salvando, la radio resta muta per qualche
-secondo, quindi fallo quando non sei in diretta. Si scrive una volta sola nell'app, poi resta salvata.
+1. scrivi il nome del DJ (senza spazi, per esempio `marco`) e premi **Crea DJ**;
+2. compaiono tutti i dati da mettere nell'app, con la password scelta dal server: premi **Copia** (o **Invia…** dal
+   telefono) e mandali al DJ. La password si vede **solo adesso**;
+3. se il DJ la perde, premi **Nuova password** accanto al suo nome: la vecchia smette di funzionare. **Elimina**
+   toglie il DJ.
+
+La porta si cambia in **☰** → **Impostazioni server** → **Avanzate** → **Porta delle dirette esterne** (va aperta
+anche sul router). Il vecchio utente unico `esterna` con la sua password continua a funzionare finché la password in
+**Impostazioni server** → **Dirette esterne** non è vuota.
 
 ### Con BUTT (computer)
 
 1. Apri BUTT → **Settings** → scheda **Main** → sotto **Server** premi **ADD**.
-2. Compila: **Name** "Radio" (un nome a piacere), **Address** l'indirizzo della radio, **Port** 9010,
-   **Password** la password, **Type** IceCast, **IceCast mountpoint** `/`, **IceCast user** `esterna`. Premi
-   **ADD**.
+2. Compila: **Name** "Radio" (un nome a piacere), **Address** l'indirizzo della radio, **Port** la porta,
+   **Password** la tua password da DJ, **Type** IceCast, **IceCast mountpoint** `/`, **IceCast user** il tuo nome da
+   DJ. Premi **ADD**.
 3. Nella scheda **Audio** scegli il microfono o il mixer da cui arriva il suono.
 4. Quando vuoi andare in onda premi **▶** (play) nella finestra di BUTT. Per uscire premi **■**.
 
@@ -901,6 +909,26 @@ rivedere** (e arriva una notifica):
    **Fine qui** (oppure scrivi gli orari, es. `0:02:30`). **Ascolta l'inizio** e **Ascolta la fine** fanno sentire
    i tagli;
 2. scrivi titolo e descrizione e premi **Pubblica**. Se non serve, **Elimina**.
+
+**Caricare una puntata registrata fuori (conduttori e amministratori).** Se hai registrato una puntata col
+telefono, in un altro studio o con un altro programma, nel pannello apri **Programmi** e usa il riquadro **Carica una
+puntata registrata fuori**:
+
+1. scegli il **programma**;
+2. scegli il **file audio** (MP3, WAV, M4A e gli altri formati audio vanno bene, fino a 2 GB);
+3. se vuoi scrivi **titolo**, **data** e **descrizione** (senza titolo si usa nome del programma e data);
+4. premi **Carica e pubblica**: la puntata si sente subito nella pagina dei podcast e nell'app.
+
+**Passare da AzuraCast (amministratori, una volta sola).** In **Programmi** → **Impostazioni**:
+
+1. nel **Nome breve della stazione** scrivi quello che c'era su AzuraCast, così i vecchi indirizzi continuano a
+   funzionare;
+2. in **Importa da AzuraCast** controlla l'indirizzo del vecchio server e premi **Importa da AzuraCast**. Il server
+   copia tutti i programmi pubblici con copertina, descrizione e puntate; sotto il pulsante si vede a che punto è.
+   Va fatto **prima di spegnere AzuraCast**. Si può ripetere: quello che c'è già si salta.
+
+Anche i vecchi indirizzi della pagina pubblica di AzuraCast (`/public/<nome breve>`, il riquadro
+`/public/<nome breve>/embed` messo nei siti e le playlist `.pls` e `.m3u`) portano alle pagine nuove.
 
 Sotto ogni programma ci sono le puntate: **▶** per ascoltarle, **Modifica**, **Ritira** (sparisce ma il file resta;
 **Ripubblica** la rimette), **Elimina**. Le puntate non scadono. A 128 kbps un'ora occupa circa 58 MB (la qualità

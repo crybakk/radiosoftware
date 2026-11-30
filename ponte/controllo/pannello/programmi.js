@@ -82,6 +82,8 @@ function drawProgs(s) {
     f.station.value = s.settings.station
     f.marginMinutes.value = s.settings.marginMinutes
   }
+  drawUpload(s)
+  drawImport(s.importazione)
   $('prog-api').textContent = `L'app trova i programmi su ${location.origin}/api/station/${s.settings.station}/public/podcasts, come su AzuraCast. Pagine per gli ascoltatori: ${location.origin}/ (la diretta) e ${location.origin}/podcast.html (le puntate)`
 }
 
@@ -364,5 +366,81 @@ $('prog-settings-form').addEventListener('submit', async (ev) => {
     notice('Impostazioni salvate')
   } catch (err) {
     notice(err.message)
+  }
+})
+
+// ---------- puntate registrate fuori e importazione da AzuraCast ----------
+
+function drawUpload(s) {
+  const f = $('up-form')
+  f.hidden = !s.canEdit || !s.programs.length
+  if (f.contains(document.activeElement) || f.dataset.busy) return
+  const chosen = f.programma.value
+  f.programma.replaceChildren(el('option', '', 'Scegli il programma…'), ...s.programs.map((p) => {
+    const o = el('option', '', p.title)
+    o.value = p.id
+    return o
+  }))
+  f.programma.firstChild.value = ''
+  f.programma.value = s.programs.some((p) => p.id === chosen) ? chosen : ''
+  if (!f.data.value) f.data.value = new Date().toLocaleDateString('sv-SE')
+}
+
+$('up-form').addEventListener('submit', (ev) => {
+  ev.preventDefault()
+  const f = ev.target
+  const file = f.file.files[0]
+  const msg = $('up-status')
+  msg.hidden = false
+  if (!f.programma.value) return void (msg.textContent = 'Scegli il programma.')
+  if (!file) return void (msg.textContent = 'Scegli il file audio.')
+  const q = new URLSearchParams({ programma: f.programma.value, titolo: f.titolo.value, descrizione: f.descrizione.value, data: f.data.value })
+  const x = new XMLHttpRequest()
+  x.open('PUT', `/api/puntate/carica?${q}`)
+  x.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return
+    msg.textContent = e.loaded < e.total ? `Caricamento ${Math.round((e.loaded / e.total) * 100)}%…` : 'Preparazione della puntata, aspetta qualche secondo…'
+  }
+  const done = (text) => {
+    delete f.dataset.busy
+    f.querySelector('button').disabled = false
+    msg.textContent = text
+  }
+  x.onload = () => {
+    let body = {}
+    try { body = JSON.parse(x.responseText) } catch {}
+    if (x.status !== 200) return done(`❌ ${body.error || `errore ${x.status}`}`)
+    f.reset()
+    done(`✅ Puntata pubblicata: ${file.name}`)
+    drawProgs(body)
+  }
+  x.onerror = () => done('❌ Caricamento interrotto: controlla la connessione e riprova.')
+  f.dataset.busy = '1'
+  f.querySelector('button').disabled = true
+  msg.textContent = 'Caricamento…'
+  x.send(file)
+})
+
+let importTimer = null
+function drawImport(st) {
+  const f = $('az-form')
+  if (!f.indirizzo.value && document.activeElement !== f.indirizzo) f.indirizzo.value = location.origin.replace(/:\d+$/, '')
+  const msg = $('az-status')
+  f.querySelector('button').disabled = !!st?.running
+  clearTimeout(importTimer)
+  if (!st) return void (msg.hidden = true)
+  msg.hidden = false
+  const conti = `${st.programs} programmi e ${st.episodes} puntate importati${st.skipped ? `, ${st.skipped} già presenti` : ''}`
+  const errori = st.errors.length ? ` Problemi: ${st.errors.join('; ')}` : ''
+  msg.textContent = st.running ? `⏳ Importazione in corso: ${st.progress}. Finora ${conti}.` : `${st.errors.length ? '⚠️' : '✅'} Importazione ${st.progress}: ${conti}.${errori}`
+  if (st.running) importTimer = setTimeout(() => !$('progs').hidden && loadProgs(), 3000)
+}
+
+$('az-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault()
+  try {
+    drawProgs(await progApi('/api/programmi', { azione: 'importa-azuracast', indirizzo: ev.target.indirizzo.value }))
+  } catch (e) {
+    notice(e.message)
   }
 })

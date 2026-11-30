@@ -312,6 +312,33 @@ export class Programs {
     return { ...p }
   }
 
+  /**
+   * Programma importato da un altro server (AzuraCast): tiene lo stesso identificativo, così gli indirizzi
+   * delle API restano uguali. Se c'è già non lo cambia. Senza fasce e senza registrazione automatica.
+   */
+  importProgram(input: { id: string; title: string; description?: string; author?: string }): Program {
+    const old = this.get(input.id)
+    if (old) return { ...old }
+    if (!/^[\w-]{1,80}$/.test(input.id)) throw new Error('identificativo del programma non valido')
+    if (!input.title?.trim()) throw new Error('programma senza nome')
+    const p: Program = {
+      id: input.id,
+      title: input.title.trim().slice(0, 200),
+      description: (input.description ?? '').trim().slice(0, 4000),
+      author: (input.author ?? '').trim().slice(0, 300),
+      slots: [],
+      record: false,
+      studio: false,
+      published: true,
+      art: '',
+      artUpdatedAt: 0,
+      createdAt: this.now()
+    }
+    this.data.programs.push(p)
+    this.save()
+    return { ...p }
+  }
+
   /** Toglie il programma con tutte le sue puntate. */
   removeProgram(id: string): void {
     const p = this.get(id)
@@ -454,6 +481,34 @@ export class Programs {
       publishAt: e.publishAt || Math.floor(this.now() / 1000)
     })
     rmSync(this.rawFile(id), { force: true })
+    this.save()
+    return { ...e }
+  }
+
+  /**
+   * Puntata già pronta (registrata fuori e caricata dal pannello, oppure importata da AzuraCast): il file è già in
+   * puntate/<id>.mp3 e la puntata nasce pubblicata, con la data scelta.
+   */
+  addReadyEpisode(input: { id: string; programId: string; title: string; description?: string; publishAt: number; length: number }): Episode {
+    const p = this.get(input.programId)
+    if (!p) throw new Error('programma non trovato')
+    if (this.episode(input.id)) throw new Error('puntata già presente')
+    if (!/^[\w-]{1,80}$/.test(input.id)) throw new Error('identificativo della puntata non valido')
+    const at = Math.round(input.publishAt) || Math.floor(this.now() / 1000)
+    const e: Episode = {
+      id: input.id,
+      programId: p.id,
+      title: input.title.trim().slice(0, 300) || `${p.title} del ${new Date(at * 1000).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}`,
+      description: (input.description ?? '').trim().slice(0, 4000),
+      status: 'pubblicata',
+      recordedFrom: at * 1000,
+      recordedTo: at * 1000 + Math.round(input.length) * 1000,
+      length: Math.round(input.length),
+      size: this.fileSize(this.episodeFile(input.id)),
+      createdAt: this.now(),
+      publishAt: at
+    }
+    this.data.episodes.push(e)
     this.save()
     return { ...e }
   }

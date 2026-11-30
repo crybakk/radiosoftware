@@ -408,6 +408,11 @@ describe('indirizzi HTTP', () => {
       sameOrigin: () => true,
       authorized: () => token,
       base: () => 'https://radio.test',
+      saveUpload: async (req, file) => {
+        const chunks: Buffer[] = []
+        for await (const c of req) chunks.push(c as Buffer)
+        writeFileSync(file, Buffer.concat(chunks))
+      },
       publish: async (P, id, m) => {
         writeFileSync(P.episodeFile(id), Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256)))
         return P.published(id, { title: m.title, description: m.description, length: 1800 })
@@ -422,6 +427,25 @@ describe('indirizzi HTTP', () => {
     const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`
     return { p, prog, e, base }
   }
+
+  it.skipIf(!hasFfmpeg)('puntata registrata fuori: si carica dal pannello e si pubblica subito', async () => {
+    const { p, prog, base } = await start({ name: 'anna', role: 'conduttore' } as PublicUser)
+    const wav = join(tmp(), 'a.wav')
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12', wav])
+    const q = new URLSearchParams({ programma: prog.id, titolo: 'Dal telefono', descrizione: 'fuori sede', data: '2026-11-28' })
+    const r = await fetch(`${base}/api/puntate/carica?${q}`, { method: 'PUT', body: readFileSync(wav) })
+    expect(r.status).toBe(200)
+    const eps = p.publicEpisodes(prog.id)
+    expect(eps.map((e) => [e.title, e.description, e.length])).toEqual([['Dal telefono', 'fuori sede', 12]])
+    expect(new Date(eps[0].publishAt * 1000).getDate()).toBe(28)
+    expect(readFileSync(p.episodeFile(eps[0].id)).subarray(0, 3).toString()).toBe('ID3')
+    expect((await fetch(`${base}/api/puntate/carica?programma=nessuno`, { method: 'PUT', body: 'x' })).status).toBe(404)
+  })
+
+  it('puntata registrata fuori: non per gli ospiti del pannello', async () => {
+    const { prog, base } = await start({ name: 'ospite', role: 'ospite' } as PublicUser)
+    expect((await fetch(`${base}/api/puntate/carica?programma=${prog.id}`, { method: 'PUT', body: 'x' })).status).toBe(403)
+  })
 
   it('API pubbliche come AzuraCast, solo ascolto', async () => {
     const admin: PublicUser = { name: 'admin', role: 'amministratore' } as PublicUser

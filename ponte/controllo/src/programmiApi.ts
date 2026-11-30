@@ -16,6 +16,10 @@
  *   GET  /api/puntate/audio?id=                 audio della bozza o della puntata (con Range; bozze e
  *                                               registrazioni in corso solo per chi può comandare)
  *   POST /api/puntate                           {azione: pubblica|modifica|ritira|ripubblica|elimina} (conduttori)
+ *   PUT  /api/puntate/carica?programma=&titolo=&descrizione=&data=AAAA-MM-GG
+ *                                               puntata registrata fuori (qualsiasi audio): subito pubblicata (conduttori)
+ *   POST /api/programmi {azione: importa-azuracast, indirizzo}
+ *                                               importa da AzuraCast programmi e puntate, in sottofondo (amministratori)
  *
  * Regia (token): GET/POST /api/programmi/regia/gestione   programmi completi; {azione: salva|elimina}
  *                GET/PUT  /api/programmi/regia/copertina?id= copertina del programma
@@ -32,11 +36,14 @@
  *                POST /api/programmi/esterna/fine           come /api/programmi/regia/fine (e ferma la registrazione)
  *                PUT  /api/programmi/esterna/registrazione?… il file MP3 registrato dall'app
  */
+import { randomUUID } from 'node:crypto'
 import { createReadStream, statSync } from 'node:fs'
+import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
 import { apiEpisode, apiPodcast, type Episode, type Program, type Programs } from './programmi.ts'
 import { isPublishing, publishEpisode, type Recorder } from './puntate.ts'
+import { addUploadedEpisode, importFromAzuracast, type ImportState } from './importaPuntate.ts'
 import { leggiFine, type PuntateRegia } from './puntateRegia.ts'
 import { can, type PublicUser } from './users.ts'
 
@@ -64,6 +71,9 @@ export interface ProgramApiDeps {
 }
 
 const MAX_ART_BYTES = 5 * 1024 * 1024
+
+/** Importazione da AzuraCast in corso o finita (una alla volta). */
+let importState: ImportState | null = null
 
 function json(res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}): void {
   const data = JSON.stringify(body)
@@ -313,7 +323,7 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
   }
 
   // ---------- pannello ----------
-  if (path !== '/api/programmi' && path !== '/api/programmi/copertina' && path !== '/api/puntate' && path !== '/api/puntate/audio') return false
+  if (path !== '/api/programmi' && path !== '/api/programmi/copertina' && path !== '/api/puntate' && path !== '/api/puntate/audio' && path !== '/api/puntate/carica') return false
   const me = d.user(req)
   if (!me) return json(res, 401, { error: 'accesso richiesto' }), true
   if (req.method !== 'GET' && !d.sameOrigin(req)) return json(res, 403, { error: 'origine non valida' }), true
@@ -328,6 +338,26 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
     if (!e || (isDraft(e) && !can(me.role, 'comandare'))) return json(res, 404, { error: 'puntata non trovata' }), true
     const file = isDraft(e) ? P.rawFile(e.id) : P.episodeFile(e.id)
     sendFile(req, res, file, 'audio/mpeg', { 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' })
+    return true
+  }
+  if (path === '/api/puntate/carica') {
+    if (req.method !== 'PUT') return json(res, 405, { error: 'metodo non valido' }), true
+    if (!can(me.role, 'comandare')) return json(res, 403, { error: 'il tuo ruolo non permette di gestire le puntate' }), true
+    const programId = url.searchParams.get('programma') ?? ''
+    if (!P.get(programId)) return json(res, 404, { error: 'scegli il programma' }), true
+    const full = d.noSpace?.() ?? null
+    if (full) return json(res, 507, { error: full }), true
+    if (!d.saveUpload) return json(res, 503, { error: 'caricamento non disponibile' }), true
+    const received = join(P.dir, 'registrazioni', `${randomUUID()}.caricata`)
+    await d.saveUpload(req, received)
+    const e = await addUploadedEpisode(P, received, {
+      programId,
+      title: url.searchParams.get('titolo') ?? '',
+      description: url.searchParams.get('descrizione') ?? '',
+      day: url.searchParams.get('data') ?? ''
+    })
+    log(`${me.name} ha caricato la puntata ${e.title}`)
+    json(res, 200, panelState(d, me))
     return true
   }
   if (path === '/api/programmi' || path === '/api/programmi/copertina') {
@@ -347,6 +377,14 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
       const p = P.get(String(b.id ?? ''))
       P.removeProgram(String(b.id ?? ''))
       log(`${me.name} ha eliminato il programma ${p?.title}`)
+    } else if (b.azione === 'importa-azuracast') {
+      if (importState?.running) return json(res, 409, { error: 'l\'importazione è già in corso' }), true
+      const address = String(b.indirizzo ?? '')
+      log(`${me.name} importa i programmi da AzuraCast (${address})`)
+      importState = { running: true, progress: 'inizio…', programs: 0, episodes: 0, skipped: 0, errors: [], finishedAt: null }
+      void importFromAzuracast(P, address, { onState: (st) => (importState = st), noSpace: d.noSpace }).then((st) =>
+        log(`importazione da AzuraCast ${st.progress}: ${st.programs} programmi, ${st.episodes} puntate, ${st.errors.length} errori`)
+      )
     } else if (b.azione === 'impostazioni') {
       P.setSettings({ station: b.station === undefined ? undefined : String(b.station), marginMinutes: b.marginMinutes === undefined ? undefined : Number(b.marginMinutes) })
     } else {
@@ -421,6 +459,7 @@ function panelState(d: ProgramApiDeps, me: PublicUser): Record<string, unknown> 
     programs: P.list(),
     episodes: P.episodes().filter((e) => all || !isDraft(e)),
     recording: all ? (d.recorder?.recording() ?? []) : [],
+    importazione: can(me.role, 'utenti') ? importState : null,
     canAdmin: can(me.role, 'utenti'),
     canEdit: can(me.role, 'comandare')
   }

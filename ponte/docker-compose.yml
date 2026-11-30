@@ -27,8 +27,6 @@ services:
       ICECAST_BITRATE: ${ICECAST_BITRATE:-128}
       ESTERNA_PORTA: ${ESTERNA_PORTA:-9010}
       ESTERNA_MOUNT: ${ESTERNA_MOUNT:-/}
-      ESTERNA_UTENTE: ${ESTERNA_UTENTE:-esterna}
-      ESTERNA_PASSWORD: ${ESTERNA_PASSWORD:-}
       # app Radio Esterna: il controllo passa l'audio a Liquidsoap con questa password (solo rete Docker)
       APP_ESTERNA_PASSWORD_INTERNA: ${APP_ESTERNA_PASSWORD_INTERNA:-}
       MICROFONO_REMOTO: ${MICROFONO_REMOTO:-si}
