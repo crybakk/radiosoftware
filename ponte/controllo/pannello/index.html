@@ -276,6 +276,18 @@
             finisce la puntata, scrivi titolo e descrizione e pubblica: sarà ascoltabile nella pagina dei podcast e nell'app.</p>
           <ul class="list prog-list" id="drafts"></ul>
         </div>
+        <form class="card prog-form" id="up-form" hidden>
+          <div class="section-title">Carica una puntata registrata fuori</div>
+          <p class="hint">Hai registrato una puntata col telefono, in un altro studio o con un altro programma? Scegli il file
+            (MP3, WAV, M4A e gli altri formati audio vanno bene), il programma e il titolo: la puntata si pubblica subito.</p>
+          <label>Programma <select name="programma" required></select></label>
+          <label>File audio <input name="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus" required /></label>
+          <label>Titolo <input name="titolo" maxlength="300" placeholder="Se lo lasci vuoto: nome del programma e data" /></label>
+          <label>Data della puntata <input name="data" type="date" /></label>
+          <label>Descrizione <textarea name="descrizione" rows="2" maxlength="4000" placeholder="Ospiti, argomenti..."></textarea></label>
+          <button class="primary" type="submit">Carica e pubblica</button>
+          <p class="hint" id="up-status" hidden></p>
+        </form>
         <div class="card">
           <div class="section-title">Programmi <button class="small" id="prog-new" hidden>Nuovo programma</button></div>
           <ul class="list prog-list" id="progs-list"></ul>
@@ -305,6 +317,13 @@
             <label>Minuti registrati prima e dopo ogni fascia <input name="marginMinutes" type="number" min="0" max="15" /></label>
             <p class="hint" id="prog-api"></p>
             <button class="primary" type="submit">Salva</button>
+          </form>
+          <form id="az-form" class="prog-form">
+            <div class="hint"><b>Importa da AzuraCast</b>: copia qui tutti i programmi e le puntate del vecchio server, con
+              copertine e descrizioni. Va fatto prima di spegnere AzuraCast. Si può ripetere: quello che c'è già si salta.</div>
+            <label>Indirizzo di AzuraCast <input name="indirizzo" required placeholder="https://radio.esempio.it" /></label>
+            <button class="primary" type="submit">Importa da AzuraCast</button>
+            <p class="hint" id="az-status" hidden></p>
           </form>
         </details>
       </section>

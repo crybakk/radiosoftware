@@ -170,6 +170,15 @@ Statistiche degli ascoltatori: ogni minuto il controllo legge l'Icecast principa
 `ascoltatori/`. Si vedono dal pannello (Ascoltatori) e dalla regia; `GET /api/ascoltatori?periodo=giorno|settimana&data=AAAA-MM-GG`.
 
 Il nome breve si imposta dal pannello (Programmi → Impostazioni); al posto del nome breve va bene anche `1`.
+
+Puntate che non nascono dalle registrazioni del ponte (`src/importaPuntate.ts`):
+
+- `PUT /api/puntate/carica?programma=&titolo=&descrizione=&data=AAAA-MM-GG` (conduttori, dal pannello): qualsiasi file
+  audio fino a 2 GB; gli MP3 restano come sono, gli altri diventano MP3 a 128 kbit/s con ffmpeg; la puntata è subito
+  pubblicata.
+- **Importa da AzuraCast** (Programmi → Impostazioni, amministratori): legge `/api/station/1/public/podcasts` e le
+  puntate del vecchio server, scarica audio e copertine e tiene gli stessi identificativi (gli indirizzi delle API
+  restano uguali). In sottofondo, con l'avanzamento nel pannello; programmi e puntate già presenti si saltano.
 Non c'è il feed RSS (niente Spotify o Apple Podcasts).
 
 ## Icecast secondario

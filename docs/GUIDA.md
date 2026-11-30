@@ -902,6 +902,26 @@ rivedere** (e arriva una notifica):
    i tagli;
 2. scrivi titolo e descrizione e premi **Pubblica**. Se non serve, **Elimina**.
 
+**Caricare una puntata registrata fuori (conduttori e amministratori).** Se hai registrato una puntata col
+telefono, in un altro studio o con un altro programma, nel pannello apri **Programmi** e usa il riquadro **Carica una
+puntata registrata fuori**:
+
+1. scegli il **programma**;
+2. scegli il **file audio** (MP3, WAV, M4A e gli altri formati audio vanno bene, fino a 2 GB);
+3. se vuoi scrivi **titolo**, **data** e **descrizione** (senza titolo si usa nome del programma e data);
+4. premi **Carica e pubblica**: la puntata si sente subito nella pagina dei podcast e nell'app.
+
+**Passare da AzuraCast (amministratori, una volta sola).** In **Programmi** → **Impostazioni**:
+
+1. nel **Nome breve della stazione** scrivi quello che c'era su AzuraCast, così i vecchi indirizzi continuano a
+   funzionare;
+2. in **Importa da AzuraCast** controlla l'indirizzo del vecchio server e premi **Importa da AzuraCast**. Il server
+   copia tutti i programmi pubblici con copertina, descrizione e puntate; sotto il pulsante si vede a che punto è.
+   Va fatto **prima di spegnere AzuraCast**. Si può ripetere: quello che c'è già si salta.
+
+Anche i vecchi indirizzi della pagina pubblica di AzuraCast (`/public/<nome breve>`, il riquadro
+`/public/<nome breve>/embed` messo nei siti e le playlist `.pls` e `.m3u`) portano alle pagine nuove.
+
 Sotto ogni programma ci sono le puntate: **▶** per ascoltarle, **Modifica**, **Ritira** (sparisce ma il file resta;
 **Ripubblica** la rimette), **Elimina**. Le puntate non scadono. A 128 kbps un'ora occupa circa 58 MB (la qualità
 si cambia in **Impostazioni server** → **Qualità delle puntate registrate**). Le bozze restano finché non le
