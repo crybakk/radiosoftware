@@ -47,6 +47,7 @@
  * Porta interna 8091 (solo rete Docker): POST /internal/event da Liquidsoap, GET /internal/riserva
  * (brano a caso per la riserva del ponte).
  */
+import { azuracastPublic, playlistText } from './paginePubblicheAzuracast.ts'
 import { creaCodice, indirizzoLocale } from './codiceCollegamento.ts'
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -787,6 +788,40 @@ function listenerReport(url: URL): Record<string, unknown> {
   }
 }
 
+/** Playlist con l'indirizzo dell'ascolto (API e vecchi indirizzi /public/ di AzuraCast). */
+function sendPlaylist(res: ServerResponse, formato: 'm3u' | 'pls', st: string, name: string): void {
+  res.writeHead(200, {
+    'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-cache',
+    'Content-Type': formato === 'm3u' ? 'audio/x-mpegurl' : 'audio/x-scpls',
+    'Content-Disposition': `attachment; filename="${st}.${formato}"`
+  })
+  res.end(playlistText(formato, name, LISTEN_URL))
+}
+
+/** Vecchi indirizzi delle pagine pubbliche di AzuraCast (vedi paginePubblicheAzuracast.ts). */
+async function handleAzuracastPublic(res: ServerResponse, path: string): Promise<boolean> {
+  const st = programs.settings().station
+  const a = azuracastPublic(path, st)
+  if (!a) return false
+  if (a.tipo === 'playlist') return sendPlaylist(res, a.formato, st, env('NOME_RADIO', 'Radio')), true
+  if (a.tipo === 'vai') {
+    res.writeHead(302, { Location: a.dove, 'Cache-Control': 'no-cache' })
+    return res.end(), true
+  }
+  // riquadro da mettere negli altri siti: il player pubblico, che qui (solo qui) si può incorniciare
+  const data = await readFile(join(PANEL_DIR, 'player.html')).catch(() => null)
+  if (!data) return false
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob: https: http:; frame-ancestors *"
+  })
+  res.end(data)
+  return true
+}
+
 async function handleNowPlaying(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const p = url.pathname
   const st = programs.settings().station
@@ -811,9 +846,7 @@ async function handleNowPlaying(req: IncomingMessage, res: ServerResponse, url: 
   if (m[3]) {
     if (!isStation(m[3])) return json(res, 404, { error: 'stazione non trovata' }), true
     const name = env('NOME_RADIO', 'Radio')
-    const body = m[4] === 'm3u' ? `#EXTM3U\n#EXTINF:-1,${name}\n${LISTEN_URL}\n` : `[playlist]\nFile1=${LISTEN_URL}\nTitle1=${name}\nLength1=-1\nNumberOfEntries=1\nVersion=2\n`
-    res.writeHead(200, { ...cors, 'Content-Type': m[4] === 'm3u' ? 'audio/x-mpegurl' : 'audio/x-scpls', 'Content-Disposition': `attachment; filename="${st}.${m[4]}"` })
-    res.end(body)
+    sendPlaylist(res, m[4] === 'm3u' ? 'm3u' : 'pls', st, name)
     return true
   }
   const which = m[1] ?? m[2]
@@ -1277,6 +1310,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     if (req.method === 'GET' && (url.pathname === '/guida' || url.pathname.startsWith('/guida/'))) return await serveGuide(req, res, url.pathname)
     // anche HEAD (anteprime dei link, controlli di disponibilità): Node non manda il corpo
     if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/api/')) {
+      if (url.pathname.startsWith('/public/') && (await handleAzuracastPublic(res, url.pathname))) return
       if (await handleApp(req, res, url.pathname)) return
       if (await serveStatic(res, url.pathname)) return
       return json(res, 404, { error: 'non trovato' })

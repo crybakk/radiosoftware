@@ -136,6 +136,10 @@ Pagine per gli ascoltatori (servite dal controllo, dietro Caddy):
   `copertine/` nella cartella dati e le serve da `/api/copertina/<chiave>.jpg`, anche nell'`/api/nowplaying`
   per l'app;
 - `https://<dominio>/podcast.html`: programmi e puntate on demand (solo ascolto in streaming).
+- vecchi indirizzi di AzuraCast: `/public/<nome breve>` (e `/public/1`) porta al player, `/public/<nome breve>/embed`
+  è il player da mettere in un riquadro (`<iframe>`) di un altro sito, `/public/<nome breve>/playlist.pls|m3u` dà la
+  playlist e `/public/<nome breve>/podcasts` porta alle puntate. Per i vecchi link il nome breve deve essere quello
+  che c'era su AzuraCast.
 
 ## Programmi e puntate on demand
 

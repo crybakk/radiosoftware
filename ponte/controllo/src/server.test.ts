@@ -201,6 +201,21 @@ describe('pagine: player pubblico su / e pannello su /dashboard', () => {
       expect(h.status).toBe(200)
       expect(h.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
     }
+    // vecchi indirizzi pubblici di AzuraCast (nome breve predefinito "radio", oppure 1)
+    for (const [from, to] of [['/public/radio', '/'], ['/public/1/', '/'], ['/public/radio/history', '/'], ['/public/radio/podcasts', '/podcast.html']]) {
+      const r = await fetch(base + from, { redirect: 'manual' })
+      expect(r.status).toBe(302)
+      expect(r.headers.get('location')).toBe(to)
+    }
+    const emb = await fetch(`${base}/public/radio/embed`)
+    expect(emb.status).toBe(200)
+    expect(emb.headers.get('content-security-policy')).toContain('frame-ancestors *')
+    expect(await emb.text()).toContain('/player.js')
+    const pls = await fetch(`${base}/public/radio/playlist.pls`)
+    expect(pls.headers.get('content-type')).toBe('audio/x-scpls')
+    expect(await pls.text()).toContain('[playlist]')
+    expect(await (await fetch(`${base}/public/1/playlist.m3u`)).text()).toContain('#EXTM3U')
+    expect((await fetch(`${base}/public/altra`, { redirect: 'manual' })).status).toBe(404)
     for (const [from, to] of [['/index.html', '/dashboard'], ['/ascolta.html', '/'], ['/player.html', '/']]) {
       const r = await fetch(base + from, { redirect: 'manual' })
       expect(r.status).toBe(302)
