@@ -169,6 +169,13 @@ Statistiche degli ascoltatori: ogni minuto il controllo legge l'Icecast principa
 `ICECAST_ESTERNO_ADMIN_UTENTE`/`ICECAST_ESTERNO_ADMIN_PASSWORD`); i dati restano un anno nella cartella dati
 `ascoltatori/`. Si vedono dal pannello (Ascoltatori) e dalla regia; `GET /api/ascoltatori?periodo=giorno|settimana&data=AAAA-MM-GG`.
 
+Altri indirizzi pubblici di AzuraCast, per le app che li usano: `GET /api/stations`, `/api/station/<nome breve>`,
+`/api/station/<nome breve>/schedule` (fasce dei programmi visibili, `?days=` fino a 30), `/api/nowplaying/<nome breve>/art`
+(rimanda alla copertina in onda), `/api/status`, `/api/time`, `/api/live/nowplaying/sse?cf_connect=…` (titolo in onda in
+diretta, messaggi come Centrifugo di AzuraCast) e il vecchio ascolto con la porta `/radio/8000/<file>` (rimanda a
+`ASCOLTO_URL`). Il websocket `/api/live/nowplaying/websocket` non c'è. Le richieste senza accesso a indirizzi `/api/`
+sconosciuti finiscono nel registro come `[api sconosciuta]`, per scoprire cosa cerca un'app.
+
 Il nome breve si imposta dal pannello (Programmi → Impostazioni); al posto del nome breve va bene anche `1`.
 
 Puntate che non nascono dalle registrazioni del ponte (`src/importaPuntate.ts`):

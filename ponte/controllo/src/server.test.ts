@@ -518,6 +518,34 @@ describe('titolo in onda (/api/nowplaying)', () => {
   }, 20_000)
 })
 
+describe('altri indirizzi pubblici di AzuraCast (per le app)', () => {
+  it('stazioni, stazione, palinsesto, stato, ora, vecchio ascolto e titolo in diretta (SSE)', async () => {
+    const { port } = await startServer({ RICONOSCIMENTO: 'no', DOMINIO: 'radio.test', ICECAST_MOUNT: '/listen/radio/radio.mp3' })
+    const base = `http://127.0.0.1:${port}`
+    const list = await (await fetch(`${base}/api/stations`)).json()
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ id: 1, shortcode: 'radio', listen_url: 'https://radio.test/listen/radio/radio.mp3' })
+    expect(await (await fetch(`${base}/api/station/1`)).json()).toMatchObject({ shortcode: 'radio' })
+    expect((await fetch(`${base}/api/station/altra`)).status).toBe(404)
+    expect(await (await fetch(`${base}/api/station/radio/schedule`)).json()).toEqual([])
+    expect((await (await fetch(`${base}/api/status`)).json()).online).toBe(true)
+    expect(typeof (await (await fetch(`${base}/api/time`)).json()).timestamp).toBe('number')
+    const old = await fetch(`${base}/radio/8000/radio.mp3`, { redirect: 'manual' })
+    expect(old.status).toBe(302)
+    expect(old.headers.get('location')).toBe('https://radio.test/listen/radio/radio.mp3')
+    // SSE: il primo messaggio porta il titolo in onda
+    const ac = new AbortController()
+    const sse = await fetch(`${base}/api/live/nowplaying/sse?cf_connect=${encodeURIComponent('{"subs":{"station:radio":{"recover":true}}}')}`, { signal: ac.signal })
+    expect(sse.headers.get('content-type')).toBe('text/event-stream')
+    const reader = sse.body!.getReader()
+    const { value } = await reader.read()
+    const msg = JSON.parse(new TextDecoder().decode(value).replace(/^data: /, ''))
+    expect(msg.connect.subs['station:radio'].publications[0].data.np.station.shortcode).toBe('radio')
+    ac.abort()
+    expect((await fetch(`${base}/api/live/nowplaying/sse?cf_connect=${encodeURIComponent('{"subs":{"station:altra":{}}}')}`)).status).toBe(404)
+  }, 20_000)
+})
+
 describe('utenti DJ delle dirette esterne', () => {
   it('l\'amministratore crea il DJ, Liquidsoap chiede l\'accesso e in onda c\'è il suo nome', async () => {
     const { port, internal } = await startServer({ RICONOSCIMENTO: 'no', ESTERNA_PORTA: '8005', DOMINIO: 'radio.test' })

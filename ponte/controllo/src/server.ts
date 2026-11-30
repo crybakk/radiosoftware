@@ -47,7 +47,7 @@
  * Porta interna 8091 (solo rete Docker): POST /internal/event da Liquidsoap, GET /internal/riserva
  * (brano a caso per la riserva del ponte).
  */
-import { azuracastPublic, playlistText } from './paginePubblicheAzuracast.ts'
+import { apiSchedule, azuracastPublic, isOldRadioPath, playlistText, sseMessage } from './paginePubblicheAzuracast.ts'
 import { creaCodice, indirizzoLocale } from './codiceCollegamento.ts'
 import { DjUsers } from './djUtenti.ts'
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs'
@@ -827,6 +827,108 @@ async function handleAzuracastPublic(res: ServerResponse, path: string): Promise
   return true
 }
 
+/** Titolo in onda nel formato di AzuraCast, con gli indirizzi visti da chi chiede. */
+async function nowPlayingData(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const st = programs.settings().station
+  const base = `${tls || viaHttps(req) ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`
+  const ice = await icecastStatus()
+  const now = Date.now()
+  const prog = programs.list().find((x) => activeSlot(x.slots, new Date(now)))
+  const progArt = prog?.art ? `${base}/api/station/${st}/public/podcast/${prog.id}/art-${prog.artUpdatedAt}.jpg` : ''
+  const data = apiNowPlaying(nowPlaying, {
+    base,
+    station: st,
+    name: env('NOME_RADIO', 'Radio'),
+    description: env('DESCRIZIONE_RADIO'),
+    listenUrl: LISTEN_URL,
+    mount: MOUNT,
+    bitrate: num('ICECAST_BITRATE', 128),
+    listeners: ice.listeners,
+    hls: HLS_ATTIVO ? { url: `${base}/hls/${st}/live.m3u8`, listeners: hlsListeners.count() } : null,
+    online: ice.online,
+    live: { isLive: esternaSince !== null, streamer: esternaSince !== null ? (esternaTitolo ?? esternaDj ?? prog?.title ?? 'Diretta esterna') : '', since: esternaSince },
+    art: progArt || (logoFile() ? `${base}/api/logo` : ''),
+    songArt: (s) => {
+      const key = covers.ready(s.artist, s.title)
+      return key ? `${base}/api/copertina/${key}.jpg` : ''
+    },
+    now
+  })
+  return data
+}
+
+/**
+ * Altri indirizzi pubblici di AzuraCast che un'app può usare (vedi paginePubblicheAzuracast.ts): elenco e dati della
+ * stazione, copertina in onda, palinsesto, stato e ora del server, titolo in onda in diretta (Server-Sent Events).
+ */
+async function handleAzuracastApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false
+  const p = url.pathname
+  const st = programs.settings().station
+  const isStation = (x: string): boolean => x === st || x === '1'
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-cache' }
+  if (p === '/api/status') return json(res, 200, { online: true, timestamp: Math.floor(Date.now() / 1000) }, cors), true
+  if (p === '/api/time') {
+    const d = new Date()
+    return json(res, 200, { timestamp: Math.floor(d.getTime() / 1000), utc_datetime: d.toISOString().replace('T', ' ').slice(0, 19), utc_date: d.toISOString().slice(0, 10), utc_time: d.toISOString().slice(11, 19), utc_json: d.toISOString() }, cors), true
+  }
+  if (p === '/api/stations') return json(res, 200, [(await nowPlayingData(req)).station], cors), true
+  let m = /^\/api\/station\/([^/]+)$/.exec(p)
+  if (m) {
+    if (!isStation(m[1])) return json(res, 404, { error: 'stazione non trovata' }, cors), true
+    return json(res, 200, (await nowPlayingData(req)).station, cors), true
+  }
+  m = /^\/api\/station\/([^/]+)\/schedule$/.exec(p)
+  if (m) {
+    if (!isStation(m[1])) return json(res, 404, { error: 'stazione non trovata' }, cors), true
+    return json(res, 200, apiSchedule(programs.list(), new Date(), Math.min(30, Math.max(1, Number(url.searchParams.get('days')) || 7))), cors), true
+  }
+  m = /^\/api\/nowplaying\/([^/]+)\/art(?:\/[^/]*)?$/.exec(p)
+  if (m) {
+    if (!isStation(m[1])) return json(res, 404, { error: 'stazione non trovata' }, cors), true
+    const np = (await nowPlayingData(req)) as { now_playing?: { song?: { art?: string } } | null }
+    const art = np.now_playing?.song?.art
+    if (!art) return json(res, 404, { error: 'nessuna copertina' }, cors), true
+    res.writeHead(302, { ...cors, Location: art })
+    return res.end(), true
+  }
+  if (p === '/api/live/nowplaying/sse') {
+    // come AzuraCast: ?cf_connect={"subs":{"station:<nome breve>":{}}}
+    let channel = `station:${st}`
+    try {
+      const subs = Object.keys((JSON.parse(url.searchParams.get('cf_connect') ?? '{}') as { subs?: Record<string, unknown> }).subs ?? {})
+      const asked = subs.find((x) => isStation(x.replace(/^station:/, '')))
+      if (subs.length && !asked) return json(res, 404, { error: 'stazione non trovata' }, cors), true
+      if (asked) channel = asked
+    } catch {
+      return json(res, 400, { error: 'cf_connect non valido' }, cors), true
+    }
+    res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' })
+    let last = ''
+    let first = true
+    let quiet = 0
+    const send = async (): Promise<void> => {
+      const np = await nowPlayingData(req)
+      const key = JSON.stringify([(np.now_playing as { sh_id?: number } | null)?.sh_id, np.listeners, np.live])
+      if (first || key !== last) {
+        res.write(sseMessage(channel, np, first))
+        first = false
+        last = key
+        quiet = 0
+      } else if (++quiet >= 3) {
+        // ogni 30 secondi senza novità un messaggio vuoto, così il collegamento resta aperto
+        res.write('data: {}\n\n')
+        quiet = 0
+      }
+    }
+    await send()
+    const t = setInterval(() => void send().catch(() => res.destroy()), 10_000)
+    req.on('close', () => clearInterval(t))
+    return true
+  }
+  return false
+}
+
 async function handleNowPlaying(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const p = url.pathname
   const st = programs.settings().station
@@ -856,30 +958,7 @@ async function handleNowPlaying(req: IncomingMessage, res: ServerResponse, url: 
   }
   const which = m[1] ?? m[2]
   if (which !== undefined && !isStation(which)) return json(res, 404, { error: 'stazione non trovata' }, cors), true
-  const base = `${tls || viaHttps(req) ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`
-  const ice = await icecastStatus()
-  const now = Date.now()
-  const prog = programs.list().find((x) => activeSlot(x.slots, new Date(now)))
-  const progArt = prog?.art ? `${base}/api/station/${st}/public/podcast/${prog.id}/art-${prog.artUpdatedAt}.jpg` : ''
-  const data = apiNowPlaying(nowPlaying, {
-    base,
-    station: st,
-    name: env('NOME_RADIO', 'Radio'),
-    description: env('DESCRIZIONE_RADIO'),
-    listenUrl: LISTEN_URL,
-    mount: MOUNT,
-    bitrate: num('ICECAST_BITRATE', 128),
-    listeners: ice.listeners,
-    hls: HLS_ATTIVO ? { url: `${base}/hls/${st}/live.m3u8`, listeners: hlsListeners.count() } : null,
-    online: ice.online,
-    live: { isLive: esternaSince !== null, streamer: esternaSince !== null ? (esternaTitolo ?? esternaDj ?? prog?.title ?? 'Diretta esterna') : '', since: esternaSince },
-    art: progArt || (logoFile() ? `${base}/api/logo` : ''),
-    songArt: (s) => {
-      const key = covers.ready(s.artist, s.title)
-      return key ? `${base}/api/copertina/${key}.jpg` : ''
-    },
-    now
-  })
+  const data = await nowPlayingData(req)
   json(res, 200, p === '/api/nowplaying' ? [data] : data, cors)
   return true
 }
@@ -1316,6 +1395,11 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     // anche HEAD (anteprime dei link, controlli di disponibilità): Node non manda il corpo
     if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/api/')) {
       if (url.pathname.startsWith('/public/') && (await handleAzuracastPublic(res, url.pathname))) return
+      // vecchio indirizzo d'ascolto di AzuraCast con la porta (/radio/8000/radio.mp3)
+      if (isOldRadioPath(url.pathname) && LISTEN_URL) {
+        res.writeHead(302, { Location: LISTEN_URL, 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' })
+        return void res.end()
+      }
       if (await handleApp(req, res, url.pathname)) return
       if (await serveStatic(res, url.pathname)) return
       return json(res, 404, { error: 'non trovato' })
@@ -1329,6 +1413,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     }
 
     // --- titolo in onda e ascolto (pubblici, come AzuraCast) ---
+    if (await handleAzuracastApi(req, res, url)) return
     if (await handleNowPlaying(req, res, url)) return
 
     // --- app Radio Esterna: ascolto dell'app (regia e pannello) e ritorno dello studio (app), con il token ---
@@ -1741,7 +1826,12 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     }
 
     // --- regia (token) ---
-    if (!authorized(req)) return json(res, 401, { error: 'token non valido' })
+    if (!authorized(req)) {
+      // richiesta senza accesso a un indirizzo che non c'è: un'app che cerca un indirizzo di AzuraCast non ancora
+      // coperto finisce nel registro (docker compose logs controllo | grep "api sconosciuta")
+      if (req.method === 'GET' && !sessionUser(req) && !req.headers.authorization) console.log(`[api sconosciuta] ${url.pathname} (${String(req.headers['user-agent'] ?? '').slice(0, 80)})`)
+      return json(res, 401, { error: 'token non valido' })
+    }
 
     if (req.method === 'POST' && url.pathname === '/api/heartbeat') {
       lastStudio = { ...(await readJson(req)), receivedAt: new Date().toISOString() }
