@@ -61,8 +61,8 @@ export const VOCI: Voce[] = [
 
   // --- Dirette esterne ---
   { chiave: 'ESTERNA_MOUNT', gruppo: 'Dirette esterne', etichetta: 'Mount', tipo: 'testo', forma: /^\/[A-Za-z0-9._~\/-]*$/, formaErrore: 'deve iniziare con / e avere solo lettere, numeri e . _ ~ / -', predefinito: '/', parti: ['audio'] },
-  { chiave: 'ESTERNA_UTENTE', gruppo: 'Dirette esterne', etichetta: 'Utente', tipo: 'testo', forma: /^\S+$/, formaErrore: 'senza spazi', predefinito: 'esterna', parti: ['audio'] },
-  { chiave: 'ESTERNA_PASSWORD', gruppo: 'Dirette esterne', etichetta: 'Password', tipo: 'password', vuoto: true, predefinito: '', parti: ['audio'], aiuto: 'Vuota = ingresso delle dirette esterne spento.' },
+  { chiave: 'ESTERNA_UTENTE', gruppo: 'Dirette esterne', etichetta: 'Utente unico (vecchio)', tipo: 'testo', forma: /^\S+$/, formaErrore: 'senza spazi', predefinito: 'esterna', parti: ['pannello'], aiuto: 'Meglio un DJ per persona: menu ☰ → Utenti → DJ delle dirette esterne.' },
+  { chiave: 'ESTERNA_PASSWORD', gruppo: 'Dirette esterne', etichetta: 'Password dell\'utente unico (vecchio)', tipo: 'password', vuoto: true, predefinito: '', parti: ['pannello'], aiuto: 'Vuota = l\'utente unico non entra; entrano solo i DJ creati in Utenti.' },
 
   // --- Icecast secondario ---
   { chiave: 'ICECAST_ESTERNO_HOST', gruppo: 'Icecast secondario', etichetta: 'Indirizzo del server', tipo: 'testo', forma: /^[A-Za-z0-9.-]+$/, formaErrore: 'solo il nome o l\'IP, senza http:// e senza porta', vuoto: true, predefinito: '', parti: ['audio', 'pannello'], aiuto: 'Vuoto = Icecast secondario spento.' },

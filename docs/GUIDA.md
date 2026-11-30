@@ -300,32 +300,40 @@ il tasto **🎧 Ascolta chi è fuori (solo tu)**: lo senti solo tu, non va alla 
 
 ### Con un'app Icecast (BUTT, Larix…)
 
-**Cosa ti serve:** l'app, internet (anche quella del telefono) e questi dati:
+**Cosa ti serve:** l'app, internet (anche quella del telefono) e i **tuoi dati da DJ**: ognuno ha il suo nome e
+la sua password, che ti dà un amministratore della radio.
 
 | Nell'app | Cosa scrivere |
 |---|---|
 | Tipo di server | **Icecast** |
 | Server (indirizzo) | l'indirizzo della radio, oggi `player.radioattivainformazione.it` (senza `https://`) |
-| Porta | **9010** |
+| Porta | quella che ti dà l'amministratore (per la nostra radio **8005**, come su AzuraCast) |
 | Mount (punto di montaggio) | **/** (una barra sola) |
-| Utente | **esterna** |
-| Password | quella delle dirette esterne (vedi sotto) |
+| Utente | il tuo nome da DJ |
+| Password | la tua password da DJ |
 
-Mount e utente si vedono anche nel pannello: menu **☰** → **Impostazioni server** → **Dirette esterne**.
+Se l'app non ha il campo **Utente**, nel campo **Password** scrivi nome e password uniti dai due punti, per esempio
+`marco:abcd2345efgh`.
 
-![Dirette esterne nelle impostazioni del server](immagini/pannello-esterne.png)
+**Per gli amministratori: creare i DJ.** Nel pannello apri il menu **☰** → **Utenti** e, in fondo, **DJ delle
+dirette esterne**:
 
-**Dove trovo la password?** L'ha stampata l'installazione del server, al punto 5 ("Dirette esterne"). Nel pannello
-le password non si vedono: se non la ricordi, scrivine una nuova nel campo **Password** (con 👁 vedi cosa
-scrivi), premi **Salva e applica** e mettila nell'app. Attenzione: salvando, la radio resta muta per qualche
-secondo, quindi fallo quando non sei in diretta. Si scrive una volta sola nell'app, poi resta salvata.
+1. scrivi il nome del DJ (senza spazi, per esempio `marco`) e premi **Crea DJ**;
+2. compaiono tutti i dati da mettere nell'app, con la password scelta dal server: premi **Copia** (o **Invia…** dal
+   telefono) e mandali al DJ. La password si vede **solo adesso**;
+3. se il DJ la perde, premi **Nuova password** accanto al suo nome: la vecchia smette di funzionare. **Elimina**
+   toglie il DJ.
+
+La porta si cambia in **☰** → **Impostazioni server** → **Avanzate** → **Porta delle dirette esterne** (va aperta
+anche sul router). Il vecchio utente unico `esterna` con la sua password continua a funzionare finché la password in
+**Impostazioni server** → **Dirette esterne** non è vuota.
 
 ### Con BUTT (computer)
 
 1. Apri BUTT → **Settings** → scheda **Main** → sotto **Server** premi **ADD**.
-2. Compila: **Name** "Radio" (un nome a piacere), **Address** l'indirizzo della radio, **Port** 9010,
-   **Password** la password, **Type** IceCast, **IceCast mountpoint** `/`, **IceCast user** `esterna`. Premi
-   **ADD**.
+2. Compila: **Name** "Radio" (un nome a piacere), **Address** l'indirizzo della radio, **Port** la porta,
+   **Password** la tua password da DJ, **Type** IceCast, **IceCast mountpoint** `/`, **IceCast user** il tuo nome da
+   DJ. Premi **ADD**.
 3. Nella scheda **Audio** scegli il microfono o il mixer da cui arriva il suono.
 4. Quando vuoi andare in onda premi **▶** (play) nella finestra di BUTT. Per uscire premi **■**.
 

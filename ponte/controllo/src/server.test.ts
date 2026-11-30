@@ -518,6 +518,28 @@ describe('titolo in onda (/api/nowplaying)', () => {
   }, 20_000)
 })
 
+describe('utenti DJ delle dirette esterne', () => {
+  it('l\'amministratore crea il DJ, Liquidsoap chiede l\'accesso e in onda c\'è il suo nome', async () => {
+    const { port, internal } = await startServer({ RICONOSCIMENTO: 'no', ESTERNA_PORTA: '8005', DOMINIO: 'radio.test' })
+    const base = `http://127.0.0.1:${port}`
+    const admin = await login(port, 'admin', 'adminadmin')
+    const headers = { Cookie: admin.cookie!, 'Content-Type': 'application/json' }
+    const r = await (await fetch(`${base}/api/dj`, { method: 'POST', headers, body: JSON.stringify({ azione: 'nuovo', nome: 'marco' }) })).json()
+    expect(r).toMatchObject({ server: 'radio.test', porta: 8005, mount: '/', djs: [{ name: 'marco' }] })
+    const accesso = (user: string, password: string) =>
+      fetch(`http://127.0.0.1:${internal}/internal/esterna-accesso`, { method: 'POST', body: JSON.stringify({ user, password, address: '1.2.3.4' }) })
+    expect((await accesso('marco', 'sbagliata')).status).toBe(403)
+    expect((await accesso('source', `marco:${r.nuovo.password}`)).status).toBe(200)
+    await fetch(`http://127.0.0.1:${internal}/internal/event`, { method: 'POST', body: JSON.stringify({ kind: 'esterna_collegata', detail: '' }) })
+    const np = await (await fetch(`${base}/api/nowplaying/1`)).json()
+    expect(np.live).toMatchObject({ is_live: true, streamer_name: 'marco' })
+    // chi non è amministratore non vede i DJ
+    expect((await fetch(`${base}/api/dj`)).status).toBe(401)
+    const del = await (await fetch(`${base}/api/dj`, { method: 'POST', headers, body: JSON.stringify({ azione: 'elimina', nome: 'marco' }) })).json()
+    expect(del.djs).toEqual([])
+  }, 20_000)
+})
+
 describe('titolo parlato (quando non suona nessun brano)', () => {
   it('la regia dice "nessun brano": va nome e slogan della radio, con il testo libero dal pannello; mai nel registro', async () => {
     const { port, internal } = await startServer({ RICONOSCIMENTO: 'no', NOME_RADIO: 'Radio Prova', DESCRIZIONE_RADIO: 'La radio di prova' })

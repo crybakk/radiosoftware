@@ -49,6 +49,7 @@
  */
 import { azuracastPublic, playlistText } from './paginePubblicheAzuracast.ts'
 import { creaCodice, indirizzoLocale } from './codiceCollegamento.ts'
+import { DjUsers } from './djUtenti.ts'
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -245,6 +246,8 @@ if (env('MICROFONO_REMOTO', 'si') !== 'no') {
 }
 
 const users = new Users(join(DATA_DIR, 'utenti.json'), join(DATA_DIR, 'sessioni.json'))
+// utenti DJ delle dirette esterne (BUTT, Larix…), più il vecchio utente unico se compilato (vedi djUtenti.ts)
+const djUsers = new DjUsers(join(DATA_DIR, 'dj.json'), { user: env('ESTERNA_UTENTE', 'esterna'), password: env('ESTERNA_PASSWORD') })
 const userInvites = new UserInvites(join(DATA_DIR, 'inviti-utenti.json'), users)
 if (users.count() === 0) {
   const pw = env('PANNELLO_ADMIN_PASSWORD')
@@ -342,6 +345,8 @@ playLog.onAdd = (e) => {
   if (e.source === 'esterna' && e.duration > 0) appEsterna.brano(e.artist, e.title, e.duration - (Date.now() - Date.parse(e.at)) / 1000)
 }
 let esternaSince: number | null = null
+/** DJ collegato con BUTT, Larix… (utenti DJ), null se non c'è o se è il vecchio utente unico. */
+let esternaDj: string | null = null
 /** Titolo dell'app Radio Esterna in onda (per /api/nowplaying), null se non è in onda. */
 let esternaTitolo: string | null = null
 
@@ -867,7 +872,7 @@ async function handleNowPlaying(req: IncomingMessage, res: ServerResponse, url: 
     listeners: ice.listeners,
     hls: HLS_ATTIVO ? { url: `${base}/hls/${st}/live.m3u8`, listeners: hlsListeners.count() } : null,
     online: ice.online,
-    live: { isLive: esternaSince !== null, streamer: esternaSince !== null ? (esternaTitolo ?? prog?.title ?? 'Diretta esterna') : '', since: esternaSince },
+    live: { isLive: esternaSince !== null, streamer: esternaSince !== null ? (esternaTitolo ?? esternaDj ?? prog?.title ?? 'Diretta esterna') : '', since: esternaSince },
     art: progArt || (logoFile() ? `${base}/api/logo` : ''),
     songArt: (s) => {
       const key = covers.ready(s.artist, s.title)
@@ -1623,6 +1628,41 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       return json(res, 404, { error: 'non trovato' })
     }
 
+    // --- utenti DJ delle dirette esterne (amministratori) ---
+    if (url.pathname === '/api/dj') {
+      const me = sessionUser(req)
+      if (!me) return json(res, 401, { error: 'accesso richiesto' })
+      if (!can(me.role, 'utenti')) return json(res, 403, { error: 'solo gli amministratori gestiscono i DJ' })
+      const stato = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+        djs: djUsers.list(),
+        server: env('DOMINIO') || String(req.headers.host ?? '').replace(/:\d+$/, ''),
+        porta: num('ESTERNA_PORTA', 9010),
+        mount: env('ESTERNA_MOUNT', '/'),
+        ...extra
+      })
+      if (req.method === 'GET') return json(res, 200, stato(), { 'Cache-Control': 'no-store' })
+      if (req.method !== 'POST') return json(res, 405, { error: 'metodo non valido' })
+      if (!sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
+      const body = await readJson(req, 4096)
+      const nome = String(body.nome ?? '').trim()
+      if (body.azione === 'nuovo') {
+        const password = await djUsers.add(nome)
+        console.log(`[dj] ${me.name} ha creato il DJ ${nome}`)
+        return json(res, 200, stato({ nuovo: { nome, password } }), { 'Cache-Control': 'no-store' })
+      }
+      if (body.azione === 'password') {
+        const password = await djUsers.resetPassword(nome)
+        console.log(`[dj] ${me.name} ha cambiato la password del DJ ${nome}`)
+        return json(res, 200, stato({ nuovo: { nome, password } }), { 'Cache-Control': 'no-store' })
+      }
+      if (body.azione === 'elimina') {
+        djUsers.remove(nome)
+        console.log(`[dj] ${me.name} ha eliminato il DJ ${nome}`)
+        return json(res, 200, stato())
+      }
+      return json(res, 400, { error: 'azione sconosciuta' })
+    }
+
     if (url.pathname === '/api/io' || url.pathname === '/api/io/benvenuto' || url.pathname.startsWith('/api/utenti')) {
       const me = sessionUser(req)
       if (!me) return json(res, 401, { error: 'accesso richiesto' })
@@ -2075,6 +2115,7 @@ function onLqEvent(kind: string, detail: string): void {
   if (riconoscimentoAttivo && kind === 'esterna_collegata') esterne.setActive(true)
   if (kind === 'esterna_scollegata') esterne.setActive(false)
   if (kind === 'esterna_collegata') esternaSince = Date.now()
+  if (kind === 'esterna_collegata') esternaDj = detail || null
   // la sorgente del server non è più in onda: il brano in corso finisce qui
   if (kind === 'esterna_collegata') playLog.end()
   if (kind === 'studio_connesso') playLog.end(['riserva'])
@@ -2095,9 +2136,18 @@ const internalServer = createServer(async (req, res) => {
       res.writeHead(uri ? 200 : 404, { 'Content-Type': 'text/plain; charset=utf-8' })
       return void res.end(uri ?? '')
     }
+    // Liquidsoap chiede se un'app delle dirette esterne può collegarsi (utenti DJ)
+    if (req.method === 'POST' && req.url === '/internal/esterna-accesso') {
+      const body = await readJson(req)
+      const nome = await djUsers.check(String(body.user ?? ''), String(body.password ?? ''), String(body.address ?? ''))
+      console.log(`[esterna] accesso ${nome === null ? 'rifiutato' : 'accettato'}: ${nome || String(body.user ?? '')} da ${body.address ?? '?'}`)
+      return json(res, nome === null ? 403 : 200, { ok: nome !== null, nome: nome ?? '' })
+    }
     if (req.method === 'POST' && req.url === '/internal/event') {
       const body = await readJson(req)
       const kind = String(body.kind ?? '')
+      // esterna da BUTT, Larix…: Liquidsoap non sa chi è, lo sa il controllo dall'ultimo accesso accettato
+      if (kind === 'esterna_collegata' && !body.detail && djUsers.lastLogin) body.detail = djUsers.lastLogin
       console.log(`[evento] ${kind} ${body.detail ?? ''}`)
       onLqEvent(kind, String(body.detail ?? ''))
       return json(res, 200, { ok: true })

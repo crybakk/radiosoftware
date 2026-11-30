@@ -32,8 +32,6 @@ station_name = env("NOME_RADIO", "Radio")
 
 esterna_port = int_of_string(default=9010, env("ESTERNA_PORTA", "9010"))
 esterna_mount = env("ESTERNA_MOUNT", "/")
-esterna_user = env("ESTERNA_UTENTE", "esterna")
-esterna_password = env("ESTERNA_PASSWORD", "")
 
 # app "Radio Esterna": l'audio arriva al controllo in HTTPS e il controllo lo passa qui (rete Docker)
 app_porta = int_of_string(default=9011, env("APP_ESTERNA_PORTA_INTERNA", "9011"))
@@ -95,26 +93,38 @@ programma = titoli
 # --- diretta esterna (l'app usata finora come DJ su AzuraCast: BUTT, Larix, Luci Live…) ---
 # Quando un'app si collega qui ha la precedenza sulla regia; quando si scollega
 # si torna da soli alla regia.
-esterna_attiva = esterna_password != ""
-esterna_ingresso =
-  if
-    esterna_attiva
-  then
-    input.harbor(
-      id="esterna",
-      port=esterna_port,
-      user=esterna_user,
-      password=esterna_password,
-      buffer=2.,
-      max=10.,
-      on_connect=fun (_) -> notify("esterna_collegata", ""),
-      on_disconnect=fun () -> notify("esterna_scollegata", ""),
-      esterna_mount
-    )
-  else
-    log.important("ESTERNA_PASSWORD vuota: ingresso per le dirette esterne disattivato")
-    source.fail()
+# Chi può collegarsi lo decide il controllo (30/11/2026): gli utenti DJ creati nel pannello, ognuno col suo nome e la
+# sua password, più l'utente unico ESTERNA_UTENTE/ESTERNA_PASSWORD se compilato. Come AzuraCast, le app senza
+# campo "utente" possono scrivere nome:password nel campo password.
+def esterna_accesso(login) =
+  try
+    r =
+      http.post(
+        timeout=5.,
+        headers=[("Content-Type", "application/json")],
+        data=
+          json.stringify(
+            {user=login.user, password=login.password, address=login.address}
+          ),
+        "#{controllo}/internal/esterna-accesso"
+      )
+    r.status_code == 200
+  catch err do
+    log.important("Accesso dell'esterna non controllato: #{err}")
+    false
   end
+end
+esterna_ingresso =
+  input.harbor(
+    id="esterna",
+    port=esterna_port,
+    auth=esterna_accesso,
+    buffer=2.,
+    max=10.,
+    on_connect=fun (_) -> notify("esterna_collegata", ""),
+    on_disconnect=fun () -> notify("esterna_scollegata", ""),
+    esterna_mount
+  )
 
 # Titolo dell'esterna: se l'app (BUTT, Larix…) manda il suo, vale quello e il controllo lo sa da qui.
 # Se non lo manda, il controllo inserisce il "titolo parlato" (programma e conduttore) con titoli_esterna.
