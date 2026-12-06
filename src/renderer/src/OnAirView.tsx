@@ -10,6 +10,7 @@ import { RegistrazioneBox } from './RegistrazioneBox'
 import { EsternaBox } from './EsternaBox'
 import { TitoloParlatoBox } from './TitoloParlatoBox'
 import { useConferma } from './Conferma'
+import { PlaylistBox, StellaPlaylist, usePlaylists } from './Playlists'
 
 function Meter({ radio }: { radio: Radio }) {
   const [level, setLevel] = useState(0)
@@ -61,6 +62,13 @@ export function OnAirView({ radio }: { radio: Radio }) {
   const intro = main ? introLeft(main.track, main.position) : null
   const [djStyle, setDjStyle] = useState<MixStyle | ''>('')
   const conferma = useConferma()
+  const pl = usePlaylists()
+  // selettore brani: tutta la libreria o le tue playlist (come in RadioDJ), si ricorda l'ultima scelta
+  const [scheda, setScheda] = useState<'cerca' | 'playlist'>(() => (localStorage.getItem('regia-selettore') === 'playlist' ? 'playlist' : 'cerca'))
+  const cambiaScheda = (v: 'cerca' | 'playlist'): void => {
+    setScheda(v)
+    localStorage.setItem('regia-selettore', v)
+  }
   const stop = async (): Promise<void> => {
     const ok = await conferma({
       titolo: 'Fermare la musica?',
@@ -228,20 +236,35 @@ export function OnAirView({ radio }: { radio: Radio }) {
       </Riquadri>
 
       <Riquadri as="section" className="right" chiave="onair-destra" nome="In onda, colonna destra">
-        <TrackSearch
-          sezione={{ id: 'cerca', titolo: 'Cerca brani' }}
-          actions={(t) => (
-            <>
-              <PreviewButton radio={radio} track={t} />
-              <button className="small" title="Metti come prossimo" onClick={() => engine.enqueue(t, 0)}>
-                Prossimo
-              </button>
-              <button className="small primary" title="Aggiungi in fondo alla coda" onClick={() => engine.enqueue(t)}>
-                + Coda
-              </button>
-            </>
+        <div className="selettore" data-sezione="cerca" data-titolo="Cerca brani e playlist">
+          <div className="selettore-schede" role="tablist">
+            <button role="tab" aria-selected={scheda === 'cerca'} className={scheda === 'cerca' ? 'attiva' : ''} onClick={() => cambiaScheda('cerca')}>
+              🔎 Tutti i brani
+            </button>
+            <button role="tab" aria-selected={scheda === 'playlist'} className={scheda === 'playlist' ? 'attiva' : ''} onClick={() => cambiaScheda('playlist')}>
+              ★ Le mie playlist{pl.current ? ` (${pl.current.count})` : ''}
+            </button>
+          </div>
+          {scheda === 'cerca' ? (
+            <TrackSearch
+              sceltaRapida
+              actions={(t) => (
+                <>
+                  <PreviewButton radio={radio} track={t} />
+                  <StellaPlaylist pl={pl} track={t} />
+                  <button className="small" title="Metti come prossimo" onClick={() => engine.enqueue(t, 0)}>
+                    Prossimo
+                  </button>
+                  <button className="small primary" title="Aggiungi in fondo alla coda" onClick={() => engine.enqueue(t)}>
+                    + Coda
+                  </button>
+                </>
+              )}
+            />
+          ) : (
+            <PlaylistBox radio={radio} pl={pl} preview={(t) => <PreviewButton radio={radio} track={t} />} />
           )}
-        />
+        </div>
         <Cartwall radio={radio} />
       </Riquadri>
     </div>

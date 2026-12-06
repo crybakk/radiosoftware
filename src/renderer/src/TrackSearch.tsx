@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import type { CartellaLibreria } from '../../core/db'
 import type { Track, TrackKind } from '../../core/types'
 import { KIND_LABEL, mmss } from './format'
 
@@ -26,7 +27,8 @@ export function TrackSearch({
   filters,
   selected,
   onToggle,
-  sezione
+  sezione,
+  sceltaRapida
 }: {
   kind?: TrackKind
   actions: (t: Track) => ReactNode
@@ -46,6 +48,8 @@ export function TrackSearch({
   /** Selezione multipla: brani scelti e cambio di un brano. */
   selected?: Set<number>
   onToggle?: (t: Track) => void
+  /** Filtri sempre in vista per artista e cartella (selezione brani della pagina In onda). */
+  sceltaRapida?: boolean
 }) {
   const [f, setF] = useState<Filtri>(VUOTI)
   const [showFilters, setShowFilters] = useState(false)
@@ -58,6 +62,22 @@ export function TrackSearch({
   const [catFilter, setCatFilter] = useState('')
   const [cats, setCats] = useState<{ name: string; count: number; mine: boolean }[]>([])
   const activeCategory = showCatFilter ? catFilter : category
+  // filtri rapidi: artista (scelto dall'elenco = esatto, scritto a metà = contiene) e cartella
+  const [artista, setArtista] = useState('')
+  const [artisti, setArtisti] = useState<{ name: string; count: number }[]>([])
+  const [cartella, setCartella] = useState('')
+  const artistaEsatto = artisti.some((a) => a.name.toLowerCase() === artista.trim().toLowerCase())
+
+  useEffect(() => {
+    if (!sceltaRapida) return
+    let cancelled = false
+    void window.radio.artists().then((a) => {
+      if (!cancelled) setArtisti(a)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [sceltaRapida, refreshKey])
 
   useEffect(() => {
     if (!showCatFilter) return
@@ -79,7 +99,9 @@ export function TrackSearch({
         limit,
         category: activeCategory || undefined,
         title: f.title || undefined,
-        artist: f.artist || undefined,
+        artist: f.artist || (sceltaRapida && artista.trim() && !artistaEsatto ? artista.trim() : undefined),
+        artistExact: sceltaRapida && artistaEsatto ? artista.trim() : undefined,
+        folder: (sceltaRapida && cartella) || undefined,
         album: f.album || undefined,
         genre: f.genre || undefined,
         yearFrom: f.yearFrom ? Number(f.yearFrom) : null,
@@ -96,7 +118,7 @@ export function TrackSearch({
       clearTimeout(t)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, kindFilter, limit, refreshKey, activeCategory, f])
+  }, [text, kindFilter, limit, refreshKey, activeCategory, f, artista, artistaEsatto, cartella])
 
   return (
     <div className="search" data-sezione={sezione?.id} data-titolo={sezione?.titolo}>
@@ -156,6 +178,33 @@ export function TrackSearch({
           </button>
         )}
       </div>
+      {sceltaRapida && (
+        <div className="search-rapida">
+          <div className={`filtro-artista ${artista ? 'on' : ''}`}>
+            <span>🎤 Artista</span>
+            <input
+              list="elenco-artisti"
+              value={artista}
+              onChange={(e) => setArtista(e.target.value)}
+              placeholder="tutti"
+              aria-label="Solo i brani di questo artista"
+            />
+            <datalist id="elenco-artisti">
+              {artisti.map((a) => (
+                <option key={a.name} value={a.name}>
+                  {a.count} brani
+                </option>
+              ))}
+            </datalist>
+            {artista && (
+              <button className="small" onClick={() => setArtista('')} title="Tutti gli artisti">
+                ✕
+              </button>
+            )}
+          </div>
+          <FiltroCartella value={cartella} onChange={setCartella} refreshKey={refreshKey} />
+        </div>
+      )}
       {filters && showFilters && (
         <div className="search-filters">
           {(
@@ -196,7 +245,13 @@ export function TrackSearch({
             <div className="t-main">
               <div className="t-title">{t.title}</div>
               <div className="t-artist">
-                {t.artist}
+                {sceltaRapida && t.artist ? (
+                  <button className="link" title={`Mostra solo i brani di ${t.artist}`} onClick={() => setArtista(t.artist.trim())}>
+                    {t.artist}
+                  </button>
+                ) : (
+                  t.artist
+                )}
                 {t.kind !== 'music' && <span className="tag">{KIND_LABEL[t.kind]}</span>}
               </div>
             </div>
@@ -205,6 +260,73 @@ export function TrackSearch({
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/**
+ * Scelta della cartella a scalini: prima le cartelle della libreria, poi (se ci sono) le sottocartelle
+ * di quella scelta, e così via. Vale la cartella più in basso scelta, con tutte le sue sottocartelle.
+ */
+function FiltroCartella({ value, onChange, refreshKey }: { value: string; onChange: (v: string) => void; refreshKey?: unknown }) {
+  // percorsi scelti, dal primo scalino all'ultimo
+  const [scelte, setScelte] = useState<string[]>([])
+  // sottocartelle già lette, per percorso ('' = cartelle della libreria)
+  const [figli, setFigli] = useState<Record<string, CartellaLibreria[]>>({})
+
+  useEffect(() => {
+    setFigli({})
+  }, [refreshKey])
+  useEffect(() => {
+    if (!value) setScelte([])
+  }, [value])
+
+  // con una sola cartella nella libreria si parte già dalle sue sottocartelle
+  const radiceUnica = figli['']?.length === 1 ? figli[''][0].path : null
+  const padri = [radiceUnica ?? '', ...scelte]
+  useEffect(() => {
+    let cancelled = false
+    for (const p of ['', ...padri]) {
+      if (figli[p]) continue
+      void window.radio.cartelle(p || null).then((c) => {
+        if (!cancelled) setFigli((prev) => ({ ...prev, [p]: c }))
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [padri.join('\n'), figli])
+
+  const scegli = (livello: number, path: string): void => {
+    const nuove = [...scelte.slice(0, livello), ...(path ? [path] : [])]
+    setScelte(nuove)
+    onChange(nuove.at(-1) ?? '')
+  }
+
+  return (
+    <div className={`filtro-cartella ${value ? 'on' : ''}`}>
+      <span>📁 Cartella</span>
+      {padri.map((p, i) => {
+        const opzioni = figli[p] ?? []
+        // sotto l'ultima scelta mostra lo scalino solo se ci sono sottocartelle
+        if (i > 0 && i === scelte.length && opzioni.length === 0) return null
+        return (
+          <select key={p || 'radice'} value={scelte[i] ?? ''} onChange={(e) => scegli(i, e.target.value)} aria-label={i === 0 ? 'Cartella' : 'Sottocartella'}>
+            <option value="">{i === 0 ? 'tutte' : 'tutta la cartella'}</option>
+            {opzioni.map((c) => (
+              <option key={c.path} value={c.path}>
+                {c.name} ({c.count})
+              </option>
+            ))}
+          </select>
+        )
+      })}
+      {value && (
+        <button className="small" onClick={() => scegli(0, '')} title="Tutte le cartelle">
+          ✕
+        </button>
+      )}
     </div>
   )
 }
