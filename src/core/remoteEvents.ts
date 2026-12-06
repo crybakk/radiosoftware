@@ -14,6 +14,7 @@ import type {
   RemoteEventAction,
   RemoteEventDraft,
   RemoteEventsInfo,
+  RemotePlaylist,
   RemoteRotationProfile,
   RemoteRotationRules
 } from '../../ponte/controllo/src/protocol.ts'
@@ -72,6 +73,8 @@ export interface RemoteEventsDeps {
   runEvent(e: ScheduledEvent): Promise<void>
   getTracks(ids: number[]): Promise<Track[]>
   listGenres(): Promise<string[]>
+  /** Le playlist tue (assente = non mostrate nel pannello). */
+  listPlaylists?(): Promise<RemotePlaylist[]>
   /** Rotazioni con l'AI (assente = non disponibili). */
   ai?: RemoteAiDeps
   now?(): Date
@@ -210,6 +213,10 @@ export function cleanAction(a: unknown): EventAction {
       const placement = x.placement === 'append' || x.placement === 'replace' ? x.placement : 'front'
       return { type: 'playlist', path: str(x.path, 1000).trim(), placement }
     }
+    case 'myPlaylist': {
+      const placement = x.placement === 'append' || x.placement === 'replace' ? x.placement : 'front'
+      return { type: 'myPlaylist', playlistId: int(x.playlistId, 0, Number.MAX_SAFE_INTEGER, 0), name: str(x.name, 100).trim(), placement }
+    }
     case 'stream':
       return { type: 'stream', url: str(x.url, 1000).trim(), minutes: int(x.minutes, 1, 1440, 60), title: str(x.title, 200).trim() }
     case 'mode':
@@ -292,6 +299,7 @@ export async function eventsInfo(deps: RemoteEventsDeps, list?: ScheduledEvent[]
   const ids = [...new Set(events.flatMap((e) => e.actions.flatMap((a) => (a.type === 'play' && a.trackId ? [a.trackId] : []))))]
   const tracks = ids.length ? await deps.getTracks(ids) : []
   const genres = await deps.listGenres().catch(() => [] as string[])
+  const playlists = deps.listPlaylists ? await deps.listPlaylists().catch(() => undefined) : undefined
   return {
     events: events.map(toRemoteEvent),
     next: nextOccurrences(events, now, 8).map((o) => ({ id: o.event.id, at: o.at.toISOString() })),
@@ -302,6 +310,7 @@ export async function eventsInfo(deps: RemoteEventsDeps, list?: ScheduledEvent[]
     news: s.news.map((n) => ({ id: n.id, name: n.name })),
     tracks: tracks.map((t) => ({ id: t.id, title: t.title, artist: t.artist, kind: t.kind, duration: Math.max(0, (t.cueOut || t.duration) - t.cueIn) })),
     genres: genres.slice(0, 500),
+    ...(playlists ? { playlists } : {}),
     at: now.toISOString()
   }
 }

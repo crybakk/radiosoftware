@@ -596,7 +596,7 @@ export class PlayoutEngine {
     const now = this.now()
     if (!this.current() || event.mode === 'hard' || event.actions.some((a) => a.type === 'stop')) return now
     // i brani dell'evento vanno dopo quelli degli eventi già in coda (o in testa, se l'evento svuota la coda)
-    const clears = event.actions.some((a) => a.type === 'clear' || (a.type === 'playlist' && a.placement === 'replace'))
+    const clears = event.actions.some((a) => a.type === 'clear' || ((a.type === 'playlist' || a.type === 'myPlaylist') && a.placement === 'replace'))
     let insertAt = 0
     if (!clears) while (insertAt < this.queue.length && this.queue[insertAt].origin === 'event') insertAt++
     let at = this.etasAndEnd()[insertAt].getTime()

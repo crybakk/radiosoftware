@@ -1871,6 +1871,7 @@ export function validateEvent(e: Omit<ScheduledEvent, 'id'>): void {
   for (const a of e.actions) {
     if (a.type === 'play' && !a.trackId) throw new Error('Scegli il brano da suonare')
     if (a.type === 'playlist' && !a.path.trim()) throw new Error('Indica il file della playlist')
+    if (a.type === 'myPlaylist' && !(a.playlistId > 0)) throw new Error('Scegli quale playlist tua mettere in coda')
     if (a.type === 'stream') {
       if (!/^https?:\/\//i.test(a.url.trim())) throw new Error("L'indirizzo del flusso deve iniziare con http:// o https://")
       if (!(a.minutes > 0)) throw new Error('Indica per quanti minuti trasmettere il flusso')

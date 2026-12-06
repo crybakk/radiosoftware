@@ -144,6 +144,7 @@ function connect() {
         libBrowsed = true
         $('search-form').requestSubmit()
       }
+      if (studio && typeof plCarica === 'function') void plCarica()
     } else if (m.t === 'state') {
       setState(m.state)
     } else if (m.t === 'studio') {
@@ -153,6 +154,7 @@ function connect() {
         libBrowsed = true
         $('search-form').requestSubmit()
       }
+      if (studio && typeof plCarica === 'function') void plCarica()
     } else if (m.t === 'alarms') {
       $('alarms').hidden = !m.alarms.length
       $('alarms').textContent = m.alarms.map((a) => `⚠ ${a.message}`).join('  ·  ')
@@ -354,6 +356,8 @@ $('search-form').addEventListener('submit', async (e) => {
           button('⤒', 'Metti come prossimo', () => command({ type: 'enqueue', trackId: t.id, where: 'next' }).then(() => notice(`"${t.title}" è il prossimo`)), 'small'),
           button('+', 'Aggiungi in fondo alla coda', () => command({ type: 'enqueue', trackId: t.id, where: 'end' }).then(() => notice(`"${t.title}" aggiunto in coda`)), 'small')
         )
+        const stella = typeof plStella === 'function' ? plStella(t) : null
+        if (stella) a.prepend(stella)
         li.append(a)
       }
       ul.append(li)

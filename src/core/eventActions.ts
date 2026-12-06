@@ -232,6 +232,15 @@ export async function expandEvent(db: RadioDb, event: ScheduledEvent, fx: EventE
         }
         break
       }
+      case 'myPlaylist': {
+        flush()
+        const tracks = db.playlistTracks(a.playlistId).map((x) => x.track)
+        if (tracks.length) steps.push({ kind: 'tracks', tracks, placement: a.placement })
+        else if (!db.listPlaylists().some((p) => p.id === a.playlistId))
+          steps.push({ kind: 'error', message: `la playlist «${a.name || a.playlistId}» non c'è più` })
+        else steps.push({ kind: 'error', message: `la playlist «${a.name}» è vuota` })
+        break
+      }
       case 'mode':
         flush()
         steps.push({ kind: 'mode', mode: a.mode })
