@@ -1,0 +1,473 @@
+/**
+ * Dettagli sugli ascoltatori (scelta di cristian, 06/12/2026: "base + nuovi e abituali"): da dove
+ * ascoltano, con cosa, quanto restano, da quale flusso, quanti sono nuovi e quanti tornano.
+ *
+ * Privacy: l'indirizzo IP non si salva mai. Arriva già accorciato (ultima parte cancellata: per gli MP3
+ * lo fa Caddy prima di scriverlo, per l'HLS lo fa il controllo), si usa solo per la posizione e per un
+ * codice anonimo (impronta con un sale segreto che non esce dal server) che serve a riconoscere chi torna.
+ * Tutto si cancella dopo un anno, come le altre statistiche.
+ *
+ * Un ascolto ("sessione") si scrive quando finisce: per gli MP3 Caddy scrive una riga quando l'ascoltatore
+ * si scollega; per l'HLS la sessione finisce quando il lettore smette di chiedere la playlist.
+ */
+import { createHash, randomBytes } from 'node:crypto'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { isIP } from 'node:net'
+import { join } from 'node:path'
+import { botName, isBot } from './bot.ts'
+import { countryName, type Place } from './posizione.ts'
+
+export type Stream = 'hls' | 'mp3' | '8000'
+
+export interface Session {
+  /** Inizio (ms). */
+  s: number
+  /** Durata in secondi. */
+  d: number
+  f: Stream
+  /** Codice anonimo dell'ascoltatore. */
+  k: string
+  /** 1 = la prima volta che si sente (nell'ultimo anno). */
+  n: 0 | 1
+  /** Paese (IT, LAN, "" se non si sa), regione, città. */
+  p: string
+  r: string
+  c: string
+  /** App o programma, dispositivo. */
+  a: string
+  v: string
+  /** 1 = bot (programma automatico): escluso dai dettagli, contato a parte. */
+  b?: 1
+}
+
+const KEEP_DAYS = 366
+/** Gli ascolti più corti sono quasi sempre prove dei lettori (TuneIn, Alexa controllano se il flusso c'è). */
+export const MIN_SECONDS = 10
+
+const dayKey = (t: number): string => {
+  const d = new Date(t)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// ---------- indirizzo accorciato ----------
+
+/** IPv4 senza l'ultimo numero (x.y.z.0), IPv6 tenendo i primi 48 bit: come fa Caddy (ip_mask 24 48). */
+export function maskIp(ip: string): string {
+  let s = ip.trim()
+  if (s.toLowerCase().startsWith('::ffff:') && isIP(s.slice(7)) === 4) s = s.slice(7)
+  if (isIP(s) === 4) return s.replace(/\.\d+$/, '.0')
+  if (isIP(s) === 6) {
+    // espande "::" e tiene i primi tre gruppi
+    const [head, tail = ''] = s.toLowerCase().split('::')
+    const h = head ? head.split(':') : []
+    const t = s.includes('::') ? (tail ? tail.split(':') : []) : []
+    const full = s.includes('::') ? [...h, ...Array(8 - h.length - t.length).fill('0'), ...t] : h
+    return `${full.slice(0, 3).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::`
+  }
+  return ''
+}
+
+// ---------- con cosa ascoltano ----------
+
+export interface Agent {
+  app: string
+  device: string
+}
+
+const DEVICE_SPEAKER = 'Altoparlante smart'
+const DEVICE_TV = 'TV o box TV'
+
+/** App e dispositivo dal "nome del lettore" (User-Agent). Sul flusso HLS i browser sono il player della radio. */
+export function classifyAgent(ua: string, stream: Stream): Agent {
+  const u = ua || ''
+  const device = (): string => {
+    if (/iPad|Tablet/i.test(u) || (/Android/i.test(u) && !/Mobile/i.test(u) && /Mozilla/.test(u))) return 'Tablet'
+    if (/iPhone|iPod|Mobile|Android|CFNetwork|Darwin.*(iPhone|iOS)/i.test(u)) return 'Telefono'
+    if (/Windows|Macintosh|Mac OS X|X11|Linux x86_64|CrOS/i.test(u)) return 'Computer'
+    return 'Altro'
+  }
+  const rules: [RegExp, string, string?][] = [
+    [/TuneIn/i, 'TuneIn'],
+    [/radio\.?garden/i, 'Radio Garden'],
+    [/radioline/i, 'Radioline'],
+    [/myTuner/i, 'myTuner'],
+    [/Radio\.?de|radio\.net|RadioNet/i, 'radio.net'],
+    [/Alexa|AmazonEcho|Amazon-Echo|Echo\b|aiohttp.*Alexa/i, 'Alexa', DEVICE_SPEAKER],
+    [/Sonos/i, 'Sonos', DEVICE_SPEAKER],
+    [/CrKey|GoogleCast|Google-?Home|Google Nest|Chromecast/i, 'Google/Chromecast', DEVICE_SPEAKER],
+    [/Kodi|XBMC/i, 'Kodi', DEVICE_TV],
+    [/Roku|SmartTV|SMART-TV|Tizen|Web0S|webOS|BRAVIA|AppleTV|tvOS/i, 'TV', DEVICE_TV],
+    [/VLC|LibVLC/i, 'VLC'],
+    [/Winamp|NSPlayer|Windows-Media-Player|WMPlayer/i, 'Winamp/Windows Media'],
+    [/foobar2000|AIMP|MusicBee|Clementine|Strawberry|Rhythmbox|Audacious/i, 'Lettore sul computer', 'Computer'],
+    [/iTunes|Music\/\d/i, 'Apple Musica'],
+    [/Lavf|ffmpeg|libmpv|mpv|GStreamer|curl|Wget|python/i, 'Altro programma']
+  ]
+  for (const [re, app, dev] of rules) if (re.test(u)) return { app, device: dev ?? device() }
+  const browser = /Mozilla|AppleCoreMedia|stagefright|ExoPlayer|Dalvik/i.test(u)
+  if (stream === 'hls' && browser) return { app: 'Sito o app della radio', device: device() }
+  if (/Edg\//.test(u)) return { app: 'Browser (Edge)', device: device() }
+  if (/Firefox\//.test(u)) return { app: 'Browser (Firefox)', device: device() }
+  if (/Chrome\//.test(u)) return { app: 'Browser (Chrome)', device: device() }
+  if (/Safari\//.test(u) || /AppleCoreMedia/.test(u)) return { app: 'Browser (Safari)', device: device() }
+  if (/ExoPlayer|stagefright|Dalvik/i.test(u)) return { app: 'App per Android', device: device() }
+  if (!u.trim()) return { app: 'Sconosciuto', device: 'Altro' }
+  // altre app: il primo nome del lettore ("RadioXY/2.1 ..." → "RadioXY"), senza numeri di versione
+  const name = /^([A-Za-z][A-Za-z0-9 ._-]{1,29})/.exec(u)?.[1].replace(/[ ._-]+$/, '')
+  return { app: name || 'Sconosciuto', device: device() }
+}
+
+// ---------- codice anonimo e "chi torna" ----------
+
+/** Codici anonimi già visti, con l'ultimo giorno: dicono se un ascoltatore è nuovo o torna. */
+export class Visitors {
+  private readonly file: string
+  private readonly salt: string
+  private seen = new Map<string, number>()
+  private dirty = false
+
+  constructor(dir: string) {
+    mkdirSync(dir, { recursive: true })
+    const saltFile = join(dir, 'sale')
+    if (!existsSync(saltFile)) writeFileSync(saltFile, randomBytes(32).toString('hex'), { mode: 0o600 })
+    this.salt = readFileSync(saltFile, 'utf8').trim()
+    this.file = join(dir, 'visitatori.json')
+    try {
+      this.seen = new Map(Object.entries(JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, number>))
+    } catch {
+      this.seen = new Map()
+    }
+  }
+
+  /** Codice anonimo da indirizzo accorciato e nome del lettore. */
+  key(maskedIp: string, ua: string): string {
+    return createHash('sha256').update(`${this.salt}\n${maskedIp}\n${ua}`).digest('hex').slice(0, 12)
+  }
+
+  /** Segna il codice come visto; true se è la prima volta (nell'ultimo anno). */
+  visit(k: string, t: number): boolean {
+    const last = this.seen.get(k)
+    this.seen.set(k, Math.max(last ?? 0, t))
+    this.dirty = true
+    return last === undefined || t - last > KEEP_DAYS * 86_400_000
+  }
+
+  save(): void {
+    if (!this.dirty) return
+    writeFileSync(this.file, JSON.stringify(Object.fromEntries(this.seen)))
+    this.dirty = false
+  }
+
+  prune(now = Date.now()): void {
+    for (const [k, t] of this.seen) if (now - t > KEEP_DAYS * 86_400_000) this.seen.delete(k)
+    this.dirty = true
+    this.save()
+  }
+}
+
+// ---------- archivio degli ascolti ----------
+
+/** Un file per giorno (giorno d'inizio dell'ascolto), una riga per ascolto. */
+export class SessionLog {
+  private readonly dir: string
+
+  constructor(dir: string) {
+    this.dir = dir
+    mkdirSync(dir, { recursive: true })
+  }
+
+  add(s: Session): void {
+    appendFileSync(join(this.dir, `${dayKey(s.s)}.jsonl`), `${JSON.stringify(s)}\n`)
+  }
+
+  /** Ascolti iniziati in [from, to). */
+  read(from: number, to: number): Session[] {
+    const out: Session[] = []
+    for (let d = new Date(new Date(from).setHours(0, 0, 0, 0)); d.getTime() < to; d.setDate(d.getDate() + 1)) {
+      const f = join(this.dir, `${dayKey(d.getTime())}.jsonl`)
+      if (!existsSync(f)) continue
+      for (const line of readFileSync(f, 'utf8').split('\n')) {
+        if (!line) continue
+        try {
+          const s = JSON.parse(line) as Session
+          if (s.s >= from && s.s < to) out.push(s)
+        } catch {
+          // riga rovinata: si salta
+        }
+      }
+    }
+    return out
+  }
+
+  /** Primo giorno con dati (per dire "dati raccolti dal ..."). */
+  firstDay(): string | null {
+    const days = readdirSync(this.dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort()
+    return days[0]?.slice(0, 10) ?? null
+  }
+
+  prune(now = Date.now()): void {
+    const limit = dayKey(now - KEEP_DAYS * 86_400_000)
+    for (const f of readdirSync(this.dir)) {
+      if (/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f) && f.slice(0, 10) < limit) rmSync(join(this.dir, f), { force: true })
+    }
+  }
+}
+
+/** Raccoglie gli ascolti finiti: codice anonimo, nuovo/abituale, posizione, app e dispositivo. */
+export class SessionRecorder {
+  readonly log: SessionLog
+  readonly visitors: Visitors
+  private readonly locate: (ip: string) => Place
+
+  constructor(dir: string, locate: (ip: string) => Place) {
+    this.log = new SessionLog(join(dir, 'sessioni'))
+    this.visitors = new Visitors(dir)
+    this.locate = locate
+  }
+
+  record(x: { ip: string; ua: string; start: number; seconds: number; stream: Stream }): Session | null {
+    if (!(x.seconds >= MIN_SECONDS)) return null
+    const ip = maskIp(x.ip)
+    // i bot si contano a parte e non entrano tra gli ascoltatori (né tra i nuovi/abituali)
+    if (isBot(x.ua)) {
+      const s: Session = { s: Math.round(x.start), d: Math.round(x.seconds), f: x.stream, k: '', n: 0, p: '', r: '', c: '', a: botName(x.ua), v: '', b: 1 }
+      this.log.add(s)
+      return s
+    }
+    const k = this.visitors.key(ip, x.ua)
+    const place = this.locate(ip)
+    const agent = classifyAgent(x.ua, x.stream)
+    const s: Session = {
+      s: Math.round(x.start),
+      d: Math.round(x.seconds),
+      f: x.stream,
+      k,
+      n: this.visitors.visit(k, x.start + x.seconds * 1000) ? 1 : 0,
+      p: place.country,
+      r: place.region,
+      c: place.city,
+      a: agent.app,
+      v: agent.device
+    }
+    this.log.add(s)
+    return s
+  }
+}
+
+// ---------- ascolti HLS ----------
+
+/** Un ascolto HLS dura finché il lettore chiede la playlist (ogni ~6 s); dopo 30 s di silenzio è finito. */
+export class HlsSessions {
+  private open = new Map<string, { ip: string; ua: string; start: number; last: number }>()
+  private readonly idleMs: number
+
+  constructor(idleMs = 30_000) {
+    this.idleMs = idleMs
+  }
+
+  hit(ip: string, ua: string, now = Date.now()): void {
+    const ipm = maskIp(ip)
+    const id = `${ipm}\n${ua}`
+    const o = this.open.get(id)
+    if (o) o.last = now
+    else if (this.open.size < 20_000) this.open.set(id, { ip: ipm, ua, start: now, last: now })
+  }
+
+  /** Ascolti finiti (da registrare); con all = true chiude anche quelli in corso (spegnimento). */
+  finished(now = Date.now(), all = false): { ip: string; ua: string; start: number; seconds: number; stream: Stream }[] {
+    const out = []
+    for (const [id, o] of this.open) {
+      if (!all && now - o.last <= this.idleMs) continue
+      this.open.delete(id)
+      // l'ultima playlist copre ancora un pezzo da 6 secondi
+      out.push({ ip: o.ip, ua: o.ua, start: o.start, seconds: (o.last - o.start) / 1000 + 6, stream: 'hls' as const })
+    }
+    return out
+  }
+}
+
+// ---------- ascolti MP3 dal registro di Caddy ----------
+
+interface CaddyEntry {
+  ts?: number
+  duration?: number
+  status?: number
+  request?: { remote_ip?: string; client_ip?: string; method?: string; headers?: Record<string, string[]> }
+}
+
+/** Una riga del registro di Caddy → ascolto (null se non è un ascolto vero). */
+export function sessionFromCaddy(line: string, stream: Stream): { ip: string; ua: string; start: number; seconds: number; stream: Stream } | null {
+  let e: CaddyEntry
+  try {
+    e = JSON.parse(line) as CaddyEntry
+  } catch {
+    return null
+  }
+  if (e.status !== 200 || e.request?.method !== 'GET' || typeof e.ts !== 'number' || typeof e.duration !== 'number') return null
+  const ua = e.request.headers?.['User-Agent']?.[0] ?? ''
+  return { ip: e.request.client_ip || e.request.remote_ip || '', ua, start: (e.ts - e.duration) * 1000, seconds: e.duration, stream }
+}
+
+/**
+ * Legge le righe nuove dei registri di Caddy (https.log, porta8000.log). Ricorda fin dove è arrivato,
+ * così dopo un riavvio non conta due volte; se Caddy ha rinnovato il file ricomincia dall'inizio.
+ */
+export class CaddyTail {
+  private readonly dir: string
+  private readonly stateFile: string
+  private state: Record<string, { ino: number; pos: number }> = {}
+
+  constructor(dir: string, stateFile: string) {
+    this.dir = dir
+    this.stateFile = stateFile
+    try {
+      this.state = JSON.parse(readFileSync(stateFile, 'utf8')) as typeof this.state
+    } catch {
+      this.state = {}
+    }
+  }
+
+  read(): { line: string; stream: Stream }[] {
+    const out: { line: string; stream: Stream }[] = []
+    for (const [file, stream] of [['https.log', 'mp3'], ['porta8000.log', '8000']] as const) {
+      const path = join(this.dir, file)
+      if (!existsSync(path)) continue
+      const st = statSync(path)
+      let { ino, pos } = this.state[file] ?? { ino: st.ino, pos: 0 }
+      if (ino !== st.ino || st.size < pos) pos = 0
+      if (st.size === pos) {
+        this.state[file] = { ino: st.ino, pos }
+        continue
+      }
+      // al massimo 8 MB alla volta
+      const len = Math.min(st.size - pos, 8 * 1024 * 1024)
+      const buf = Buffer.alloc(len)
+      const fd = openSync(path, 'r')
+      try {
+        readSync(fd, buf, 0, len, pos)
+      } finally {
+        closeSync(fd)
+      }
+      const text = buf.toString('utf8')
+      const end = text.lastIndexOf('\n')
+      if (end < 0) continue
+      for (const line of text.slice(0, end).split('\n')) if (line) out.push({ line, stream })
+      pos += Buffer.byteLength(text.slice(0, end + 1))
+      ino = st.ino
+      this.state[file] = { ino, pos }
+    }
+    try {
+      writeFileSync(this.stateFile, JSON.stringify(this.state))
+    } catch {
+      // si riprova al giro dopo
+    }
+    return out
+  }
+}
+
+// ---------- calcoli ----------
+
+export interface Row {
+  name: string
+  /** Ascoltatori diversi. */
+  n: number
+}
+
+export interface Details {
+  /** Ascoltatori diversi nel periodo. */
+  listeners: number
+  newListeners: number
+  returning: number
+  sessions: number
+  /** Durata media di un ascolto, in minuti. */
+  avgMinutes: number
+  durations: Row[]
+  countries: Row[]
+  cities: Row[]
+  apps: Row[]
+  devices: Row[]
+  streams: Row[]
+  /** Collegamenti di bot tolti dalle statistiche, e quali. */
+  bots: number
+  botNames: Row[]
+  /** Primo giorno con dettagli raccolti (AAAA-MM-GG). */
+  since: string | null
+}
+
+export const STREAM_NAMES: Record<Stream, string> = {
+  hls: 'Player del sito o dell\'app',
+  mp3: 'Indirizzo MP3',
+  '8000': 'Indirizzo vecchio :8000 (TuneIn, radio internet)'
+}
+
+const DURATIONS: [number, string][] = [
+  [5 * 60, 'meno di 5 minuti'],
+  [30 * 60, 'da 5 a 30 minuti'],
+  [2 * 3600, 'da 30 minuti a 2 ore'],
+  [Infinity, 'più di 2 ore']
+]
+
+/** Riattacchi entro un minuto (rete del telefono che cade) contano come un solo ascolto. */
+export function mergeSessions(list: Session[]): Session[] {
+  const sorted = [...list].sort((a, b) => (a.k === b.k ? a.s - b.s : a.k < b.k ? -1 : 1))
+  const out: Session[] = []
+  for (const s of sorted) {
+    const prev = out.at(-1)
+    if (prev && prev.k === s.k && prev.f === s.f && s.s <= prev.s + prev.d * 1000 + 60_000) {
+      prev.d = Math.max(prev.d, Math.round((s.s - prev.s) / 1000 + s.d))
+      prev.n = (prev.n || s.n) as 0 | 1
+    } else out.push({ ...s })
+  }
+  return out
+}
+
+function rank(list: Session[], name: (s: Session) => string, limit = 0): Row[] {
+  const m = new Map<string, Set<string>>()
+  for (const s of list) {
+    const k = name(s)
+    const set = m.get(k) ?? new Set<string>()
+    set.add(s.k)
+    m.set(k, set)
+  }
+  const rows = [...m].map(([n, set]) => ({ name: n, n: set.size })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'it'))
+  if (!limit || rows.length <= limit) return rows
+  const rest = rows.slice(limit).reduce((n, r) => n + r.n, 0)
+  return [...rows.slice(0, limit), { name: 'Altri', n: rest }]
+}
+
+/** Città: "Padova (Veneto)" in Italia, "Monaco di Baviera, Germania" all'estero. */
+export function cityName(s: Pick<Session, 'p' | 'r' | 'c'>): string {
+  if (!s.p || s.p === 'LAN') return countryName(s.p)
+  if (!s.c) return s.p === 'IT' && s.r ? `${s.r} (città sconosciuta)` : `${countryName(s.p)} (città sconosciuta)`
+  return s.p === 'IT' ? (s.r ? `${s.c} (${s.r})` : s.c) : `${s.c}, ${countryName(s.p)}`
+}
+
+export function details(all: Session[], since: string | null): Details {
+  const raw = all.filter((s) => !s.b)
+  const botList = all.filter((s) => s.b)
+  const botNames = [...botList.reduce((m, s) => m.set(s.a, (m.get(s.a) ?? 0) + 1), new Map<string, number>())]
+    .map(([name, n]) => ({ name, n }))
+    .sort((a, b) => b.n - a.n)
+  const list = mergeSessions(raw)
+  const keys = new Set(list.map((s) => s.k))
+  const fresh = new Set(list.filter((s) => s.n).map((s) => s.k))
+  const total = list.reduce((n, s) => n + s.d, 0)
+  const durations = DURATIONS.map(([, label]) => ({ name: label, n: 0 }))
+  for (const s of list) durations[DURATIONS.findIndex(([max]) => s.d < max)].n++
+  return {
+    listeners: keys.size,
+    newListeners: fresh.size,
+    returning: keys.size - fresh.size,
+    sessions: list.length,
+    avgMinutes: list.length ? Math.round((total / list.length / 60) * 10) / 10 : 0,
+    durations,
+    countries: rank(list, (s) => countryName(s.p), 10),
+    cities: rank(list, cityName, 15),
+    apps: rank(list, (s) => s.a, 10),
+    devices: rank(list, (s) => s.v),
+    streams: rank(list, (s) => STREAM_NAMES[s.f] ?? s.f),
+    bots: botList.length,
+    botNames: botNames.slice(0, 10),
+    since
+  }
+}

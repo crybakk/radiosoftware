@@ -231,7 +231,9 @@ export interface RadioApi {
   programArt(id: string): Promise<string | null>
   /** Sceglie un'immagine dal PC e la manda come copertina (null = annullato). */
   programChooseArt(id: string): Promise<ManagedPrograms | null>
-  ponteListeners(periodo: 'giorno' | 'settimana', data: string): Promise<ListenerStats>
+  ponteListeners(periodo: 'giorno' | 'settimana' | 'mese', data: string): Promise<ListenerStats>
+  /** Salva le statistiche del periodo in Excel o PDF (null = annullato); restituisce il percorso. */
+  ponteListenersExport(formato: 'excel' | 'pdf', periodo: 'giorno' | 'settimana' | 'mese', data: string): Promise<string | null>
   ponteReplay(programId: string, episodeId?: string): Promise<Track | null>
   ponteTestNotification(): Promise<{ ok: boolean; results: { channel: string; ok: boolean; error?: string }[] }>
   /** Scarica il backup e riavvia il programma per ripristinarlo. */

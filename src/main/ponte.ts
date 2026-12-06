@@ -309,10 +309,16 @@ export class PonteService {
     return c.state()
   }
 
-  async listenerStats(periodo: 'giorno' | 'settimana', data: string): Promise<ListenerStats> {
+  async listenerStats(periodo: 'giorno' | 'settimana' | 'mese', data: string): Promise<ListenerStats> {
     const c = this.client()
     if (!c) throw new Error('Ponte non configurato: servono indirizzo e token')
     return c.listenerStats(periodo, data)
+  }
+
+  async listenerExport(formato: 'excel' | 'pdf', periodo: 'giorno' | 'settimana' | 'mese', data: string): Promise<{ name: string; data: Buffer }> {
+    const c = this.client()
+    if (!c) throw new Error('Ponte non configurato: servono indirizzo e token')
+    return c.listenerExport(formato, periodo, data)
   }
 
   /** Programmi del server con le puntate pubblicate (repliche). */

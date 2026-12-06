@@ -65,11 +65,16 @@ $('stats-date').addEventListener('change', (e) => {
 })
 const shift = (dir) => {
   const d = new Date(`${statsDate}T12:00:00`)
-  d.setDate(d.getDate() + dir * (statsKind === 'settimana' ? 7 : 1))
+  if (statsKind === 'mese') d.setMonth(d.getMonth() + dir, 1)
+  else d.setDate(d.getDate() + dir * (statsKind === 'settimana' ? 7 : 1))
   statsDate = isoDay(d)
   loadStats()
 }
 $('stats-prev').addEventListener('click', () => shift(-1))
+// esportazione: il server manda il file come allegato, il browser lo scarica senza cambiare pagina
+const exportUrl = (formato) => `/api/ascoltatori/esporta?formato=${formato}&periodo=${encodeURIComponent(statsKind)}&data=${encodeURIComponent(statsDate)}`
+$('stats-xlsx').addEventListener('click', () => (location.href = exportUrl('excel')))
+$('stats-pdf').addEventListener('click', () => (location.href = exportUrl('pdf')))
 $('stats-next').addEventListener('click', () => shift(1))
 setInterval(() => !$('stats').hidden && statsDate === isoDay(new Date()) && loadStats(), 60_000)
 
@@ -96,7 +101,7 @@ function tile(value, label) {
 function drawStats(r) {
   const now = r.now ? r.now.a + (r.now.b ?? 0) : null
   const when = (t) =>
-    new Date(t).toLocaleString('it-IT', r.periodo === 'settimana' ? { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' })
+    new Date(t).toLocaleString('it-IT', r.periodo === 'giorno' ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   $('stats-tiles').replaceChildren(
     tile(now === null ? '–' : String(now), 'adesso'),
     tile(String(r.peak), r.peakAt ? `picco (${when(r.peakAt)})` : 'picco'),
@@ -108,7 +113,8 @@ function drawStats(r) {
   if (r.secondary && r.now && r.now.b === null) parts.push('L\'Icecast secondario non si riesce a leggere (vedi la guida).')
   if (!r.series.length) parts.push('Nessun dato in questo periodo.')
   $('stats-note').textContent = parts.join(' ')
-  $('stats-chart-title').textContent = r.periodo === 'settimana' ? 'Andamento della settimana (media per ora)' : 'Andamento del giorno (media ogni 10 minuti)'
+  $('stats-chart-title').textContent =
+    r.periodo === 'mese' ? 'Andamento del mese (media ogni 6 ore)' : r.periodo === 'settimana' ? 'Andamento della settimana (media per ora)' : 'Andamento del giorno (media ogni 10 minuti)'
   lineChart($('stats-chart'), r)
   hourChart($('stats-hours'), r.byHour)
   $('stats-progs').replaceChildren(
@@ -120,6 +126,58 @@ function drawStats(r) {
         })
       : [noPrograms()])
   )
+  drawDetails(r.dettagli, r.posizioni)
+}
+
+// ---------- dettagli: chi ascolta, da dove, con cosa, quanto ----------
+
+function hbars(box, rows, unit) {
+  if (!rows || !rows.length) {
+    box.replaceChildren(el('div', 'hint', 'Nessun dato in questo periodo.'))
+    return
+  }
+  const max = Math.max(1, ...rows.map((r) => r.n))
+  const sum = rows.reduce((n, r) => n + r.n, 0)
+  box.replaceChildren(
+    ...rows.map((r) => {
+      const row = el('div', 'hbar')
+      row.title = `${r.name}: ${r.n} ${unit}`
+      const track = el('div', 'track')
+      const fill = el('div', 'fill')
+      fill.style.width = `${(r.n / max) * 100}%`
+      track.append(fill)
+      row.append(el('span', 'name', r.name), el('span', 'n', `${r.n} · ${Math.round((r.n / sum) * 100)}%`), track)
+      return row
+    })
+  )
+}
+
+function drawDetails(d, posizioni) {
+  // server vecchio: niente dettagli
+  if (!d) {
+    $('stats-who').replaceChildren()
+    $('stats-who-note').textContent = 'Aggiorna il server per vedere i dettagli sugli ascoltatori.'
+    for (const id of ['stats-countries', 'stats-cities', 'stats-apps', 'stats-devices', 'stats-durations', 'stats-streams']) $(id).replaceChildren()
+    return
+  }
+  $('stats-who').replaceChildren(
+    tile(String(d.listeners), 'ascoltatori diversi'),
+    tile(String(d.newListeners), 'nuovi'),
+    tile(String(d.returning), 'abituali (già sentiti prima)'),
+    tile(`${num(d.avgMinutes)} min`, 'durata media di un ascolto')
+  )
+  const since = d.since ? new Date(`${d.since}T12:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : null
+  const note = []
+  note.push(since ? `Dettagli raccolti dal ${since}.` : 'I dettagli si raccolgono da adesso: i primi compaiono quando qualcuno finisce di ascoltare.')
+  if (d.bots) note.push(`Tolti ${d.bots} collegamenti di bot (programmi automatici, non persone${d.botNames && d.botNames.length ? `: ${d.botNames.slice(0, 3).map((b) => b.name).join(', ')}` : ''}).`)
+  if (!posizioni) note.push("Le città non sono ancora disponibili: il server sta scaricando l'elenco (qualche minuto).")
+  $('stats-who-note').textContent = note.join(' ')
+  hbars($('stats-countries'), d.countries, 'ascoltatori')
+  hbars($('stats-cities'), d.cities, 'ascoltatori')
+  hbars($('stats-apps'), d.apps, 'ascoltatori')
+  hbars($('stats-devices'), d.devices, 'ascoltatori')
+  hbars($('stats-durations'), d.durations, 'ascolti')
+  hbars($('stats-streams'), d.streams, 'ascoltatori')
 }
 
 function noPrograms() {
@@ -160,9 +218,10 @@ function lineChart(box, r) {
     s.append(svg('line', { class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v) }), svg('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, num(v)))
   }
   const week = r.to - r.from > 2 * 86_400_000
-  const tickStep = week ? 86_400_000 : 3 * 3600_000
+  const month = r.to - r.from > 8 * 86_400_000
+  const tickStep = month ? 5 * 86_400_000 : week ? 86_400_000 : 3 * 3600_000
   for (let t = r.from; t < r.to; t += tickStep) {
-    const label = week ? new Date(t).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric' }) : new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+    const label = month ? new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }) : week ? new Date(t).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric' }) : new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
     s.append(svg('text', { x: x(t) + (week ? 4 : 0), y: H - 6, 'text-anchor': week ? 'start' : 'middle' }, label))
   }
   // segmenti separati dove mancano i dati (buchi più lunghi di un intervallo)

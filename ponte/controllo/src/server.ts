@@ -87,7 +87,11 @@ import { programContext, Synth } from './sintesi.ts'
 import { activeSlot, Programs } from './programmi.ts'
 import { apiNowPlaying, icecastListeners, NowPlaying, type Song } from './nowplaying.ts'
 import { CoverArt, isImage } from './copertine.ts'
-import { ListenerLog, period, readSecondary, report, type SecondaryConfig } from './ascoltatori.ts'
+import { ListenerLog, parsePeriodo, period, readSecondary, report, type SecondaryConfig } from './ascoltatori.ts'
+import { CaddyTail, details, HlsSessions, sessionFromCaddy, SessionRecorder } from './ascoltatoriDettagli.ts'
+import { buildExcel, buildPdf, fileName, type ExportData } from './esportaAscoltatori.ts'
+import { Positions } from './posizione.ts'
+import { botsInListClients } from './bot.ts'
 import { MAX_PRESET_BYTES, StereoTool } from './stereotool.ts'
 import { HlsListeners, hlsPlaylistName, isVariantPlaylist, readHlsPlaylist } from './hls.ts'
 import { configuraElaborazione, fixInterrupted, mp3Seconds, publishEpisode, Recorder } from './puntate.ts'
@@ -734,6 +738,17 @@ async function icecastStatus(fresh = false): Promise<{ listeners: number; online
   return icecastCache
 }
 
+/** Bot collegati adesso all'Icecast principale (dall'elenco degli ascoltatori; 0 se non si legge). */
+async function icecastBots(): Promise<number> {
+  const pw = env('ICECAST_PASSWORD_ADMIN')
+  if (!pw) return 0
+  const auth = Buffer.from(`admin:${pw}`).toString('base64')
+  const xml = await fetch(`${ICECAST_INTERNO}/admin/listclients?mount=${encodeURIComponent(MOUNT)}`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(3000) })
+    .then((r) => (r.ok ? r.text() : ''))
+    .catch(() => '')
+  return botsInListClients(xml)?.bots ?? 0
+}
+
 // ---------- flusso HLS (vedi hls.ts) ----------
 
 const HLS_ATTIVO = env('HLS', 'si') !== 'no'
@@ -747,7 +762,10 @@ async function handleHls(req: IncomingMessage, res: ServerResponse, url: URL): P
   const name = HLS_ATTIVO ? hlsPlaylistName(url.pathname, programs.settings().station) : null
   const body = name ? await readHlsPlaylist(HLS_DIR, name) : null
   if (!name || body === null) return json(res, 404, { error: 'flusso HLS non disponibile' }, cors), true
-  if (isVariantPlaylist(name)) hlsListeners.hit(clientIp(req), String(req.headers['user-agent'] ?? ''))
+  if (isVariantPlaylist(name)) {
+    hlsListeners.hit(clientIp(req), String(req.headers['user-agent'] ?? ''))
+    hlsSessions.hit(clientIp(req), String(req.headers['user-agent'] ?? ''))
+  }
   res.writeHead(200, { ...cors, 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache', 'Content-Length': Buffer.byteLength(body) })
   res.end(req.method === 'HEAD' ? undefined : body)
   return true
@@ -775,22 +793,78 @@ async function sampleListeners(): Promise<void> {
     console.log('[ascoltatori] Icecast secondario non leggibile: pagina status-json.xsl chiusa? Imposta ICECAST_ESTERNO_ADMIN_PASSWORD')
   }
   // "principale" = il server della radio: Icecast principale più gli ascoltatori HLS (cristian: bastano i totali)
-  listenerLog.add({ t: Date.now(), a: ice.listeners + (HLS_ATTIVO ? hlsListeners.count() : 0), b })
+  // i bot (programmi automatici) non sono ascoltatori: si tolgono (HLS li scarta già da sé)
+  const bots = Math.min(ice.listeners, await icecastBots())
+  listenerLog.add({ t: Date.now(), a: ice.listeners - bots + (HLS_ATTIVO ? hlsListeners.count() : 0), b })
 }
 setInterval(() => void sampleListeners().catch(() => {}), 60_000)
 setTimeout(() => void sampleListeners().catch(() => {}), 10_000)
 listenerLog.prune()
 setInterval(() => listenerLog.prune(), 24 * 3600_000)
 
-function listenerReport(url: URL): Record<string, unknown> {
-  const kind = url.searchParams.get('periodo') === 'settimana' ? 'settimana' : 'giorno'
+// ---------- dettagli sugli ascoltatori: luogo, app, durata, flusso, nuovi e abituali (ascoltatoriDettagli.ts) ----------
+
+const positions = new Positions(join(DATA_DIR, 'posizione'))
+void positions.start().catch(() => {})
+// il database delle posizioni esce una volta al mese: si controlla ogni giorno se è vecchio
+setInterval(() => void positions.start().catch(() => {}), 24 * 3600_000)
+const sessionRecorder = new SessionRecorder(join(DATA_DIR, 'ascoltatori-dettagli'), (ip) => positions.lookup(ip))
+const hlsSessions = new HlsSessions()
+const caddyTail = new CaddyTail(env('CARTELLA_ASCOLTI', '/ascolti'), join(DATA_DIR, 'ascoltatori-dettagli', 'registro-caddy.json'))
+function collectSessions(all = false): void {
+  for (const s of hlsSessions.finished(Date.now(), all)) sessionRecorder.record(s)
+  for (const { line, stream } of caddyTail.read()) {
+    const s = sessionFromCaddy(line, stream)
+    if (s) sessionRecorder.record(s)
+  }
+  sessionRecorder.visitors.save()
+}
+setInterval(() => {
+  try {
+    collectSessions()
+  } catch (e) {
+    console.log(`[ascoltatori] dettagli non registrati: ${(e as Error).message}`)
+  }
+}, 30_000)
+setInterval(() => {
+  sessionRecorder.log.prune()
+  sessionRecorder.visitors.prune()
+}, 24 * 3600_000)
+
+function listenerData(url: URL): ExportData & { now: ReturnType<typeof listenerLog.latest>; secondary: boolean; posizioni: boolean } {
+  const kind = parsePeriodo(url.searchParams.get('periodo'))
   const p = period(kind, url.searchParams.get('data') ?? '')
   return {
+    radio: env('NOME_RADIO', 'Radio'),
+    periodo: kind,
+    from: p.from,
+    to: p.to,
     now: listenerLog.latest(),
     secondary: !!secondaryIcecast.host,
-    periodo: kind,
-    ...report(listenerLog.read(p.from, p.to), p.from, p.to, p.step, programs.list())
+    posizioni: positions.ready,
+    report: report(listenerLog.read(p.from, p.to), p.from, p.to, p.step, programs.list()),
+    details: details(sessionRecorder.log.read(p.from, p.to), sessionRecorder.log.firstDay())
   }
+}
+
+/** Risposta di /api/ascoltatori: come prima (compatibile con le regie vecchie) più "dettagli". */
+function listenerReport(url: URL): Record<string, unknown> {
+  const x = listenerData(url)
+  return { now: x.now, secondary: x.secondary, periodo: x.periodo, ...x.report, dettagli: x.details, posizioni: x.posizioni }
+}
+
+/** File Excel o PDF delle statistiche del periodo. */
+async function sendListenerExport(res: ServerResponse, url: URL): Promise<void> {
+  const x = listenerData(url)
+  const pdf = url.searchParams.get('formato') === 'pdf'
+  const body = pdf ? await buildPdf(x) : buildExcel(x)
+  res.writeHead(200, {
+    'Content-Type': pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': `attachment; filename="${fileName(x.periodo, x.from, pdf ? 'pdf' : 'xlsx')}"`,
+    'Content-Length': body.length,
+    'Cache-Control': 'no-store'
+  })
+  res.end(body)
 }
 
 /** Playlist con l'indirizzo dell'ascolto (API e vecchi indirizzi /public/ di AzuraCast). */
@@ -1410,6 +1484,10 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     if (req.method === 'GET' && url.pathname === '/api/ascoltatori') {
       if (!sessionUser(req) && !authorized(req)) return json(res, 401, { error: 'accesso richiesto' })
       return json(res, 200, listenerReport(url))
+    }
+    if (req.method === 'GET' && url.pathname === '/api/ascoltatori/esporta') {
+      if (!sessionUser(req) && !authorized(req)) return json(res, 401, { error: 'accesso richiesto' })
+      return await sendListenerExport(res, url)
     }
 
     // --- titolo in onda e ascolto (pubblici, come AzuraCast) ---
@@ -2257,6 +2335,12 @@ const shutdown = async (): Promise<void> => {
   announcer.stop()
   await recorder?.stop().catch(() => {})
   playLog.end()
+  // gli ascolti HLS in corso si registrano fino a qui
+  try {
+    collectSessions(true)
+  } catch {
+    // niente: al massimo si perde qualche ascolto
+  }
   publicServer.close()
   internalServer.close()
   process.exit(0)

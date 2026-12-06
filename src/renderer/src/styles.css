@@ -227,6 +227,14 @@ label.block { display: flex; flex-direction: column; gap: 4px; }
 .stats-view .tile { background: var(--panel2); border-radius: 10px; padding: 10px 12px; }
 .stats-view .tile .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stats-view .tile .l { color: var(--muted); font-size: 12px; }
+.stats-view .stats-dl { margin-left: auto; display: inline-flex; gap: 6px; }
+.stats-view .stats-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.stats-view .hbars { display: grid; gap: 6px; }
+.stats-view .hbar { display: grid; grid-template-columns: minmax(0, 1fr) 70px; gap: 8px; align-items: center; font-size: 13px; }
+.stats-view .hbar .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.stats-view .hbar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-view .hbar .track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--panel2); }
+.stats-view .hbar .fill { height: 100%; border-radius: 3px; background: #3987e5; }
 .viz { position: relative; max-width: 1000px; }
 .viz svg { display: block; width: 100%; height: auto; }
 .viz text { fill: var(--muted); font-size: 11px; }

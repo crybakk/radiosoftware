@@ -102,6 +102,8 @@ services:
       - hls:/hls:ro
       # preset di Stereo Tool caricato dal pannello
       - ./stereotool:/stereotool
+      # ascolti MP3 finiti, scritti da Caddy (indirizzi già accorciati): dettagli sugli ascoltatori
+      - ascolti:/ascolti:ro
     ports:
       # audio del microfono remoto e degli ospiti (WebRTC): da inoltrare anche sul router
       - "${WEBRTC_PORTE:-40000-40049}:${WEBRTC_PORTE:-40000-40049}/udp"
@@ -121,6 +123,8 @@ services:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       # flusso HLS: Caddy manda i pezzi audio
       - hls:/hls:ro
+      # una riga per ogni ascolto MP3 finito (letta dal controllo per i dettagli sugli ascoltatori)
+      - ascolti:/ascolti
       - caddy_dati:/data
       - caddy_config:/config
     ports:
@@ -142,3 +146,5 @@ volumes:
       o: "size=64m,mode=1777"
   caddy_dati:
   caddy_config:
+  # registro degli ascolti MP3 di Caddy (al massimo circa 20 MB, si rinnova da solo)
+  ascolti:

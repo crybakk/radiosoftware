@@ -197,6 +197,16 @@ button.danger { background: #7f1d1d; color: #fecaca; border-color: #991b1b; }
 .stats-bar { margin-bottom: 10px; }
 .stats-bar button.on { background: var(--accent); border-color: var(--accent); color: white; }
 .stats-bar input[type=date] { width: auto; padding: 4px 8px; }
+.stats-bar .stats-dl { margin-left: auto; display: inline-flex; gap: 6px; }
+.stats-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 700px) { .stats-two { grid-template-columns: 1fr; } }
+.hbars { display: grid; gap: 6px; }
+.hbar { display: grid; grid-template-columns: minmax(0, 1fr) 70px; gap: 8px; align-items: center; font-size: 14px; }
+.hbar .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.hbar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar .track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--panel2); }
+.hbar .fill { height: 100%; border-radius: 3px; background: #3987e5; }
+.stats-credit { margin: 4px 4px 16px; }
 .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 @media (max-width: 600px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
 .tile { background: var(--panel2); border-radius: 10px; padding: 10px 12px; }

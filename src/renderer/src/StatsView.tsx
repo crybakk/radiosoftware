@@ -62,7 +62,8 @@ function LineChart({ r }: { r: ListenerStats }) {
   const y = (v: number): number => T + (1 - v / max) * (H - T - B)
   const week = r.to - r.from > 2 * 86_400_000
   const ticks: number[] = []
-  for (let t = r.from; t < r.to; t += week ? 86_400_000 : 3 * 3600_000) ticks.push(t)
+  const month = r.to - r.from > 8 * 86_400_000
+  for (let t = r.from; t < r.to; t += month ? 5 * 86_400_000 : week ? 86_400_000 : 3 * 3600_000) ticks.push(t)
   // segmenti separati dove mancano i dati
   const runs: (typeof r.series)[] = []
   for (const p of r.series) {
@@ -93,7 +94,9 @@ function LineChart({ r }: { r: ListenerStats }) {
         <Grid max={max} y={y} L={L} R={R} W={W} />
         {ticks.map((t) => (
           <text key={t} x={x(t) + (week ? 4 : 0)} y={H - 6} textAnchor={week ? 'start' : 'middle'}>
-            {week
+            {month
+              ? new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })
+              : week
               ? new Date(t).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric' })
               : new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
           </text>
@@ -178,8 +181,110 @@ function HourChart({ hours }: { hours: ListenerStats['byHour'] }) {
   )
 }
 
+type Row = { name: string; n: number }
+
+/** Elenco con barre orizzontali (paesi, città, app...). */
+function Bars({ rows, unit }: { rows: Row[]; unit: string }) {
+  if (!rows.length) return <div className="hint">Nessun dato in questo periodo.</div>
+  const max = Math.max(1, ...rows.map((r) => r.n))
+  const sum = rows.reduce((n, r) => n + r.n, 0)
+  return (
+    <div className="hbars">
+      {rows.map((r) => (
+        <div className="hbar" key={r.name} title={`${r.name}: ${r.n} ${unit}`}>
+          <span className="name">{r.name}</span>
+          <span className="n">
+            {r.n} · {Math.round((r.n / sum) * 100)}%
+          </span>
+          <div className="track">
+            <div className="fill" style={{ width: `${(r.n / max) * 100}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Details({ r }: { r: ListenerStats }) {
+  const d = r.dettagli
+  if (!d)
+    return (
+      <section className="panel" data-sezione="chi-ascolta" data-titolo="Chi ascolta">
+        <div className="section-title">Chi ascolta</div>
+        <div className="hint">Aggiorna il server per vedere da dove e con cosa ascoltano.</div>
+      </section>
+    )
+  const since = d.since ? new Date(`${d.since}T12:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : null
+  return (
+    <>
+      <section className="panel" data-sezione="chi-ascolta" data-titolo="Chi ascolta">
+        <div className="section-title">Chi ascolta</div>
+        <div className="tiles">
+          <div className="tile">
+            <div className="v">{d.listeners}</div>
+            <div className="l">ascoltatori diversi</div>
+          </div>
+          <div className="tile">
+            <div className="v">{d.newListeners}</div>
+            <div className="l">nuovi</div>
+          </div>
+          <div className="tile">
+            <div className="v">{d.returning}</div>
+            <div className="l">abituali (già sentiti prima)</div>
+          </div>
+          <div className="tile">
+            <div className="v">{num(d.avgMinutes)} min</div>
+            <div className="l">durata media di un ascolto</div>
+          </div>
+        </div>
+        <div className="hint">
+          {since ? `Dettagli raccolti dal ${since}. ` : 'I dettagli si raccolgono da adesso: i primi compaiono quando qualcuno finisce di ascoltare. '}
+          {d.bots > 0 &&
+            `Tolti ${d.bots} collegamenti di bot (programmi automatici, non persone${d.botNames?.length ? `: ${d.botNames.slice(0, 3).map((b) => b.name).join(', ')}` : ''}). `}
+          {r.posizioni === false && "Le città non sono ancora disponibili: il server sta scaricando l'elenco (qualche minuto)."}
+        </div>
+      </section>
+      <section className="panel stats-two" data-sezione="da-dove" data-titolo="Da dove">
+        <div>
+          <div className="section-title">Da dove: paesi</div>
+          <Bars rows={d.countries} unit="ascoltatori" />
+        </div>
+        <div>
+          <div className="section-title">Da dove: città (indicative)</div>
+          <Bars rows={d.cities} unit="ascoltatori" />
+        </div>
+      </section>
+      <section className="panel stats-two" data-sezione="con-cosa" data-titolo="Con cosa">
+        <div>
+          <div className="section-title">Con cosa ascoltano</div>
+          <Bars rows={d.apps} unit="ascoltatori" />
+        </div>
+        <div>
+          <div className="section-title">Dispositivo</div>
+          <Bars rows={d.devices} unit="ascoltatori" />
+        </div>
+      </section>
+      <section className="panel stats-two" data-sezione="quanto" data-titolo="Quanto restano">
+        <div>
+          <div className="section-title">Quanto dura un ascolto</div>
+          <Bars rows={d.durations} unit="ascolti" />
+        </div>
+        <div>
+          <div className="section-title">Indirizzo usato</div>
+          <Bars rows={d.streams} unit="ascoltatori" />
+        </div>
+      </section>
+      <div className="hint">
+        Gli indirizzi IP degli ascoltatori non vengono conservati. Le città sono indicative (chi usa il telefono può risultare nella città del suo operatore). Posizioni: IP Geolocation by
+        DB-IP (db-ip.com).
+      </div>
+    </>
+  )
+}
+
 export function StatsView() {
-  const [kind, setKind] = useState<'giorno' | 'settimana'>('giorno')
+  const [kind, setKind] = useState<'giorno' | 'settimana' | 'mese'>('giorno')
+  const [saving, setSaving] = useState<string | null>(null)
   const [date, setDate] = useState(isoDay(new Date()))
   const [r, setR] = useState<ListenerStats | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -205,12 +310,20 @@ export function StatsView() {
 
   const shift = (dir: number): void => {
     const d = new Date(`${date}T12:00:00`)
-    d.setDate(d.getDate() + dir * (kind === 'settimana' ? 7 : 1))
+    if (kind === 'mese') d.setMonth(d.getMonth() + dir, 1)
+    else d.setDate(d.getDate() + dir * (kind === 'settimana' ? 7 : 1))
     setDate(isoDay(d))
+  }
+  const save = (formato: 'excel' | 'pdf'): void => {
+    setSaving(formato === 'pdf' ? 'Preparo il PDF…' : 'Preparo il file Excel…')
+    void window.radio
+      .ponteListenersExport(formato, kind, date)
+      .then((f) => setSaving(f ? `Salvato: ${f}` : null))
+      .catch((e: unknown) => setSaving(`Non riuscito: ${cleanError(e)}`))
   }
   const now = r?.now ? r.now.a + (r.now.b ?? 0) : null
   const when = (t: number): string =>
-    new Date(t).toLocaleString('it-IT', kind === 'settimana' ? { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' })
+    new Date(t).toLocaleString('it-IT', kind === 'giorno' ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
   return (
     <Riquadri className="stats-view" chiave="ascoltatori" nome="Ascoltatori">
@@ -223,6 +336,9 @@ export function StatsView() {
           <button className={kind === 'settimana' ? 'primary' : ''} onClick={() => setKind('settimana')}>
             Settimana
           </button>
+          <button className={kind === 'mese' ? 'primary' : ''} onClick={() => setKind('mese')}>
+            Mese
+          </button>
           <button onClick={() => shift(-1)} aria-label="Periodo prima">
             ◀
           </button>
@@ -230,7 +346,16 @@ export function StatsView() {
           <button onClick={() => shift(1)} aria-label="Periodo dopo">
             ▶
           </button>
+          <span className="stats-dl">
+            <button onClick={() => save('excel')} title="Salva le statistiche del periodo in un file Excel">
+              ⬇ Excel
+            </button>
+            <button onClick={() => save('pdf')} title="Salva un resoconto PDF del periodo, da stampare o mandare">
+              ⬇ PDF
+            </button>
+          </span>
         </div>
+        {saving && <div className="hint">{saving}</div>}
         {error && <div className="banner error">Statistiche non disponibili: {error}</div>}
         {r && (
           <>
@@ -263,7 +388,9 @@ export function StatsView() {
       {r && (
         <>
           <section className="panel" data-sezione="andamento" data-titolo="Andamento">
-            <div className="section-title">{kind === 'settimana' ? 'Andamento della settimana (media per ora)' : 'Andamento del giorno (media ogni 10 minuti)'}</div>
+            <div className="section-title">
+              {kind === 'mese' ? 'Andamento del mese (media ogni 6 ore)' : kind === 'settimana' ? 'Andamento della settimana (media per ora)' : 'Andamento del giorno (media ogni 10 minuti)'}
+            </div>
             <LineChart r={r} />
           </section>
           <section className="panel" data-sezione="per-ora" data-titolo="Per ora del giorno">
@@ -300,6 +427,7 @@ export function StatsView() {
               </tbody>
             </table>
           </section>
+          <Details r={r} />
         </>
       )}
     </Riquadri>

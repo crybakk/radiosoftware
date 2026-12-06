@@ -1062,9 +1062,35 @@ storico di **un anno**. Le vedi:
   aprono le statistiche;
 - nella **regia**: scheda **Ascoltatori** (serve il collegamento al server).
 
-Scegli **Giorno** o **Settimana** e la data (◀ ▶ per spostarti). Trovi **adesso**, **picco** (con l'ora),
-**media**, **ore di ascolto** (10 persone per un'ora = 10), il grafico dell'andamento, la media per ora del giorno
-e la tabella **per programma**.
+Scegli **Giorno**, **Settimana** o **Mese** e la data (◀ ▶ per spostarti). Trovi **adesso**, **picco** (con
+l'ora), **media**, **ore di ascolto** (10 persone per un'ora = 10), il grafico dell'andamento, la media per ora del
+giorno e la tabella **per programma**.
+
+**Chi ascolta.** Sotto ci sono i dettagli del periodo:
+
+- **ascoltatori diversi**, quanti sono **nuovi** e quanti **abituali** (già sentiti prima, nell'ultimo anno);
+- **da dove**: paesi e città. La città è **indicativa**: chi ascolta dal telefono spesso risulta nella città del suo
+  operatore;
+- **con cosa**: il player del sito o dell'app della radio, TuneIn, Alexa, un browser, VLC... e il **dispositivo**
+  (telefono, computer, tablet, altoparlante smart, TV);
+- **quanto dura un ascolto** (meno di 5 minuti, fino a mezz'ora, fino a 2 ore, di più) e la durata media;
+- **indirizzo usato**: il player della radio, l'indirizzo MP3 o quello vecchio con `:8000` (TuneIn e radio internet).
+
+Un ascolto si conta quando finisce, e quelli sotto i 10 secondi non contano (sono prove dei lettori). I **bot**
+(programmi automatici come i motori di ricerca, i controlli "il sito funziona?" o gli elenchi di radio che verificano
+il flusso) si riconoscono dal nome del lettore e sono **tolti** da tutte le statistiche, numeri compresi: sotto
+"Chi ascolta" trovi quanti ne sono stati tolti. I dettagli
+partono dal giorno in cui aggiorni il server: i giorni prima hanno solo i numeri.
+
+**Privacy.** Gli indirizzi IP degli ascoltatori **non vengono salvati**: l'ultima parte si cancella subito, la
+posizione si cerca in un elenco che sta sul server (IP to City Lite di DB-IP, scaricato da solo una volta al mese) e
+per riconoscere chi torna si usa un codice anonimo che non permette di risalire alla persona. Tutto si cancella dopo
+un anno.
+
+**Scaricare le statistiche.** Con **⬇ Excel** e **⬇ PDF** (accanto alla data) scarichi il periodo che stai
+guardando: il file **Excel** ha un foglio per argomento (numeri, andamento, programmi, luoghi, dispositivi, durate)
+per fare i tuoi conti, anche con LibreOffice o Google Fogli; il **PDF** è un resoconto con grafici e tabelle da
+stampare o mandare a sponsor e collaboratori. Nella regia scegli dove salvarlo e si apre subito.
 
 Per il secondario il server prova la sua pagina pubblica `status-json.xsl`; se è chiusa, metti utente e password
 di amministrazione di quell'Icecast in **Impostazioni server** → **Icecast secondario**. Se il secondario risponde
