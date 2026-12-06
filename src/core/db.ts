@@ -3,7 +3,7 @@ import { DJ_ANALYSIS_VERSION, type DjAnalysis } from './djAnalysis'
 import { CUE_ANALYSIS_VERSION } from './musicBounds'
 import { resolve } from 'node:path'
 import { chiaveDoppione, copiaDaTenere, motivoNonRadiofonico } from './pulizia'
-import { SECONDI_LIVE } from './liveAudio'
+import { LIVE_VERSION, SECONDI_LIVE } from './liveAudio'
 import {
   DEFAULT_PONTE,
   DEFAULT_SETTINGS,
@@ -397,6 +397,8 @@ export class RadioDb {
     // live riconosciuti dal suono (secondi di applausi a inizio/fine) e titoli giudicati dall'AI locale
     if (!cols.includes('live_s')) this.db.exec('ALTER TABLE tracks ADD COLUMN live_s REAL')
     if (!cols.includes('live_at')) this.db.exec('ALTER TABLE tracks ADD COLUMN live_at TEXT')
+    // versione del controllo dei live: la 1 segnava come live quasi tutta la libreria, si ricontrolla in background
+    if (!cols.includes('live_ver')) this.db.exec('ALTER TABLE tracks ADD COLUMN live_ver INTEGER NOT NULL DEFAULT 0')
     if (!cols.includes('ai_motivo')) this.db.exec("ALTER TABLE tracks ADD COLUMN ai_motivo TEXT NOT NULL DEFAULT ''")
     if (!cols.includes('ai_at')) this.db.exec('ALTER TABLE tracks ADD COLUMN ai_at TEXT')
     // analisi "da DJ" (Mix DJ, rotazione per energia): una colonna per dato, così si può cercare per BPM o energia
@@ -872,7 +874,8 @@ export class RadioDb {
     let total = 0
     for (const r of rows) {
       const t = rowToTrack(r)
-      const live = r.live_s == null ? 0 : Number(r.live_s)
+      // conta solo il controllo fatto con la versione attuale (quello vecchio sbagliava quasi sempre)
+      const live = r.live_s == null || Number(r.live_ver) < LIVE_VERSION ? 0 : Number(r.live_s)
       const motivo =
         motivoNonRadiofonico(t) ??
         (live >= SECONDI_LIVE ? `live (dal suono: ${live} s di applausi)` : null) ??
@@ -915,22 +918,22 @@ export class RadioDb {
   pendingLive(limit = 20): Track[] {
     return (
       this.db
-        .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()} AND live_at IS NULL ORDER BY id LIMIT ?`)
-        .all(limit) as Row[]
+        .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()} AND (live_at IS NULL OR live_ver < ?) ORDER BY id LIMIT ?`)
+        .all(LIVE_VERSION, limit) as Row[]
     ).map(rowToTrack)
   }
 
   /** Secondi di applausi trovati (null = file non leggibile: non si riprova finché il file non cambia). */
   saveLive(id: number, seconds: number | null): void {
-    this.db.prepare("UPDATE tracks SET live_s = ?, live_at = datetime('now') WHERE id = ?").run(seconds, id)
+    this.db.prepare("UPDATE tracks SET live_s = ?, live_ver = ?, live_at = datetime('now') WHERE id = ?").run(seconds, LIVE_VERSION, id)
   }
 
   liveStats(): { done: number; total: number } {
     const r = this.db
       .prepare(
-        `SELECT COUNT(*) AS total, SUM(CASE WHEN live_at IS NOT NULL THEN 1 ELSE 0 END) AS done FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()}`
+        `SELECT COUNT(*) AS total, SUM(CASE WHEN live_at IS NOT NULL AND live_ver >= ? THEN 1 ELSE 0 END) AS done FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()}`
       )
-      .get() as Row
+      .get(LIVE_VERSION) as Row
     return { done: Number(r.done ?? 0), total: Number(r.total ?? 0) }
   }
 

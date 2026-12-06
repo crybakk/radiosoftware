@@ -183,7 +183,7 @@ export class LibraryService {
         for (const t of batch) {
           if (this.stopRequested) break
           try {
-            this.db.saveLive(t.id, await secondiApplausi(this.ffmpegPath, t.path, abort.signal))
+            this.db.saveLive(t.id, await secondiApplausi(this.ffmpegPath, t.path, abort.signal, t.duration))
           } catch {
             if (abort.signal.aborted) break
             // file illeggibile: non si riprova finché il file non cambia

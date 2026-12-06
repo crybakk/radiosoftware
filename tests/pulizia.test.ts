@@ -102,6 +102,21 @@ describe('togliere dalla libreria', () => {
     expect(db.getTrack(id)?.enabled).toBe(true)
   })
 
+  it('live dal suono: conta solo il controllo nuovo, quelli vecchi si rifanno', () => {
+    const db = new RadioDb(join(mkdtempSync(join(tmpdir(), 'live-')), 'r.db'))
+    const id = db.upsertScanned({ ...base, path: '/m/canzone.mp3', title: 'Una canzone', artist: 'Artista' })
+    // controllo della prima versione (sbagliata): centinaia di "secondi di applausi"
+    db.db.prepare("UPDATE tracks SET live_s = 250, live_at = datetime('now'), live_ver = 0 WHERE id = ?").run(id)
+    expect(db.daControllare().total).toBe(0)
+    expect(db.pendingLive().map((t) => t.id)).toEqual([id])
+    expect(db.liveStats().done).toBe(0)
+    db.saveLive(id, 0)
+    expect(db.pendingLive()).toEqual([])
+    expect(db.liveStats().done).toBe(1)
+    db.saveLive(id, 5)
+    expect(db.daControllare().tracks[0]?.motivo).toBe('live (dal suono: 5 s di applausi)')
+  })
+
   it('sposta il file negli scarti della sua cartella musica e lo rimette a posto', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'scarti-'))
     const music = join(dir, 'Musica')
