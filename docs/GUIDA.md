@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 27/11/2026, il player della radio si installa come app su telefono e computer.
+**Ultimo aggiornamento:** 06/12/2026, playlist tue e filtri per artista e cartella nella scelta dei brani.
 
 ## Indice
 
@@ -92,7 +92,8 @@ dopo**.
    ascolti in cuffia. **Svuota** toglie tutto.
 6. **Ricerca**: scrivi titolo o artista. **Prossimo** lo mette subito dopo, **+ Coda** in fondo, 🎧 lo ascolti in
    cuffia (preascolto). Con **Tutte le categorie** vedi solo i brani di una categoria o di una tua etichetta (★);
-   la ✕ accanto toglie il filtro.
+   la ✕ accanto toglie il filtro. Sotto ci sono anche i filtri per **artista** e **cartella**, e accanto la scheda
+   **★ Le mie playlist**: vedi [Scegliere i brani: artista, cartella e playlist](#scegliere-i-brani-artista-cartella-e-playlist).
 7. **Jingle istantanei**: un clic e il jingle parte sopra la musica (un secondo clic mentre suona non fa niente,
    così non si sovrappone). Con la matita ✎ scegli il jingle del tasto.
 
@@ -121,6 +122,37 @@ sono nascoste. Per vederle: **Impostazioni** → in fondo **Cose avanzate** → 
 
 **Dopo un riavvio o un blackout** la regia riparte nella modalità in cui era: se era in AUTOMATICO riprende a
 suonare da sola, se era in MANUALE resta ferma.
+
+### Scegliere i brani: artista, cartella e playlist
+
+A destra, sopra la ricerca, ci sono due schede: **🔎 Tutti i brani** e **★ Le mie playlist**. La regia si ricorda
+l'ultima che hai aperto.
+
+![Scelta dei brani con i filtri](immagini/regia-selettore-brani.png)
+
+1. **🔎 Tutti i brani**: tutta la libreria, con la ricerca.
+2. **🎤 Artista**: scrivi qualche lettera e scegli l'artista dall'elenco che compare: vedi solo i suoi brani. Si fa
+   prima anche così: **clicca sul nome dell'artista** sotto un brano. La ✕ torna a tutti gli artisti.
+3. **📁 Cartella**: scegli la cartella e, se ha delle sottocartelle, accanto compare un'altra tendina per scendere
+   ancora (per esempio *Pop italiano* → *Mina*). Vedi i brani della cartella scelta e di tutte quelle dentro. Il
+   numero tra parentesi dice quanti brani ci sono. La ✕ torna a tutte le cartelle.
+4. **★** accanto a un brano lo mette nella playlist che hai scelto nella scheda **Le mie playlist** (la prima volta è
+   **Preferiti**, che la regia crea da sola). Se c'era già, il pulsante dice **già c'è**.
+5. **★ Le mie playlist**: apre le tue playlist.
+
+I filtri si sommano alla ricerca: per esempio cartella *Pop italiano* e scrivi "amore" nella ricerca.
+
+![Le mie playlist](immagini/regia-playlist.png)
+
+1. Scegli quale playlist vedere.
+2. **Tutta in coda** mette tutti i brani della playlist in fondo alla coda, nell'ordine.
+3. **Altro**: **+ Nuova playlist**, **Cambia nome**, **Metti qui i brani in coda** (aggiunge alla playlist i brani che
+   sono ora in coda) e **Cancella playlist** (chiede conferma; i brani restano in libreria).
+4. Per ogni brano: 🎧 per sentirlo in cuffia, **Prossimo**, **+ Coda**, le frecce ▲ ▼ per cambiare l'ordine e la ✕
+   per toglierlo dalla playlist (il brano resta in libreria).
+
+Anche dalla **Libreria** puoi mettere tanti brani insieme in una playlist: spunta i brani, scegli la playlist accanto
+a **★ Metti nella playlist** e premilo. Un brano non compare mai due volte nella stessa playlist.
 
 ### Mix DJ: cambi a tempo
 
@@ -1533,3 +1565,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 27/11/2026 | Radio Esterna a prova di anziano: frasi in alto, pulsanti e messaggi senza parole tecniche, conferme (FUORI ONDA, Programma finito, Togli microfono, Esci), **Testo grande**, regolazioni tecniche dietro **Avanzate**; riquadro di chi è fuori in regia e nel pannello con frasi semplici |
 | 27/11/2026 | Player della radio installabile come app (telefono e computer), icona dal logo |
 | 27/11/2026 | Parti che non sono musica (silenzio, parlato, applausi, rumore, tracce fantasma) tagliate da sole all'inizio e alla fine dei brani, in regia e sul server; durata minima di 2 minuti di musica per le scelte automatiche |
+| 06/12/2026 | Scelta dei brani in regia: filtri per artista e per cartella (con le sottocartelle); playlist tue (★ Preferiti e quelle che crei) accanto a tutti i brani, da mettere in coda con un clic; brani messi in una playlist anche dalla Libreria |

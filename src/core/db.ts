@@ -232,6 +232,23 @@ function rowToLog(r: Row): LogEntry {
   }
 }
 
+/** Una playlist tua (stile RadioDJ): elenco di brani scelti a mano, da mettere in coda o tenere a portata. */
+export interface Playlist {
+  id: number
+  name: string
+  /** Brani disponibili (quelli tolti dalla libreria non contano). */
+  count: number
+  /** Durata totale in secondi dei brani disponibili. */
+  duration: number
+}
+
+/** Una cartella della libreria con quanti brani contiene (anche nelle sottocartelle). */
+export interface CartellaLibreria {
+  path: string
+  name: string
+  count: number
+}
+
 export interface ScannedFile {
   path: string
   kind: TrackKind
@@ -272,6 +289,10 @@ export interface TrackSearch {
   kind?: TrackKind
   /** Solo i brani di questa categoria (genere del file, dei servizi o etichetta tua). */
   category?: string
+  /** Solo i brani dentro questa cartella (anche nelle sue sottocartelle). */
+  folder?: string
+  /** Solo i brani di questo artista, scritto esattamente così (senza badare a maiuscole e accenti). */
+  artistExact?: string
   limit?: number
   offset?: number
 }
@@ -422,6 +443,19 @@ export class RadioDb {
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS fingerprints (track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, fp BLOB NOT NULL)'
     )
+    // playlist tue (richiesta di cristian, 06/12/2026): elenchi di brani da mettere in coda o tenere a lato
+    this.db.exec(`CREATE TABLE IF NOT EXISTS playlists (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`)
+    this.db.exec(`CREATE TABLE IF NOT EXISTS playlist_items (
+      id INTEGER PRIMARY KEY,
+      playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+      track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+      pos INTEGER NOT NULL
+    )`)
+    this.db.exec('CREATE INDEX IF NOT EXISTS playlist_items_list ON playlist_items(playlist_id, pos)')
     // v0.7: brani suonati dal server (diretta autonoma, riserva) importati nel registro, una volta sola
     const logCols = (this.db.prepare('PRAGMA table_info(play_log)').all() as Row[]).map((r) => String(r.name))
     if (!logCols.includes('ext_id')) this.db.exec('ALTER TABLE play_log ADD COLUMN ext_id TEXT')
@@ -848,6 +882,16 @@ export class RadioDb {
       where.push("minuscolo(genre || ',' || mb_genres || ',' || dc_genres || ',' || lfm_tags || ',' || user_tags) LIKE ? ESCAPE '\\'")
       params.push(`%${escapeLike(q.category.trim().toLowerCase())}%`)
     }
+    if (q.artistExact?.trim()) {
+      where.push('minuscolo(trim(artist)) = ?')
+      params.push(perRicerca(q.artistExact.trim()))
+    }
+    if (q.folder?.trim()) {
+      // confine di cartella vero ("…\\Pop" non prende "…\\Pop italiano"), con entrambi i separatori
+      const dir = trimSep(q.folder.trim())
+      where.push("(path LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')")
+      params.push(`${escapeLike(dir + '\\')}%`, `${escapeLike(dir + '/')}%`)
+    }
     const clause = where.join(' AND ')
     const total = Number(
       (this.db.prepare(`SELECT COUNT(*) AS n FROM tracks WHERE ${clause}`).get(...params) as Row).n
@@ -858,6 +902,155 @@ export class RadioDb {
         .all(...params, q.limit ?? 200, q.offset ?? 0) as Row[]
     ).map(rowToTrack)
     return { tracks, total }
+  }
+
+  // ---------- filtri della selezione brani: artisti e cartelle ----------
+
+  /** Artisti dei brani in libreria (come scritti nei brani), con quanti brani hanno, in ordine alfabetico. */
+  artists(): { name: string; count: number }[] {
+    const rows = this.db
+      .prepare(`SELECT trim(artist) AS name, COUNT(*) AS n FROM tracks WHERE enabled = 1 AND ${this.short()} AND trim(artist) != '' GROUP BY minuscolo(trim(artist))`)
+      .all() as Row[]
+    return rows
+      .map((r) => ({ name: String(r.name), count: Number(r.n) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }))
+  }
+
+  /**
+   * Cartelle per il filtro della selezione brani. Senza `parent`: le cartelle della libreria.
+   * Con `parent`: le sue sottocartelle dirette che contengono brani. Il conteggio include le sottocartelle.
+   */
+  cartelle(parent?: string | null): CartellaLibreria[] {
+    const nome = (p: string): string => trimSep(p).split(/[\\/]/).filter(Boolean).pop() || p
+    const conta = (dir: string): number =>
+      Number(
+        (
+          this.db
+            .prepare(`SELECT COUNT(*) AS n FROM tracks WHERE enabled = 1 AND ${this.short()} AND (path LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')`)
+            .get(`${escapeLike(trimSep(dir) + '\\')}%`, `${escapeLike(trimSep(dir) + '/')}%`) as Row
+        ).n
+      )
+    if (!parent?.trim()) {
+      return this.listFolders()
+        .map((f) => ({ path: f.path, name: nome(f.path), count: conta(f.path) }))
+        .filter((c) => c.count > 0)
+        .sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }))
+    }
+    const dir = trimSep(parent.trim())
+    const rows = this.db
+      .prepare(`SELECT path FROM tracks WHERE enabled = 1 AND ${this.short()} AND (path LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')`)
+      .all(`${escapeLike(dir + '\\')}%`, `${escapeLike(dir + '/')}%`) as Row[]
+    const map = new Map<string, CartellaLibreria>()
+    for (const r of rows) {
+      const p = String(r.path)
+      if (!p.startsWith(dir)) continue // LIKE ignora le maiuscole: qui il controllo esatto
+      const rest = p.slice(dir.length + 1)
+      const i = rest.search(/[\\/]/)
+      if (i <= 0) continue // file direttamente nella cartella
+      const name = rest.slice(0, i)
+      const path = p.slice(0, dir.length + 1 + i)
+      const c = map.get(path) ?? { path, name, count: 0 }
+      c.count++
+      map.set(path, c)
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base', numeric: true }))
+  }
+
+  // ---------- playlist tue ----------
+
+  /** Le tue playlist. Se non ce n'è nessuna ne crea una, "Preferiti", così c'è sempre dove mettere i brani. */
+  listPlaylists(): Playlist[] {
+    const n = Number((this.db.prepare('SELECT COUNT(*) AS n FROM playlists').get() as Row).n)
+    if (n === 0) this.db.prepare('INSERT INTO playlists(name) VALUES (?)').run('Preferiti')
+    const rows = this.db
+      .prepare(
+        `SELECT p.id, p.name, COUNT(t.id) AS n, COALESCE(SUM(t.duration), 0) AS d
+         FROM playlists p
+         LEFT JOIN playlist_items i ON i.playlist_id = p.id
+         LEFT JOIN tracks t ON t.id = i.track_id AND t.enabled = 1
+         GROUP BY p.id ORDER BY p.name COLLATE NOCASE, p.id`
+      )
+      .all() as Row[]
+    return rows.map((r) => ({ id: Number(r.id), name: String(r.name), count: Number(r.n), duration: Number(r.d) }))
+  }
+
+  private nomePlaylist(name: string, escludi?: number): string {
+    const base = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Nuova playlist'
+    const usati = new Set(
+      (this.db.prepare('SELECT id, name FROM playlists').all() as Row[])
+        .filter((r) => Number(r.id) !== escludi)
+        .map((r) => String(r.name).toLowerCase())
+    )
+    let nome = base
+    for (let i = 2; usati.has(nome.toLowerCase()); i++) nome = `${base} (${i})`
+    return nome
+  }
+
+  /** Crea una playlist (se il nome c'è già aggiunge un numero); restituisce il suo id. */
+  createPlaylist(name: string): number {
+    return Number(this.db.prepare('INSERT INTO playlists(name) VALUES (?)').run(this.nomePlaylist(name)).lastInsertRowid)
+  }
+
+  renamePlaylist(id: number, name: string): void {
+    this.db.prepare('UPDATE playlists SET name = ? WHERE id = ?').run(this.nomePlaylist(name, id), id)
+  }
+
+  /** Cancella la playlist (i brani restano in libreria). */
+  deletePlaylist(id: number): void {
+    this.db.prepare('DELETE FROM playlists WHERE id = ?').run(id)
+  }
+
+  /** Brani della playlist in ordine, ognuno col suo id di riga (serve per spostarlo o toglierlo). */
+  playlistTracks(id: number): { itemId: number; track: Track }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT i.id AS item_id, t.* FROM playlist_items i JOIN tracks t ON t.id = i.track_id
+         WHERE i.playlist_id = ? AND t.enabled = 1 ORDER BY i.pos, i.id`
+      )
+      .all(id) as Row[]
+    return rows.map((r) => ({ itemId: Number(r.item_id), track: rowToTrack(r) }))
+  }
+
+  /** Aggiunge brani in fondo alla playlist; quelli già presenti non si ripetono. Restituisce quanti ne ha aggiunti. */
+  addToPlaylist(id: number, trackIds: number[]): number {
+    if (!this.db.prepare('SELECT 1 FROM playlists WHERE id = ?').get(id)) return 0
+    const has = this.db.prepare('SELECT 1 FROM playlist_items WHERE playlist_id = ? AND track_id = ?')
+    const exists = this.db.prepare('SELECT 1 FROM tracks WHERE id = ?')
+    const ins = this.db.prepare('INSERT INTO playlist_items(playlist_id, track_id, pos) VALUES (?, ?, ?)')
+    let pos = Number((this.db.prepare('SELECT COALESCE(MAX(pos), 0) AS m FROM playlist_items WHERE playlist_id = ?').get(id) as Row).m)
+    let n = 0
+    this.db.exec('BEGIN')
+    try {
+      for (const t of new Set(trackIds)) {
+        if (has.get(id, t) || !exists.get(t)) continue
+        ins.run(id, t, ++pos)
+        n++
+      }
+      this.db.exec('COMMIT')
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+    return n
+  }
+
+  removeFromPlaylist(itemId: number): void {
+    this.db.prepare('DELETE FROM playlist_items WHERE id = ?').run(itemId)
+  }
+
+  /** Sposta un brano della playlist di un posto in su (-1) o in giù (+1) tra quelli disponibili. */
+  movePlaylistItem(itemId: number, delta: -1 | 1): void {
+    const r = this.db.prepare('SELECT playlist_id FROM playlist_items WHERE id = ?').get(itemId) as Row | undefined
+    if (!r) return
+    const items = this.playlistTracks(Number(r.playlist_id)).map((x) => x.itemId)
+    const i = items.indexOf(itemId)
+    const j = i + (delta < 0 ? -1 : 1)
+    if (i < 0 || j < 0 || j >= items.length) return
+    ;[items[i], items[j]] = [items[j], items[i]]
+    const set = this.db.prepare('UPDATE playlist_items SET pos = ? WHERE id = ?')
+    this.db.exec('BEGIN')
+    items.forEach((id, k) => set.run(k + 1, id))
+    this.db.exec('COMMIT')
   }
 
   // ---------- pulizia della libreria ----------

@@ -1,6 +1,6 @@
 import type { VoiceInfo, VoiceSettings } from '../../ponte/controllo/src/annunci.ts'
 import type { NewsSource } from '../core/news'
-import type { TrackEdit, TrackSearch } from '../core/db'
+import type { CartellaLibreria, Playlist, TrackEdit, TrackSearch } from '../core/db'
 import type { EngineStep } from '../core/playout'
 import type { ScanProgress } from '../core/scanner'
 import type { ListenerStats, ManagedProgramInput, ManagedPrograms, PonteBackup, PonteProgram, PonteState, SpokenTitleState } from '../core/ponteClient'
@@ -102,6 +102,20 @@ export interface RadioApi {
   updateTrack(id: number, edit: TrackEdit): Promise<Track | null>
   /** Categorie della musica (generi di file e servizi, etichette tue) con il numero di brani. */
   categories(): Promise<{ name: string; count: number; mine: boolean }[]>
+  /** Artisti in libreria con il numero di brani (per il filtro della selezione brani). */
+  artists(): Promise<{ name: string; count: number }[]>
+  /** Cartelle della libreria (senza parent) o sottocartelle dirette di `parent`, con il numero di brani. */
+  cartelle(parent?: string | null): Promise<CartellaLibreria[]>
+  // playlist tue
+  listPlaylists(): Promise<Playlist[]>
+  createPlaylist(name: string): Promise<number>
+  renamePlaylist(id: number, name: string): Promise<void>
+  deletePlaylist(id: number): Promise<void>
+  playlistTracks(id: number): Promise<{ itemId: number; track: Track }[]>
+  /** Aggiunge in fondo (senza doppioni); restituisce quanti brani ha aggiunto. */
+  addToPlaylist(id: number, trackIds: number[]): Promise<number>
+  removeFromPlaylist(itemId: number): Promise<void>
+  movePlaylistItem(itemId: number, delta: -1 | 1): Promise<void>
   /** Mette (on) o toglie un'etichetta tua sui brani; restituisce quanti sono cambiati. */
   setUserTag(ids: number[], tag: string, on: boolean): Promise<number>
   /** Musica che non sembra radiofonica (Track 01, live@, titoli che non sono titoli), col motivo. */

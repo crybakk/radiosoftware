@@ -6,6 +6,7 @@ import { KIND_LABEL, mmss } from './format'
 import { MusicBrainzSection } from './MusicBrainzSection'
 import { CategoriesSection } from './CategoriesSection'
 import { TrackSearch } from './TrackSearch'
+import { AggiungiAPlaylist } from './Playlists'
 import { PuliziaSection } from './PuliziaSection'
 import type { Radio } from './useRadio'
 import { Riquadri } from './Riquadri'
@@ -247,6 +248,7 @@ export function LibraryView({ radio }: { radio: Radio }) {
               >
                 Togli e sposta il file negli scarti
               </button>
+              <AggiungiAPlaylist ids={[...sel]} onFatto={setSelMsg} />
               <button className="small ghost" onClick={() => setSel(new Set())}>
                 Deseleziona
               </button>

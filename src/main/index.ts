@@ -341,6 +341,19 @@ if (primary) app.whenReady().then(async () => {
   handle('getTrack', (id: number) => db.getTrack(id))
   handle('getTracks', (ids: number[]) => db.getTracks(ids))
   handle('categories', () => db.categories())
+  handle('artists', () => db.artists())
+  handle('cartelle', (parent?: string | null) => db.cartelle(typeof parent === 'string' ? parent : null))
+  // playlist tue
+  handle('listPlaylists', () => db.listPlaylists())
+  handle('createPlaylist', (name: string) => db.createPlaylist(String(name ?? '')))
+  handle('renamePlaylist', (id: number, name: string) => db.renamePlaylist(Number(id), String(name ?? '')))
+  handle('deletePlaylist', (id: number) => db.deletePlaylist(Number(id)))
+  handle('playlistTracks', (id: number) => db.playlistTracks(Number(id)))
+  handle('addToPlaylist', (id: number, trackIds: number[]) =>
+    db.addToPlaylist(Number(id), Array.isArray(trackIds) ? trackIds.map(Number).filter(Number.isFinite) : [])
+  )
+  handle('removeFromPlaylist', (itemId: number) => db.removeFromPlaylist(Number(itemId)))
+  handle('movePlaylistItem', (itemId: number, delta: number) => db.movePlaylistItem(Number(itemId), delta < 0 ? -1 : 1))
   handle('setUserTag', (ids: number[], tag: string, on: boolean) => db.setUserTag(Array.isArray(ids) ? ids.map(Number) : [], String(tag ?? ''), !!on))
   handle('updateTrack', (id: number, edit: TrackEdit) => db.updateTrack(id, edit))
   // pulizia della libreria
