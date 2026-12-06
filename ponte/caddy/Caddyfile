@@ -3,6 +3,14 @@
 {$DOMINIO} {
 	# ascolto della radio e stato di Icecast (titolo in onda, ascoltatori); amministrazione di Icecast
 	# solo da qui, in HTTPS (https://DOMINIO/admin/)
+	# vecchio indirizzo d'ascolto di AzuraCast (/radio.mp3, usato per esempio da TuneIn): lo stesso audio del mount
+	@vecchio_mp3 path /radio.mp3
+	handle @vecchio_mp3 {
+		rewrite * {$ICECAST_MOUNT}
+		reverse_proxy icecast:8000 {
+			flush_interval -1
+		}
+	}
 	@icecast path {$ICECAST_MOUNT} /status-json.xsl /admin /admin/*
 	handle @icecast {
 		reverse_proxy icecast:8000 {
@@ -33,6 +41,9 @@
 http://:8000 {
 	@admin path /admin /admin/*
 	respond @admin "Amministrazione di Icecast solo in HTTPS: https://{$DOMINIO}/admin/" 403
+	# vecchio indirizzo di AzuraCast sulla 8000 (TuneIn, radioline internet): stesso audio del mount di oggi
+	@vecchio_mp3 path /radio.mp3
+	rewrite @vecchio_mp3 {$ICECAST_MOUNT}
 	reverse_proxy icecast:8000 {
 		flush_interval -1
 	}
