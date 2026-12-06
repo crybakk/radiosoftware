@@ -350,6 +350,13 @@ if (primary) app.whenReady().then(async () => {
   handle('togliDallaLibreria', (v: number[]) => ({ fatti: db.togliDallaLibreria(ids(v)), errori: [] }))
   handle('spostaNegliScarti', (v: number[]) => spostaNegliScarti(db, ids(v)))
   handle('rimettiInLibreria', (v: number[]) => rimettiInLibreria(db, ids(v)))
+  handle('toltiPerFintiApplausi', () => db.toltiPerFintiApplausi().length)
+  handle('rimettiFintiApplausi', async () => {
+    const r = await rimettiInLibreria(db, db.toltiPerFintiApplausi())
+    // si riascoltano subito con il controllo nuovo (dopo analisi e impronte, se mancano)
+    void library.analyzeAll()
+    return r
+  })
   handle('aiTitoliStatus', () => aiTitoli.status())
   handle('aiTitoliStart', (rifai?: boolean) => {
     if (rifai) db.resetAiTitoli()

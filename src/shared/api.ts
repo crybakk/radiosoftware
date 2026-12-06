@@ -116,6 +116,10 @@ export interface RadioApi {
   spostaNegliScarti(ids: number[]): Promise<EsitoPulizia>
   /** Rimette in libreria (e i file spostati tornano al loro posto). */
   rimettiInLibreria(ids: number[]): Promise<EsitoPulizia>
+  /** Quanti brani erano stati tolti dalla libreria per i finti applausi del primo controllo dei live. */
+  toltiPerFintiApplausi(): Promise<number>
+  /** Rimette in libreria i brani tolti per i finti applausi (si riascoltano con il controllo nuovo). */
+  rimettiFintiApplausi(): Promise<EsitoPulizia>
   /** Analisi dei titoli con l'AI locale (rifai = da capo su tutta la musica). */
   aiTitoliStatus(): Promise<AiTitoliStatus>
   aiTitoliStart(rifai?: boolean): Promise<AiTitoliStatus>

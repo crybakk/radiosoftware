@@ -39,6 +39,8 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [n, setN] = useState(0)
+  /** Brani tolti per i finti applausi del primo controllo dei live (si possono rimettere con un pulsante). */
+  const [fintiApplausi, setFintiApplausi] = useState(0)
 
   useEffect(() => {
     void api.daControllare().then(setControllare)
@@ -46,6 +48,9 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
   }, [refreshKey, n, ai?.flagged, ai?.running, liveKey, status?.liveChecking])
   useEffect(() => {
     void api.doppioni().then(setDoppioni)
+  }, [refreshKey, n])
+  useEffect(() => {
+    void api.toltiPerFintiApplausi().then(setFintiApplausi)
   }, [refreshKey, n])
   useEffect(() => {
     const t = setTimeout(() => void api.toltiDallaLibreria(q).then(setTolti), 150)
@@ -173,6 +178,19 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
           {(aiErr || ai?.error) && <div className="banner error inline-banner">{aiErr || ai?.error}</div>}
         </div>
       </div>
+
+      {fintiApplausi > 0 && (
+        <div className="banner warn inline-banner">
+          {fintiApplausi === 1 ? 'Un brano era stato tolto' : `${fintiApplausi} brani erano stati tolti`} dalla libreria perché la
+          vecchia ricerca dei live li aveva segnalati per sbaglio (finti applausi). Rimettendoli, la regia li riascolta con il
+          controllo nuovo: se qualcuno è davvero un live, torna in "Da controllare".
+          <div className="row">
+            <button className="small primary" disabled={busy} onClick={() => void esegui(() => api.rimettiFintiApplausi(), 'Rimessi in libreria')}>
+              Rimettili in libreria
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="row">
         <button className={vista === 'controllare' ? 'primary' : ''} onClick={() => setVista('controllare')}>

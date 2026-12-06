@@ -117,6 +117,29 @@ describe('togliere dalla libreria', () => {
     expect(db.daControllare().tracks[0]?.motivo).toBe('live (dal suono: 5 s di applausi)')
   })
 
+  it('brani tolti per i finti applausi del primo controllo: solo quelli senza altri motivi', () => {
+    const db = new RadioDb(join(mkdtempSync(join(tmpdir(), 'finti-')), 'r.db'))
+    const add = (path: string, title: string, artist: string, live: number | null, ver = 0, ai = ''): number => {
+      const id = db.upsertScanned({ ...base, path, title, artist })
+      db.db.prepare("UPDATE tracks SET live_s = ?, live_ver = ?, live_at = datetime('now'), ai_motivo = ? WHERE id = ?").run(live, ver, ai, id)
+      return id
+    }
+    const finto = add('/m/a.mp3', 'Una canzone', 'Artista A', 250)
+    const vero = add('/m/b.mp3', 'Altra canzone', 'Artista B', 6, 2) // controllo nuovo: è davvero un live
+    const titolo = add('/m/c.mp3', 'Track 01', 'Artista C', 250) // tolto anche per il titolo
+    const ai = add('/m/d.mp3', 'Terza canzone', 'Artista D', 250, 0, 'karaoke')
+    const pochi = add('/m/e.mp3', 'Quarta canzone', 'Artista E', 1)
+    const tenuto = add('/m/f.mp3', 'Doppia', 'Artista F', 0)
+    const doppione = add('/m/f2.mp3', 'Doppia', 'Artista F', 250) // copia uguale ancora in libreria
+    const inLibreria = add('/m/g.mp3', 'In libreria', 'Artista G', 250)
+    db.togliDallaLibreria([finto, vero, titolo, ai, pochi, doppione])
+    expect(db.toltiPerFintiApplausi()).toEqual([finto])
+    expect(db.rimettiInLibreria(db.toltiPerFintiApplausi())).toBe(1)
+    expect(db.toltiPerFintiApplausi()).toEqual([])
+    // rimesso in libreria si riascolta con il controllo nuovo
+    expect(db.pendingLive().map((t) => t.id)).toEqual([finto, tenuto, inLibreria])
+  })
+
   it('sposta il file negli scarti della sua cartella musica e lo rimette a posto', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'scarti-'))
     const music = join(dir, 'Musica')

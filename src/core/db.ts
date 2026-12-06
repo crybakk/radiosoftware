@@ -1003,6 +1003,35 @@ export class RadioDb {
     return n
   }
 
+  /**
+   * Brani tolti dalla libreria per colpa del primo controllo dei live dal suono, che segnava per sbaglio quasi tutta
+   * la musica (fino a dicembre 2026): segnalati solo come live dalla versione vecchia, senza altri motivi (titolo,
+   * AI) e senza una copia uguale rimasta in libreria (in quel caso erano doppioni). Rimessi in libreria, si
+   * riascoltano con il controllo nuovo e, se sono davvero live, tornano in "Da controllare".
+   */
+  toltiPerFintiApplausi(): number[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM tracks WHERE kind = 'music' AND enabled = 0 AND missing = 0 AND live_ver < ? AND live_s >= ? AND ai_motivo = ''`
+      )
+      .all(LIVE_VERSION, SECONDI_LIVE) as Row[]
+    if (!rows.length) return []
+    const inLibreria = new Set<string>()
+    for (const r of this.db.prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1`).iterate() as Iterable<Row>) {
+      const k = chiaveDoppione(rowToTrack(r))
+      if (k) inLibreria.add(k)
+    }
+    const out: number[] = []
+    for (const r of rows) {
+      const t = rowToTrack(r)
+      if (motivoNonRadiofonico(t)) continue
+      const k = chiaveDoppione(t)
+      if (k && inLibreria.has(k)) continue
+      out.push(t.id)
+    }
+    return out
+  }
+
   /** Brani tolti a mano dalla libreria (con il percorso originale se il file è stato spostato negli scarti). */
   toltiDallaLibreria(text = '', limit = 500): { tracks: (Track & { origPath: string })[]; total: number } {
     const where = ['enabled = 0', 'missing = 0']
