@@ -179,6 +179,14 @@ describe('file .env scritto a mano o con caratteri strani', () => {
 })
 
 describe('mount', () => {
+  it('altri nomi della radio: vuoto o nomi validi separati da spazi (finiscono nel Caddyfile)', async () => {
+    const { imp } = make('DOMINIO=radio.esempio.it\n')
+    expect(imp.salva({ ALTRI_DOMINI: 'vecchio.duckdns.org altro.esempio.it' }, { avanzate: true }).cambiate).toEqual(['ALTRI_DOMINI'])
+    expect(() => imp.salva({ ALTRI_DOMINI: 'vecchio.duckdns.org {' }, { avanzate: true })).toThrow()
+    expect(() => imp.salva({ ALTRI_DOMINI: 'a.it\nb.it' }, { avanzate: true })).toThrow()
+    expect(imp.salva({ ALTRI_DOMINI: '' }, { avanzate: true }).cambiate).toEqual(['ALTRI_DOMINI'])
+  })
+
   it('accetta solo caratteri sicuri (il mount finisce anche nel Caddyfile)', async () => {
     const { controlla } = await import('./impostazioni.ts')
     const v = VOCI.find((x) => x.chiave === 'ICECAST_MOUNT')!

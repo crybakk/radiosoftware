@@ -1,6 +1,8 @@
 # HTTPS automatico per il server della radio. Caddy ottiene e rinnova da solo il certificato
 # Let's Encrypt per DOMINIO (servono le porte 80 e 443 inoltrate dal router verso il server).
-{$DOMINIO} {
+# ALTRI_DOMINI: altri nomi della stessa radio (separati da spazi), per esempio il vecchio nome di AzuraCast a cui
+# qualche programma si collega ancora: Caddy chiede il certificato anche per quelli e risponde allo stesso modo.
+{$DOMINIO} {$ALTRI_DOMINI} {
 	# ascolto della radio e stato di Icecast (titolo in onda, ascoltatori); amministrazione di Icecast
 	# solo da qui, in HTTPS (https://DOMINIO/admin/)
 	# vecchio indirizzo d'ascolto di AzuraCast (/radio.mp3, usato per esempio da TuneIn): lo stesso audio del mount

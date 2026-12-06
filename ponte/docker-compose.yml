@@ -114,6 +114,8 @@ services:
     restart: unless-stopped
     environment:
       DOMINIO: ${DOMINIO:?manca DOMINIO nel file .env (es. radio.esempio.it)}
+      # altri nomi della stessa radio (facoltativi, separati da spazi): certificato e risposte anche per quelli
+      ALTRI_DOMINI: ${ALTRI_DOMINI:-}
       ICECAST_MOUNT: ${ICECAST_MOUNT:-/radio.mp3}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
