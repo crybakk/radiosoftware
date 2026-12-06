@@ -231,6 +231,18 @@
           <ul class="list" id="results"></ul>
         </section>
 
+        <section class="card" data-sezione="playlist" data-titolo="Le mie playlist">
+          <div class="section-title">★ Le mie playlist <button class="small ghost" id="pl-reload" title="Ricarica le playlist dalla regia">↻</button></div>
+          <div class="search">
+            <select id="pl-sel" aria-label="Playlist"></select>
+          </div>
+          <div class="search">
+            <button id="pl-next" class="small" title="Tutta la playlist subito dopo il brano in onda">⤒ Tutta come prossima</button>
+            <button id="pl-end" class="small" title="Tutta la playlist in fondo alla coda">+ Tutta in coda</button>
+          </div>
+          <ul class="list" id="pl-list"></ul>
+        </section>
+
         <section class="card" data-sezione="jingle" data-titolo="Jingle">
           <div class="section-title">Jingle <button class="small ghost" data-cmd="stopCarts">Ferma jingle</button></div>
           <div class="carts" id="carts"></div>
@@ -565,6 +577,7 @@
     </div>
     <script src="/microfoni.js"></script>
     <script src="/pannello.js"></script>
+    <script src="/playlist.js"></script>
     <script src="/programmi.js"></script>
     <script src="/dj.js"></script>
     <script src="/ascoltatori.js"></script>

@@ -1,3 +1,4 @@
+import type { Playlist } from '../../core/db'
 import { AiRotationSection } from './AiRotationSection'
 import { useEffect, useState } from 'react'
 import { nextOccurrences } from '../../core/events'
@@ -57,6 +58,8 @@ function newAction(type: EventAction['type']): EventAction {
       return { type, kind: 'jingle', folder: '', genre: '' }
     case 'playlist':
       return { type, path: '', placement: 'front' }
+    case 'myPlaylist':
+      return { type, playlistId: 0, name: '', placement: 'front' }
     case 'stream':
       return { type, url: '', minutes: 60, title: '' }
     case 'mode':
@@ -147,6 +150,8 @@ function actionSummary(a: EventAction, tracks: Map<number, Track>): string {
         .join(', ')
     case 'playlist':
       return `${a.path} (${a.placement === 'front' ? 'subito' : a.placement === 'append' ? 'in fondo alla coda' : 'sostituisce la coda'})`
+    case 'myPlaylist':
+      return `«${a.name || 'senza nome'}» (${a.placement === 'front' ? 'subito' : a.placement === 'append' ? 'in fondo alla coda' : 'sostituisce la coda'})`
     case 'stream':
       return `${a.title || a.url} per ${a.minutes} min`
     case 'mode':
@@ -407,10 +412,12 @@ function EventEditor({
   const [picking, setPicking] = useState<number | null>(null)
   const [adding, setAdding] = useState<EventAction['type']>('play')
   const [genres, setGenres] = useState<string[]>([])
+  const [playlists, setPlaylists] = useState<Playlist[]>([])
   const rk = repeatKind(draft)
 
   useEffect(() => {
     void window.radio.listGenres().then(setGenres)
+    void window.radio.listPlaylists().then(setPlaylists)
   }, [])
 
   const setAction = (i: number, a: EventAction): void => {
@@ -628,6 +635,7 @@ function EventEditor({
                 tracks={tracks}
                 genres={genres}
                 news={news}
+                playlists={playlists}
                 onPick={() => setPicking(i)}
               />
             </li>
@@ -647,7 +655,10 @@ function EventEditor({
           </select>
           <button
             onClick={() => {
-              const actions = [...draft.actions, newAction(adding)]
+              const nuova = newAction(adding)
+              // playlist tua: già scelta la prima (di solito "Preferiti")
+              if (nuova.type === 'myPlaylist' && playlists[0]) Object.assign(nuova, { playlistId: playlists[0].id, name: playlists[0].name })
+              const actions = [...draft.actions, nuova]
               setDraft({ ...draft, actions })
               if (adding === 'play') setPicking(actions.length - 1)
             }}
@@ -702,6 +713,7 @@ function ActionForm({
   tracks,
   genres,
   news,
+  playlists,
   onPick
 }: {
   action: EventAction
@@ -709,9 +721,43 @@ function ActionForm({
   tracks: Map<number, Track>
   genres: string[]
   news: NewsSource[]
+  playlists: Playlist[]
   onPick: () => void
 }) {
   switch (a.type) {
+    case 'myPlaylist':
+      return (
+        <div className="form-grid">
+          <label>
+            <span>Quale playlist</span>
+            <select
+              value={a.playlistId || ''}
+              onChange={(e) => {
+                const p = playlists.find((x) => x.id === Number(e.target.value))
+                onChange({ ...a, playlistId: p?.id ?? 0, name: p?.name ?? '' })
+              }}
+            >
+              <option value="">— scegli —</option>
+              {a.playlistId > 0 && !playlists.some((p) => p.id === a.playlistId) && (
+                <option value={a.playlistId}>{a.name || 'playlist'} (cancellata)</option>
+              )}
+              {playlists.map((p) => (
+                <option key={p.id} value={p.id}>
+                  ★ {p.name} ({p.count} brani)
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Dove metterla</span>
+            <select value={a.placement} onChange={(e) => onChange({ ...a, placement: e.target.value as typeof a.placement })}>
+              <option value="front">Subito, prima del resto della coda</option>
+              <option value="replace">Al posto della coda attuale</option>
+              <option value="append">In fondo alla coda</option>
+            </select>
+          </label>
+        </div>
+      )
     case 'play': {
       const t = tracks.get(a.trackId)
       return (

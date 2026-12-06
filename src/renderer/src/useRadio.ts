@@ -206,6 +206,19 @@ export function useRadio() {
           search: async (q) => (await api.search({ text: q, limit: 50 })).tracks,
           carts: () => cartsRef.current,
           replay: (programId, episodeId) => api.ponteReplay(programId, episodeId),
+          playlists: {
+            list: () => api.listPlaylists(),
+            tracks: (id) => api.playlistTracks(id),
+            add: async (id, ids) => {
+              const n = await api.addToPlaylist(id, ids)
+              window.dispatchEvent(new Event('regia-playlist'))
+              return n
+            },
+            remove: async (itemId) => {
+              await api.removeFromPlaylist(itemId)
+              window.dispatchEvent(new Event('regia-playlist'))
+            }
+          },
           events: {
             listEvents: () => api.listEvents(),
             saveEvent: async (e) => {
@@ -225,6 +238,7 @@ export function useRadio() {
             runEvent: (e) => engine.runEvent(e),
             getTracks: (ids) => api.getTracks(ids),
             listGenres: () => api.listGenres(),
+            listPlaylists: () => api.listPlaylists(),
             ai: {
               status: () => api.aiStatus(),
               generate: (description) => api.aiGenerate(description),

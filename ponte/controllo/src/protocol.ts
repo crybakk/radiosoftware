@@ -37,6 +37,14 @@ export type RemoteCommand =
   | { type: 'remove'; uid: string }
   | { type: 'move'; uid: string; delta: -1 | 1 }
   | { type: 'search'; q: string }
+  /** Playlist tue della regia: elenco (risponde RemotePlaylist[]) e brani di una (risponde (RemoteTrack & { itemId })[]). */
+  | { type: 'playlists' }
+  | { type: 'playlistTracks'; id: number }
+  /** Mette in coda tutta la playlist (next = subito dopo il brano in onda, nell'ordine). */
+  | { type: 'playlistEnqueue'; id: number; where: 'next' | 'end' }
+  /** Aggiunge un brano in fondo alla playlist (senza doppioni) o lo toglie (itemId dall'elenco dei brani). */
+  | { type: 'playlistAdd'; id: number; trackId: number }
+  | { type: 'playlistRemove'; itemId: number }
   /** Replica: una puntata pubblicata del programma (la più recente se manca episodeId). */
   | { type: 'replay'; programId: string; episodeId?: string; where: 'next' | 'end' }
   /** Eventi e rotazioni della regia (gestione da remoto): tutti rispondono con RemoteEventsInfo aggiornato. */
@@ -83,6 +91,7 @@ export type RemoteEventAction =
   | { type: 'play'; trackId: number }
   | { type: 'random'; kind: RemoteKind | ''; folder: string; genre: string }
   | { type: 'playlist'; path: string; placement: 'front' | 'append' | 'replace' }
+  | { type: 'myPlaylist'; playlistId: number; name: string; placement: 'front' | 'append' | 'replace' }
   | { type: 'stream'; url: string; minutes: number; title: string }
   | { type: 'mode'; mode: 'auto' | 'manual' }
   | { type: 'clear' }
@@ -183,7 +192,17 @@ export interface RemoteEventsInfo {
   tracks: RemoteTrack[]
   /** Generi e categorie della libreria (per le rotazioni). */
   genres: string[]
+  /** Le playlist tue della regia (azione "★ Playlist tua"); assente nelle regie vecchie. */
+  playlists?: RemotePlaylist[]
   at: string
+}
+
+/** Una playlist tua della regia, vista dal pannello. */
+export interface RemotePlaylist {
+  id: number
+  name: string
+  count: number
+  duration: number
 }
 
 /** Diretta autonoma dal server (senza regia). */

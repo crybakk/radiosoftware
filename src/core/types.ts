@@ -243,6 +243,8 @@ export type EventAction =
   | { type: 'play'; trackId: number }
   | { type: 'random'; kind: TrackKind | ''; folder: string; genre: string }
   | { type: 'playlist'; path: string; placement: 'front' | 'append' | 'replace' }
+  /** Una delle tue playlist della regia (★); name serve solo a mostrarla se nel frattempo è stata cancellata. */
+  | { type: 'myPlaylist'; playlistId: number; name: string; placement: 'front' | 'append' | 'replace' }
   | { type: 'stream'; url: string; minutes: number; title: string }
   | { type: 'mode'; mode: 'auto' | 'manual' }
   | { type: 'clear' }
@@ -261,7 +263,8 @@ export type EventAction =
 export const ACTION_LABELS: Record<EventAction['type'], string> = {
   play: 'Brano',
   random: 'Brano casuale',
-  playlist: 'Playlist',
+  myPlaylist: '★ Playlist tua',
+  playlist: 'Playlist da file',
   stream: 'Flusso esterno',
   mode: 'Automatico / manuale',
   clear: 'Svuota coda',

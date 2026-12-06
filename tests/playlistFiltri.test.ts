@@ -86,3 +86,77 @@ describe('playlist tue', () => {
     expect(db.getTrack(a)).not.toBeNull()
   })
 })
+
+describe('playlist tue negli eventi e dal pannello', () => {
+  it('evento "★ Playlist tua": brani in coda nell\'ordine, errore chiaro se vuota o cancellata', async () => {
+    const { expandEvent } = await import('../src/core/eventActions')
+    const db = nuovoDb()
+    const a = db.upsertScanned({ ...base, path: '/m/a.mp3', title: 'A', artist: 'X' })
+    const b = db.upsertScanned({ ...base, path: '/m/b.mp3', title: 'B', artist: 'Y' })
+    const id = db.createPlaylist('Sera')
+    db.addToPlaylist(id, [b, a])
+    const ev = (playlistId: number, name: string) => ({
+      id: 1, label: 'Prova', time: '10:00', days: [1], repeatMinutes: 0, untilTime: null, validFrom: null, validTo: null,
+      mode: 'soft' as const, toleranceSeconds: 0, enabled: true,
+      actions: [{ type: 'myPlaylist' as const, playlistId, name, placement: 'replace' as const }]
+    })
+    const fx = { now: () => new Date(), runCommand: () => {} }
+    const steps = await expandEvent(db, ev(id, 'Sera'), fx)
+    expect(steps[0]).toMatchObject({ kind: 'tracks', placement: 'replace' })
+    expect((steps[0] as { tracks: { title: string }[] }).tracks.map((t) => t.title)).toEqual(['B', 'A'])
+    const vuota = db.createPlaylist('Vuota')
+    expect(await expandEvent(db, ev(vuota, 'Vuota'), fx)).toEqual([{ kind: 'error', message: 'la playlist «Vuota» è vuota' }])
+    db.deletePlaylist(id)
+    expect(await expandEvent(db, ev(id, 'Sera'), fx)).toEqual([{ kind: 'error', message: "la playlist «Sera» non c'è più" }])
+  })
+
+  it('azione da remoto ripulita e richiesta la scelta della playlist', async () => {
+    const { cleanAction } = await import('../src/core/remoteEvents')
+    const { validateEvent } = await import('../src/core/db')
+    expect(cleanAction({ type: 'myPlaylist', playlistId: '7', name: 'Sera', placement: 'boh', extra: 1 })).toEqual({ type: 'myPlaylist', playlistId: 7, name: 'Sera', placement: 'front' })
+    const e = { label: 'x', time: '10:00', days: [1], repeatMinutes: 0, untilTime: null, validFrom: null, validTo: null, mode: 'soft' as const, toleranceSeconds: 0, enabled: true }
+    expect(() => validateEvent({ ...e, actions: [{ type: 'myPlaylist', playlistId: 0, name: '', placement: 'front' }] })).toThrow('Scegli quale playlist')
+  })
+
+  it('comandi del pannello: elenco, brani, tutta in coda, aggiungi e togli', async () => {
+    const { executeRemote } = await import('../src/core/remote')
+    const { PlayoutEngine } = await import('../src/core/playout')
+    const { FakeBackend, FakeClock } = await import('./helpers')
+    const db = nuovoDb()
+    const a = db.upsertScanned({ ...base, path: '/m/a.mp3', title: 'A', artist: 'X' })
+    const b = db.upsertScanned({ ...base, path: '/m/b.mp3', title: 'B', artist: 'Y' })
+    const c = db.upsertScanned({ ...base, path: '/m/c.mp3', title: 'C', artist: 'Z' })
+    const id = db.listPlaylists()[0].id
+    db.addToPlaylist(id, [a, b])
+    const clock = new FakeClock()
+    const host = { pickNext: async () => null, onPlayed: () => {}, onError: () => {} }
+    const engine = new PlayoutEngine(new FakeBackend(clock), host as never, { crossfadeSeconds: 2, targetLoudness: -16, autoQueueLength: 3 }, () => clock.now())
+    engine.enqueue(db.getTrack(c)!)
+    const deps = {
+      getTrack: async (i: number) => db.getTrack(i),
+      search: async () => [],
+      carts: () => [],
+      replay: async () => null,
+      playlists: {
+        list: async () => db.listPlaylists(),
+        tracks: async (i: number) => db.playlistTracks(i),
+        add: async (i: number, ids: number[]) => db.addToPlaylist(i, ids),
+        remove: async (itemId: number) => db.removeFromPlaylist(itemId)
+      }
+    }
+    expect(await executeRemote(engine, { type: 'playlists' }, deps)).toMatchObject([{ name: 'Preferiti', count: 2 }])
+    const tr = (await executeRemote(engine, { type: 'playlistTracks', id }, deps)) as { title: string; itemId: number; path?: string }[]
+    expect(tr.map((t) => t.title)).toEqual(['A', 'B'])
+    expect(tr[0].path).toBeUndefined()
+    // "next": tutta la playlist prima del resto della coda, nel suo ordine
+    expect(await executeRemote(engine, { type: 'playlistEnqueue', id, where: 'next' }, deps)).toEqual({ count: 2 })
+    expect(engine.snapshot().queue.map((q) => q.track.title)).toEqual(['A', 'B', 'C'])
+    expect(await executeRemote(engine, { type: 'playlistAdd', id, trackId: c }, deps)).toEqual({ added: 1 })
+    expect(await executeRemote(engine, { type: 'playlistAdd', id, trackId: c }, deps)).toEqual({ added: 0 })
+    await executeRemote(engine, { type: 'playlistRemove', itemId: tr[0].itemId }, deps)
+    expect(db.playlistTracks(id).map((x) => x.track.title)).toEqual(['B', 'C'])
+    // regia senza playlist (versione vecchia del collegamento)
+    const { playlists: _p, ...senza } = deps
+    await expect(executeRemote(engine, { type: 'playlists' }, senza)).rejects.toThrow('aggiorna la regia')
+  })
+})

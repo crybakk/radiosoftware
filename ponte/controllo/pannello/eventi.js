@@ -10,7 +10,8 @@ const EV_KIND = { '': 'Qualsiasi', music: 'Musica', jingle: 'Jingle', spot: 'Spo
 const EV_ACTIONS = {
   play: 'Brano',
   random: 'Brano casuale',
-  playlist: 'Playlist',
+  myPlaylist: '★ Playlist tua',
+  playlist: 'Playlist da file',
   stream: 'Flusso esterno',
   mode: 'Automatico / manuale',
   clear: 'Svuota coda',
@@ -110,6 +111,8 @@ function evActionText(a) {
       return [EV_KIND[a.kind] || 'qualsiasi', a.genre && `genere "${a.genre}"`, a.folder && `da ${a.folder}`].filter(Boolean).join(', ')
     case 'playlist':
       return `${a.path} (${a.placement === 'front' ? 'subito' : a.placement === 'append' ? 'in fondo alla coda' : 'sostituisce la coda'})`
+    case 'myPlaylist':
+      return `«${a.name || 'senza nome'}» (${a.placement === 'front' ? 'subito' : a.placement === 'append' ? 'in fondo alla coda' : 'sostituisce la coda'})`
     case 'stream':
       return `${a.title || a.url} per ${a.minutes} min`
     case 'mode':
@@ -269,6 +272,11 @@ function evNewAction(type) {
       return { type, kind: 'jingle', folder: '', genre: '' }
     case 'playlist':
       return { type, path: '', placement: 'front' }
+    case 'myPlaylist': {
+      // già scelta la prima playlist (di solito "Preferiti")
+      const p = (evInfo?.playlists ?? [])[0]
+      return { type, playlistId: p ? p.id : 0, name: p ? p.name : '', placement: 'front' }
+    }
     case 'stream':
       return { type, url: '', minutes: 60, title: '' }
     case 'mode':
@@ -445,6 +453,18 @@ function evActionFields(a) {
         evField('Genere o categoria (vuoto = qualsiasi)', evInput(a.genre, { list: 'ev-genres' }), (i) => (a.genre = i.value)),
         evField('Cartella sul PC di regia (vuoto = tutta la libreria)', evInput(a.folder), (i) => (a.folder = i.value))
       ]
+    case 'myPlaylist': {
+      const lists = evInfo?.playlists ?? []
+      const opts = [['', lists.length ? '— scegli —' : 'nessuna playlist: aggiorna la regia'], ...lists.map((p) => [String(p.id), `★ ${p.name} (${p.count} brani)`])]
+      if (a.playlistId && !lists.some((p) => p.id === a.playlistId)) opts.push([String(a.playlistId), `${a.name || 'playlist'} (cancellata)`])
+      return [
+        evField('Quale playlist (le tue playlist della regia)', evSelect(opts, a.playlistId ? String(a.playlistId) : ''), (i) => {
+          a.playlistId = Number(i.value) || 0
+          a.name = (lists.find((p) => p.id === a.playlistId) || {}).name || ''
+        }),
+        evField('Dove', evSelect([['front', 'Subito'], ['append', 'In fondo alla coda'], ['replace', 'Sostituisce la coda']], a.placement), (i) => (a.placement = i.value))
+      ]
+    }
     case 'playlist':
       return [
         evField('File della playlist o cartella sul PC di regia', evInput(a.path, { placeholder: 'C:\\Musica\\sigle.m3u' }), (i) => (a.path = i.value)),

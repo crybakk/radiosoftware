@@ -35,7 +35,13 @@ export const EVENT_COMMANDS: Record<string, 'vedere' | 'comandare' | 'utenti'> =
   aiCancel: 'utenti',
   aiPreview: 'utenti',
   aiApply: 'utenti',
-  aiExport: 'utenti'
+  aiExport: 'utenti',
+  // playlist tue della regia: vederle è una lettura, metterle in coda o cambiarle è comandare
+  playlists: 'vedere',
+  playlistTracks: 'vedere',
+  playlistEnqueue: 'comandare',
+  playlistAdd: 'comandare',
+  playlistRemove: 'comandare'
 }
 
 /** Comandi in attesa di risposta dalla regia, al massimo, per ogni pannello. */

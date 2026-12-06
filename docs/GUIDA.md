@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 06/12/2026, playlist tue e filtri per artista e cartella nella scelta dei brani.
+**Ultimo aggiornamento:** 06/12/2026, playlist tue anche negli eventi a orario e nel pannello dal telefono.
 
 ## Indice
 
@@ -153,6 +153,10 @@ I filtri si sommano alla ricerca: per esempio cartella *Pop italiano* e scrivi "
 
 Anche dalla **Libreria** puoi mettere tanti brani insieme in una playlist: spunta i brani, scegli la playlist accanto
 a **★ Metti nella playlist** e premilo. Un brano non compare mai due volte nella stessa playlist.
+
+**A orario:** negli **Eventi** l'azione **★ Playlist tua** mette in coda una playlist da sola (per esempio *Sabato
+sera* ogni sabato alle 21), vedi [Eventi a orario](#8-eventi-a-orario). **Dal telefono:** nel pannello c'è il
+riquadro **★ Le mie playlist**, vedi [Il pannello dal telefono](#4-il-pannello-dal-telefono).
 
 ### Mix DJ: cambi a tempo
 
@@ -447,7 +451,13 @@ ricompaiono più da sole; per rivederle: menu **☰ → 👋 Benvenuto**.
 
 Sotto trovi il brano in onda con il tempo che manca (rosso negli ultimi 10 secondi), **PLAY**, **AVANTI** e
 **STOP** (fanno esattamente quello che fanno in regia), la coda (frecce per spostare, ✕ per togliere), la
-ricerca (⤒ mette il brano come prossimo, + lo aggiunge in fondo) e i jingle con **Ferma jingle**.
+ricerca (⤒ mette il brano come prossimo, + lo aggiunge in fondo, ★ lo mette nella playlist scelta) e i jingle con
+**Ferma jingle**.
+
+**★ Le mie playlist** mostra le playlist della regia: scegli quale vedere, poi **⤒ Tutta come prossima** (tutta la
+playlist subito dopo il brano in onda), **+ Tutta in coda** (in fondo), oppure un brano alla volta con ⤒ e +. La ✕ toglie
+un brano dalla playlist (resta in libreria). Le playlist si creano, rinominano e cancellano dalla regia; ↻ ricarica
+l'elenco. Serve la regia aggiornata.
 
 Se il server segnala un problema, lo vedi in una striscia rossa in alto. Chi ha il ruolo **Ospite** vede tutto
 ma non può comandare.
@@ -563,7 +573,8 @@ Un evento fa una serie di cose, in ordine, a un orario. Il modo più semplice: s
 |---|---|
 | Brano | un brano preciso |
 | Brano casuale | un brano a caso per tipo, genere o cartella (es. un jingle) |
-| Playlist | una playlist M3U/PLS o una cartella: subito prima della coda, in fondo, oppure al posto della coda |
+| ★ Playlist tua | una delle tue playlist ([Le mie playlist](#scegliere-i-brani-artista-cartella-e-playlist)), nel suo ordine: subito prima della coda, in fondo, oppure al posto della coda. Se la playlist è vuota o è stata cancellata, nel Registro trovi il motivo |
+| Playlist da file | una playlist M3U/PLS o una cartella: subito prima della coda, in fondo, oppure al posto della coda (in regia si vede con le cose avanzate) |
 | Flusso esterno | un flusso internet per N minuti |
 | Automatico / manuale | cambia modalità |
 | Svuota coda | toglie i brani in coda |
@@ -1566,3 +1577,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 27/11/2026 | Player della radio installabile come app (telefono e computer), icona dal logo |
 | 27/11/2026 | Parti che non sono musica (silenzio, parlato, applausi, rumore, tracce fantasma) tagliate da sole all'inizio e alla fine dei brani, in regia e sul server; durata minima di 2 minuti di musica per le scelte automatiche |
 | 06/12/2026 | Scelta dei brani in regia: filtri per artista e per cartella (con le sottocartelle); playlist tue (★ Preferiti e quelle che crei) accanto a tutti i brani, da mettere in coda con un clic; brani messi in una playlist anche dalla Libreria |
+| 06/12/2026 | Playlist tue negli eventi (azione **★ Playlist tua**) e nel pannello (riquadro **★ Le mie playlist**, ★ nella ricerca); la playlist da file M3U/PLS in regia è tra le cose avanzate |

@@ -1,5 +1,5 @@
 /** Controllo remoto dal lato regia: collegamento al ponte, stato da inviare, esecuzione dei comandi. */
-import type { EsternaStatus, FromStudio, RemoteCommand, RemoteState, RemoteTrack, ToStudio } from '../../ponte/controllo/src/protocol.ts'
+import type { EsternaStatus, FromStudio, RemoteCommand, RemotePlaylist, RemoteState, RemoteTrack, ToStudio } from '../../ponte/controllo/src/protocol.ts'
 import { introLeft, introSeconds } from './intro'
 import type { PlayoutEngine, PlayoutSnapshot } from './playout'
 import { ponteControlBase } from './ponteClient'
@@ -49,6 +49,15 @@ export interface RemoteDeps {
   replay(programId: string, episodeId?: string): Promise<Track | null>
   /** Eventi e rotazioni (gestione da remoto); assente = non disponibile. */
   events?: RemoteEventsDeps
+  /** Playlist tue della regia; assente = non disponibili da remoto. */
+  playlists?: RemotePlaylistDeps
+}
+
+export interface RemotePlaylistDeps {
+  list(): Promise<RemotePlaylist[]>
+  tracks(id: number): Promise<{ itemId: number; track: Track }[]>
+  add(id: number, trackIds: number[]): Promise<number>
+  remove(itemId: number): Promise<void>
 }
 
 /** Esegue un comando arrivato dal pannello. Restituisce i dati della risposta o lancia un errore leggibile. */
@@ -92,6 +101,34 @@ export async function executeRemote(engine: PlayoutEngine, cmd: RemoteCommand, d
     }
     case 'search':
       return (await deps.search(String(cmd.q ?? '').slice(0, 200))).map(remoteTrack)
+    case 'playlists':
+    case 'playlistTracks':
+    case 'playlistEnqueue':
+    case 'playlistAdd':
+    case 'playlistRemove': {
+      const pl = deps.playlists
+      if (!pl) throw new Error('playlist non disponibili: aggiorna la regia')
+      const id = Number((cmd as { id?: unknown }).id)
+      switch (cmd.type) {
+        case 'playlists':
+          return pl.list()
+        case 'playlistTracks':
+          return (await pl.tracks(id)).map((x) => ({ ...remoteTrack(x.track), itemId: x.itemId }))
+        case 'playlistEnqueue': {
+          const tracks = (await pl.tracks(id)).map((x) => x.track)
+          if (!tracks.length) throw new Error('la playlist è vuota')
+          // "next": tutta la playlist subito dopo il brano in onda, nel suo ordine
+          tracks.forEach((t, i) => engine.enqueue(t, cmd.where === 'next' ? i : undefined))
+          return { count: tracks.length }
+        }
+        case 'playlistAdd':
+          return { added: await pl.add(id, [Number(cmd.trackId)].filter(Number.isFinite)) }
+        case 'playlistRemove':
+          await pl.remove(Number(cmd.itemId))
+          return null
+      }
+      break
+    }
     default:
       throw new Error('comando sconosciuto')
   }

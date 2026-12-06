@@ -31,6 +31,10 @@ export function usePlaylists(): StatoPlaylist {
   }, [])
   useEffect(() => {
     void reload()
+    // cambiate dal pannello remoto
+    const f = (): void => void reload()
+    window.addEventListener('regia-playlist', f)
+    return () => window.removeEventListener('regia-playlist', f)
   }, [reload])
   const current = lists.find((p) => p.id === chosen) ?? lists[0] ?? null
   const choose = useCallback((id: number) => {
