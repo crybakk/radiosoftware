@@ -3,6 +3,23 @@
 # ALTRI_DOMINI: altri nomi della stessa radio (separati da spazi), per esempio il vecchio nome di AzuraCast a cui
 # qualche programma si collega ancora: Caddy chiede il certificato anche per quelli e risponde allo stesso modo.
 {$DOMINIO} {$ALTRI_DOMINI} {
+	# ascolti MP3 (dettagli sugli ascoltatori, scelta di cristian del 06/12/2026): una riga per ogni ascolto
+	# finito, con l'indirizzo già accorciato (ultima parte cancellata) prima di scriverlo; il resto non si scrive
+	@non_ascolto not path {$ICECAST_MOUNT} /radio.mp3
+	log_skip @non_ascolto
+	log ascolti_https {
+		output file /ascolti/https.log {
+			roll_size 10MiB
+			roll_keep 1
+			mode 644
+		}
+		format filter {
+			request>remote_ip ip_mask 24 48
+			request>client_ip ip_mask 24 48
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+		}
+	}
 	# ascolto della radio e stato di Icecast (titolo in onda, ascoltatori); amministrazione di Icecast
 	# solo da qui, in HTTPS (https://DOMINIO/admin/)
 	# vecchio indirizzo d'ascolto di AzuraCast (/radio.mp3, usato per esempio da TuneIn): lo stesso audio del mount
@@ -41,6 +58,22 @@
 # Caddy passa tutto a Icecast tranne l'amministrazione, che in chiaro non deve viaggiare
 # (la password passerebbe leggibile in rete). L'amministrazione si apre da https://DOMINIO/admin/.
 http://:8000 {
+	# ascolti MP3 dalla porta 8000: come sopra
+	@non_ascolto not path {$ICECAST_MOUNT} /radio.mp3
+	log_skip @non_ascolto
+	log ascolti_8000 {
+		output file /ascolti/porta8000.log {
+			roll_size 10MiB
+			roll_keep 1
+			mode 644
+		}
+		format filter {
+			request>remote_ip ip_mask 24 48
+			request>client_ip ip_mask 24 48
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+		}
+	}
 	@admin path /admin /admin/*
 	respond @admin "Amministrazione di Icecast solo in HTTPS: https://{$DOMINIO}/admin/" 403
 	# vecchio indirizzo di AzuraCast sulla 8000 (TuneIn, radioline internet): stesso audio del mount di oggi

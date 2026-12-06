@@ -229,10 +229,17 @@ export function report(samples: Sample[], from: number, to: number, stepMin: num
   }
 }
 
-/** Periodo: un giorno (punti ogni 10 minuti) o una settimana da lunedì (punti ogni ora). */
-export function period(kind: 'giorno' | 'settimana', date: string): { from: number; to: number; step: number } {
+export type Periodo = 'giorno' | 'settimana' | 'mese'
+export const parsePeriodo = (v: string | null): Periodo => (v === 'settimana' || v === 'mese' ? v : 'giorno')
+
+/** Periodo: un giorno (punti ogni 10 minuti), una settimana da lunedì (punti ogni ora) o un mese (punti ogni 6 ore). */
+export function period(kind: Periodo, date: string): { from: number; to: number; step: number } {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(new Date().setHours(0, 0, 0, 0))
+  if (kind === 'mese') {
+    const from = new Date(d.getFullYear(), d.getMonth(), 1)
+    return { from: from.getTime(), to: new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime(), step: 360 }
+  }
   if (kind === 'settimana') {
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
     const to = new Date(d)

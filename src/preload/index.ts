@@ -125,6 +125,7 @@ const api: RadioApi = {
   programArt: call('programArt'),
   programChooseArt: call('programChooseArt'),
   ponteListeners: call('ponteListeners'),
+  ponteListenersExport: call('ponteListenersExport'),
   ponteReplay: call('ponteReplay'),
   ponteTestNotification: call('ponteTestNotification'),
   ponteRestore: call('ponteRestore'),

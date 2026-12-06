@@ -243,9 +243,14 @@
           <div class="row stats-bar">
             <button class="small" data-periodo="giorno">Giorno</button>
             <button class="small" data-periodo="settimana">Settimana</button>
+            <button class="small" data-periodo="mese">Mese</button>
             <button class="small ghost" id="stats-prev" aria-label="Periodo prima">◀</button>
             <input type="date" id="stats-date" />
             <button class="small ghost" id="stats-next" aria-label="Periodo dopo">▶</button>
+            <span class="stats-dl">
+              <button class="small ghost" id="stats-xlsx" title="Scarica le statistiche del periodo in un file Excel">⬇ Excel</button>
+              <button class="small ghost" id="stats-pdf" title="Scarica un resoconto PDF del periodo, da stampare o mandare">⬇ PDF</button>
+            </span>
           </div>
           <div class="tiles" id="stats-tiles"></div>
           <p class="hint" id="stats-note"></p>
@@ -263,6 +268,42 @@
           <table class="table"><thead><tr><th>Programma</th><th>Media</th><th>Picco</th><th>Ore di ascolto</th></tr></thead>
             <tbody id="stats-progs"></tbody></table>
         </div>
+        <div class="card">
+          <div class="section-title">Chi ascolta</div>
+          <div class="tiles" id="stats-who"></div>
+          <p class="hint" id="stats-who-note"></p>
+        </div>
+        <div class="card stats-two">
+          <div>
+            <div class="section-title">Da dove: paesi</div>
+            <div class="hbars" id="stats-countries"></div>
+          </div>
+          <div>
+            <div class="section-title">Da dove: città (indicative)</div>
+            <div class="hbars" id="stats-cities"></div>
+          </div>
+        </div>
+        <div class="card stats-two">
+          <div>
+            <div class="section-title">Con cosa ascoltano</div>
+            <div class="hbars" id="stats-apps"></div>
+          </div>
+          <div>
+            <div class="section-title">Dispositivo</div>
+            <div class="hbars" id="stats-devices"></div>
+          </div>
+        </div>
+        <div class="card stats-two">
+          <div>
+            <div class="section-title">Quanto dura un ascolto</div>
+            <div class="hbars" id="stats-durations"></div>
+          </div>
+          <div>
+            <div class="section-title">Indirizzo usato</div>
+            <div class="hbars" id="stats-streams"></div>
+          </div>
+        </div>
+        <p class="hint stats-credit">Gli indirizzi IP degli ascoltatori non vengono conservati. Le città sono indicative (chi usa il telefono può risultare nella città del suo operatore). Posizioni: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a>.</p>
       </section>
 
       <section id="progs" class="users progs" hidden>

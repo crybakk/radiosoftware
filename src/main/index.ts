@@ -611,7 +611,20 @@ if (primary) app.whenReady().then(async () => {
     if (data.length > 5 * 1024 * 1024) throw new Error('immagine troppo grande (massimo 5 MB)')
     return ponte.setProgramArt(String(id), new Uint8Array(data))
   })
-  handle('ponteListeners', (periodo: 'giorno' | 'settimana', data: string) => ponte.listenerStats(periodo, data))
+  handle('ponteListeners', (periodo: 'giorno' | 'settimana' | 'mese', data: string) => ponte.listenerStats(periodo, data))
+  handle('ponteListenersExport', async (formato: 'excel' | 'pdf', periodo: 'giorno' | 'settimana' | 'mese', data: string) => {
+    const file = await ponte.listenerExport(formato, periodo, data)
+    const res = await dialog.showSaveDialog(win!, {
+      title: formato === 'pdf' ? 'Salva il resoconto degli ascoltatori' : 'Salva le statistiche degli ascoltatori',
+      defaultPath: join(app.getPath('documents'), file.name),
+      filters: formato === 'pdf' ? [{ name: 'PDF', extensions: ['pdf'] }] : [{ name: 'Excel', extensions: ['xlsx'] }]
+    })
+    if (res.canceled || !res.filePath) return null
+    writeFileSync(res.filePath, file.data)
+    // si apre subito, così si vede cosa si è salvato
+    void shell.openPath(res.filePath)
+    return res.filePath
+  })
   handle('ponteReplay', (programId: string, episodeId?: string) => ponte.replayTrack(programId, episodeId))
   handle('ponteTestNotification', () => ponte.testNotification())
   handle('ponteRestore', async (name: string) => {

@@ -1,6 +1,7 @@
 /** Dialogo con il servizio di controllo del ponte (HTTP + token). */
 import type { FineRegia } from './registrazioneProgrammi'
-import type { Report, Sample } from '../../ponte/controllo/src/ascoltatori.ts'
+import type { Periodo, Report, Sample } from '../../ponte/controllo/src/ascoltatori.ts'
+import type { Details } from '../../ponte/controllo/src/ascoltatoriDettagli.ts'
 
 export interface PonteAlarm {
   key: string
@@ -258,9 +259,20 @@ export class PonteClient {
   }
 
   /** Statistiche degli ascoltatori di un giorno o di una settimana (data AAAA-MM-GG). */
-  async listenerStats(periodo: 'giorno' | 'settimana', data: string): Promise<ListenerStats> {
+  async listenerStats(periodo: Periodo, data: string): Promise<ListenerStats> {
     const q = new URLSearchParams({ periodo, data })
     return (await (await this.request('GET', `/api/ascoltatori?${q}`, undefined, undefined, 30_000)).json()) as ListenerStats
+  }
+
+  /** Statistiche del periodo in Excel o PDF (server dal 06/12/2026 in poi). */
+  async listenerExport(formato: 'excel' | 'pdf', periodo: Periodo, data: string): Promise<{ name: string; data: Buffer }> {
+    const q = new URLSearchParams({ formato, periodo, data })
+    const r = await this.request('GET', `/api/ascoltatori/esporta?${q}`, undefined, undefined, 60_000).catch((e: unknown) => {
+      if (e instanceof PonteError && /non trovat/.test(e.message)) throw new PonteError('aggiorna il server per esportare le statistiche')
+      throw e
+    })
+    const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? `ascoltatori.${formato === 'pdf' ? 'pdf' : 'xlsx'}`
+    return { name, data: Buffer.from(await r.arrayBuffer()) }
   }
 
   /** Programmi del server con le puntate pubblicate (dalla più recente), per le repliche. */
@@ -348,7 +360,11 @@ export type ListenerStats = Report & {
   now: Sample | null
   /** Icecast secondario configurato sul server. */
   secondary: boolean
-  periodo: 'giorno' | 'settimana'
+  periodo: Periodo
+  /** Dettagli (luogo, app, durata...): manca sui server vecchi. */
+  dettagli?: Details
+  /** Database delle posizioni pronto sul server. */
+  posizioni?: boolean
 }
 
 /** Un server vecchio non conosce gli indirizzi della gestione dei programmi. */
