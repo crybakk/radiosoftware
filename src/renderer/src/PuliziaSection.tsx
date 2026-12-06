@@ -20,6 +20,39 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
     void api.aiTitoliStatus().then(setAi)
     return api.onAiTitoliStatus(setAi)
   }, [])
+  const [aiMsg, setAiMsg] = useState('')
+  /** Senza l'AI della regia: i titoli si fanno giudicare a Claude in chat, una parte alla volta. */
+  const titoliExport = async (): Promise<void> => {
+    setAiErr('')
+    setAiMsg('')
+    try {
+      const r = await api.titoliExport()
+      if (r)
+        setAiMsg(
+          `File salvato: ${r.file} (${r.brani} brani). Mandalo a Claude in chat; poi salva la sua risposta in un file e premi "Importa risposta".` +
+            (r.restanti > 0 ? ` Dopo restano ${r.restanti} brani: li esporti nella prossima parte.` : '')
+        )
+    } catch (e) {
+      setAiErr((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
+  const titoliImport = async (): Promise<void> => {
+    setAiErr('')
+    setAiMsg('')
+    try {
+      const r = await api.titoliImport()
+      if (!r) return
+      setAi(await api.aiTitoliStatus())
+      setN((x) => x + 1)
+      setAiMsg(
+        `Risposta importata: ${r.segnalati} ${r.segnalati === 1 ? 'brano segnalato' : 'brani segnalati'}, li trovi in "Da controllare".` +
+          (!r.parteCompleta ? ' Nella risposta mancava "parte": gli altri brani di quel file restano da controllare.' : '') +
+          (r.restanti > 0 ? ` Restano ${r.restanti} brani: premi di nuovo "Esporta per Claude" per la prossima parte.` : ' Tutti i titoli sono stati controllati.')
+      )
+    } catch (e) {
+      setAiErr((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
   const aiStart = async (rifai: boolean): Promise<void> => {
     setAiErr('')
     try {
@@ -175,7 +208,17 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
               </>
             )}
           </div>
+          <div className="row">
+            <span className="hint">Oppure falli controllare a Claude in chat:</span>
+            <button className="small" disabled={!!ai?.running} onClick={() => void titoliExport()}>
+              Esporta per Claude
+            </button>
+            <button className="small" disabled={!!ai?.running} onClick={() => void titoliImport()}>
+              Importa risposta
+            </button>
+          </div>
           {(aiErr || ai?.error) && <div className="banner error inline-banner">{aiErr || ai?.error}</div>}
+          {aiMsg && <div className="banner ok inline-banner">{aiMsg}</div>}
         </div>
       </div>
 

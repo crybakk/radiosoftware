@@ -32,6 +32,8 @@ const api: RadioApi = {
   rimettiInLibreria: call('rimettiInLibreria'),
   toltiPerFintiApplausi: call('toltiPerFintiApplausi'),
   rimettiFintiApplausi: call('rimettiFintiApplausi'),
+  titoliExport: call('titoliExport'),
+  titoliImport: call('titoliImport'),
   toltiDallaLibreria: call('toltiDallaLibreria'),
   aiTitoliStatus: call('aiTitoliStatus'),
   aiTitoliStart: call('aiTitoliStart'),

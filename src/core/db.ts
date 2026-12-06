@@ -962,6 +962,22 @@ export class RadioDb {
     for (const r of results) stmt.run(r.motivo.slice(0, 80), r.id)
   }
 
+  /**
+   * Risposta di Claude in chat per una parte dei titoli: i brani segnalati prendono il motivo, gli altri della parte
+   * (non ancora giudicati) risultano a posto. Restituisce quanti brani sono stati segnalati.
+   */
+  salvaRispostaClaude(parte: { da: number; a: number } | null, segnalati: { id: number; motivo: string }[]): number {
+    const segna = this.db.prepare("UPDATE tracks SET ai_motivo = ?, ai_at = datetime('now') WHERE id = ? AND kind = 'music'")
+    let n = 0
+    for (const s of segnalati) n += Number(segna.run(s.motivo.slice(0, 80), s.id).changes)
+    if (parte) {
+      this.db
+        .prepare("UPDATE tracks SET ai_motivo = '', ai_at = datetime('now') WHERE kind = 'music' AND ai_at IS NULL AND id BETWEEN ? AND ?")
+        .run(parte.da, parte.a)
+    }
+    return n
+  }
+
   aiTitoliStats(): { done: number; total: number } {
     const r = this.db
       .prepare(

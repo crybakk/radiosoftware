@@ -124,6 +124,10 @@ export interface RadioApi {
   aiTitoliStatus(): Promise<AiTitoliStatus>
   aiTitoliStart(rifai?: boolean): Promise<AiTitoliStatus>
   aiTitoliStop(): Promise<void>
+  /** File con i titoli ancora da giudicare (una parte), per Claude in chat; null = annullato. */
+  titoliExport(): Promise<{ file: string; brani: number; restanti: number } | null>
+  /** Importa la risposta di Claude sui titoli; null = annullato. */
+  titoliImport(): Promise<{ segnalati: number; parteCompleta: boolean; restanti: number } | null>
   onAiTitoliStatus(cb: (s: AiTitoliStatus) => void): () => void
   toltiDallaLibreria(text: string): Promise<{ tracks: (Track & { origPath: string })[]; total: number }>
   mediaUrl(track: Pick<Track, 'id' | 'path'>): string

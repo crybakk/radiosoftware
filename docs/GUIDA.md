@@ -723,7 +723,12 @@ Due aiuti in più riempiono **Da controllare** da soli, in background:
 - **Titoli con l'AI**: premi **Analizza i titoli con l'AI** (serve il modello scaricato in **Rotazioni con l'AI**).
   L'AI legge artista, titolo e cartella di 30 brani alla volta e segnala mix, karaoke, parlato, registrazioni e
   titoli che non sono titoli. Su 20.000 brani ci vogliono alcune ore: puoi fermarla e riprendere, e i brani già
-  letti non si rifanno.
+  letti non si rifanno. In alternativa premi **Esporta per Claude**: salvi un file con 3.000 titoli ancora da
+  controllare, lo mandi a Claude in chat, salvi la sua risposta in un file e premi **Importa risposta**. Poi di
+  nuovo **Esporta per Claude** per i 3.000 successivi, finché non sono finiti.
+
+Se avevi tolto dalla libreria dei brani segnalati per sbaglio dalla vecchia ricerca dei live (prima di dicembre
+2026), in alto compare **Rimettili in libreria**: tornano tutti al loro posto e vengono riascoltati.
 
 Niente si toglie da solo. Seleziona i brani (o **Seleziona tutti**) e scegli:
 

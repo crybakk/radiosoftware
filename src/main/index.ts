@@ -23,6 +23,7 @@ import { llamaEngine } from './llm'
 import { processEngine, type ChildLike } from './llmProcess'
 import { registro } from './registro'
 import { AiTitoliService } from './aiTitoli'
+import { exportTitoliPerClaude, leggiRispostaClaude, TITOLI_PER_FILE } from '../core/aiTitoli'
 import { AI_LABEL, cleanPlan, exportForClaude, parseImportedPlan, planEvents, summarize, type AiPlan } from '../core/aiRotation'
 import { RadioDb, type TrackEdit, type TrackSearch } from '../core/db'
 import { RotationService } from '../core/rotationService'
@@ -364,6 +365,36 @@ if (primary) app.whenReady().then(async () => {
     return aiTitoli.status()
   })
   handle('aiTitoliStop', () => aiTitoli.stop())
+  /** File con i titoli ancora da giudicare, per Claude in chat (una parte alla volta). */
+  handle('titoliExport', async () => {
+    if (aiTitoli.status().running) throw new Error("l'AI della regia sta già analizzando i titoli: fermala prima di esportare")
+    const tracks = db.pendingAiTitoli(TITOLI_PER_FILE)
+    if (!tracks.length) throw new Error('tutti i titoli sono già stati controllati')
+    const st = db.aiTitoliStats()
+    const restanti = Math.max(0, st.total - st.done - tracks.length)
+    const res = await dialog.showSaveDialog(win!, {
+      title: 'Esporta i titoli per Claude',
+      defaultPath: `titoli-per-claude_${localDay(new Date())}_da-${tracks[0].id}.md`,
+      filters: [{ name: 'Testo Markdown', extensions: ['md'] }]
+    })
+    if (res.canceled || !res.filePath) return null
+    writeFileSync(res.filePath, exportTitoliPerClaude(tracks, restanti), 'utf8')
+    return { file: res.filePath, brani: tracks.length, restanti }
+  })
+  /** La risposta di Claude: i brani segnalati vanno in "Da controllare", gli altri della parte sono a posto. */
+  handle('titoliImport', async () => {
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Importa la risposta di Claude sui titoli',
+      properties: ['openFile'],
+      filters: [{ name: 'Risposta', extensions: ['json', 'md', 'txt'] }]
+    })
+    const file = res.canceled ? null : res.filePaths[0]
+    if (!file) return null
+    const r = leggiRispostaClaude(readFileSync(file, 'utf8').slice(0, 5_000_000))
+    const segnalati = db.salvaRispostaClaude(r.parte, r.segnalati)
+    const st = db.aiTitoliStats()
+    return { segnalati, parteCompleta: !!r.parte, restanti: Math.max(0, st.total - st.done) }
+  })
   handle('toltiDallaLibreria', (text: string) => db.toltiDallaLibreria(String(text ?? '')))
 
   // impostazioni
