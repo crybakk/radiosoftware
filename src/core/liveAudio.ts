@@ -1,93 +1,103 @@
 /**
  * Riconoscimento dei live dal suono: applausi e pubblico all'inizio o alla fine del brano.
  *
- * Gli applausi sono un rumore "piatto" (tutte le frequenze insieme, come un fruscio), la musica no: per ogni
- * mezzo secondo dei primi e degli ultimi secondi si misura la piattezza dello spettro (ffmpeg aspectralstats)
- * e il volume. Mezzi secondi piatti e non silenziosi = pubblico. È un indizio, non una certezza: il brano
- * finisce nella lista "Da controllare" e decidi tu (scelta di cristian del 20/11/2026).
+ * Gli applausi sono un rumore "piatto" (tutte le frequenze insieme, come un fruscio), la musica no. Si leggono i
+ * primi e gli ultimi secondi del brano e, come riferimento, un pezzo dal mezzo; ogni secondo si misura come fa il
+ * taglio delle parti non musicali (musicBounds.ts): è "pubblico" solo se è rumore piatto e molto più piatto del
+ * mezzo del brano, così una canzone rock con chitarre distorte o piatti non viene presa per un live.
+ * È un indizio, non una certezza: il brano finisce nella lista "Da controllare" e decidi tu (scelta di cristian
+ * del 20/11/2026).
+ *
+ * Versione 2 (6/12/2026): la prima versione usava aspectralstats di ffmpeg, che misura la piattezza ogni 23 ms
+ * (non ogni mezzo secondo) e sullo spettro "in ampiezza", dove anche la musica supera 0,3: quasi tutta la libreria
+ * risultava live.
  */
 import { spawn } from 'node:child_process'
+import { BOUNDS_SAMPLE_RATE, blockFeatures, bodyOf, classify } from './musicBounds'
 
+/** Versione del calcolo: i brani controllati con una versione precedente si ricontrollano in background. */
+export const LIVE_VERSION = 2
 /** Secondi analizzati all'inizio e alla fine del brano. */
 export const SECONDI_INIZIO = 10
 export const SECONDI_FINE = 12
-/** Piattezza oltre la quale mezzo secondo sembra rumore di pubblico (musica di solito sotto 0,2). */
-export const PIATTEZZA_PUBBLICO = 0.3
+/** Secondi presi dal mezzo del brano come riferimento. */
+export const SECONDI_CORPO = 20
 /** Volume minimo (dBFS) perché conti: sotto è silenzio o coda di una dissolvenza. */
 export const VOLUME_MINIMO = -50
 /** Secondi di pubblico (inizio o fine) da cui il brano sembra live. */
 export const SECONDI_LIVE = 3
 
-export interface Frame {
-  flatness: number
-  rms: number
-}
-
-/** Righe stampate da ametadata: un valore di piattezza e uno di volume per ogni mezzo secondo. */
-export function leggiFrame(out: string): Frame[] {
-  const frames: Frame[] = []
-  let flat: number | null = null
-  for (const line of out.split(/\r?\n/)) {
-    const f = line.match(/aspectralstats\.\d+\.flatness=(-?inf|nan|[-\d.e+]+)/i)
-    if (f) {
-      flat = Number(f[1])
-      continue
-    }
-    const r = line.match(/astats\.Overall\.RMS_level=(-?inf|nan|[-\d.e+]+)/i)
-    if (r && flat != null) {
-      const rms = /inf|nan/i.test(r[1]) ? -Infinity : Number(r[1])
-      frames.push({ flatness: Number.isFinite(flat) ? flat : 0, rms })
-      flat = null
-    }
-  }
-  return frames
-}
-
-/** Secondi di "pubblico" in una serie di mezzi secondi. */
-export function secondiPubblico(frames: Frame[]): number {
-  return frames.filter((f) => f.flatness >= PIATTEZZA_PUBBLICO && f.rms > VOLUME_MINIMO).length / 2
-}
-
-function misura(ffmpeg: string, path: string, dove: 'inizio' | 'fine', signal?: AbortSignal): Promise<Frame[]> {
-  const pos = dove === 'inizio' ? ['-t', String(SECONDI_INIZIO)] : ['-sseof', `-${SECONDI_FINE}`]
+/** Legge un pezzo del file come campioni mono a BOUNDS_SAMPLE_RATE. */
+function leggi(ffmpeg: string, path: string, pos: string[], dopo: string[], signal?: AbortSignal): Promise<Float32Array> {
   const args = [
     '-hide_banner',
     '-nostats',
+    '-nostdin',
     '-v',
     'error',
-    ...(dove === 'fine' ? pos : []),
+    ...pos,
+    '-protocol_whitelist',
+    'file',
     '-i',
     path,
-    ...(dove === 'inizio' ? pos : []),
+    ...dopo,
     '-vn',
-    '-af',
-    'aformat=channel_layouts=mono,aresample=22050,asetnsamples=n=11025:p=0,aspectralstats=win_size=1024:measure=flatness,' +
-      'astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,ametadata=print:file=-',
+    '-ac',
+    '1',
+    '-ar',
+    String(BOUNDS_SAMPLE_RATE),
     '-f',
-    'null',
-    '-'
+    'f32le',
+    'pipe:1'
   ]
   return new Promise((resolve, reject) => {
     const p = spawn(ffmpeg, args, { windowsHide: true, signal })
-    let out = ''
+    const chunks: Buffer[] = []
+    let size = 0
     let err = ''
     p.stdout.on('data', (d: Buffer) => {
-      if (out.length < 2_000_000) out += d.toString()
+      // al massimo un minuto di audio (difesa da opzioni ignorate da file strani)
+      if (size < BOUNDS_SAMPLE_RATE * 4 * 60) {
+        chunks.push(d)
+        size += d.length
+      }
     })
     p.stderr.on('data', (d: Buffer) => {
       if (err.length < 4000) err += d.toString()
     })
     p.on('error', reject)
-    p.on('close', (code) => (code === 0 ? resolve(leggiFrame(out)) : reject(new Error(err.trim() || `ffmpeg è uscito con codice ${code}`))))
+    p.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(err.trim() || `ffmpeg è uscito con codice ${code}`))
+        return
+      }
+      const all = Buffer.concat(chunks)
+      const pcm = new Float32Array(Math.floor(all.length / 4))
+      new Uint8Array(pcm.buffer).set(all.subarray(0, pcm.length * 4))
+      resolve(pcm)
+    })
   })
+}
+
+/** Secondi di "pubblico" in un pezzo di audio, rispetto al corpo del brano. */
+export function secondiPubblico(pezzo: Float32Array, corpo: Float32Array | null, sr = BOUNDS_SAMPLE_RATE): number {
+  const blocks = blockFeatures(pezzo, sr)
+  // senza riferimento (brano corto o mezzo illeggibile) vale solo la soglia fissa della piattezza
+  const body = bodyOf(corpo && corpo.length >= 5 * sr ? blockFeatures(corpo, sr) : [])
+  return blocks.filter((b) => b.db > VOLUME_MINIMO && classify(b, body) === 'noise').length
 }
 
 /**
  * Secondi di pubblico (applausi, grida) all'inizio e alla fine del file: il più alto dei due.
- * Da SECONDI_LIVE in su il brano sembra un live.
+ * Da SECONDI_LIVE in su il brano sembra un live. `durata` (secondi) serve per il pezzo di riferimento dal mezzo.
  */
-export async function secondiApplausi(ffmpeg: string, path: string, signal?: AbortSignal): Promise<number> {
-  const inizio = secondiPubblico(await misura(ffmpeg, path, 'inizio', signal))
-  const fine = secondiPubblico(await misura(ffmpeg, path, 'fine', signal))
-  return Math.max(inizio, fine)
+export async function secondiApplausi(ffmpeg: string, path: string, signal?: AbortSignal, durata = 0): Promise<number> {
+  const inizio = await leggi(ffmpeg, path, [], ['-t', String(SECONDI_INIZIO)], signal)
+  const fine = await leggi(ffmpeg, path, ['-sseof', `-${SECONDI_FINE}`], ['-t', String(SECONDI_FINE)], signal)
+  let corpo: Float32Array | null = null
+  if (durata >= SECONDI_INIZIO + SECONDI_FINE + SECONDI_CORPO) {
+    const da = Math.max(0, durata / 2 - SECONDI_CORPO / 2)
+    corpo = await leggi(ffmpeg, path, ['-ss', da.toFixed(1)], ['-t', String(SECONDI_CORPO)], signal).catch(() => null)
+  }
+  return Math.max(secondiPubblico(inizio, corpo), secondiPubblico(fine, corpo))
 }

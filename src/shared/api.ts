@@ -116,10 +116,18 @@ export interface RadioApi {
   spostaNegliScarti(ids: number[]): Promise<EsitoPulizia>
   /** Rimette in libreria (e i file spostati tornano al loro posto). */
   rimettiInLibreria(ids: number[]): Promise<EsitoPulizia>
+  /** Quanti brani erano stati tolti dalla libreria per i finti applausi del primo controllo dei live. */
+  toltiPerFintiApplausi(): Promise<number>
+  /** Rimette in libreria i brani tolti per i finti applausi (si riascoltano con il controllo nuovo). */
+  rimettiFintiApplausi(): Promise<EsitoPulizia>
   /** Analisi dei titoli con l'AI locale (rifai = da capo su tutta la musica). */
   aiTitoliStatus(): Promise<AiTitoliStatus>
   aiTitoliStart(rifai?: boolean): Promise<AiTitoliStatus>
   aiTitoliStop(): Promise<void>
+  /** File con i titoli ancora da giudicare (una parte), per Claude in chat; null = annullato. */
+  titoliExport(): Promise<{ file: string; brani: number; restanti: number } | null>
+  /** Importa la risposta di Claude sui titoli; null = annullato. */
+  titoliImport(): Promise<{ segnalati: number; parteCompleta: boolean; restanti: number } | null>
   onAiTitoliStatus(cb: (s: AiTitoliStatus) => void): () => void
   toltiDallaLibreria(text: string): Promise<{ tracks: (Track & { origPath: string })[]; total: number }>
   mediaUrl(track: Pick<Track, 'id' | 'path'>): string

@@ -20,6 +20,39 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
     void api.aiTitoliStatus().then(setAi)
     return api.onAiTitoliStatus(setAi)
   }, [])
+  const [aiMsg, setAiMsg] = useState('')
+  /** Senza l'AI della regia: i titoli si fanno giudicare a Claude in chat, una parte alla volta. */
+  const titoliExport = async (): Promise<void> => {
+    setAiErr('')
+    setAiMsg('')
+    try {
+      const r = await api.titoliExport()
+      if (r)
+        setAiMsg(
+          `File salvato: ${r.file} (${r.brani} brani). Mandalo a Claude in chat; poi salva la sua risposta in un file e premi "Importa risposta".` +
+            (r.restanti > 0 ? ` Dopo restano ${r.restanti} brani: li esporti nella prossima parte.` : '')
+        )
+    } catch (e) {
+      setAiErr((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
+  const titoliImport = async (): Promise<void> => {
+    setAiErr('')
+    setAiMsg('')
+    try {
+      const r = await api.titoliImport()
+      if (!r) return
+      setAi(await api.aiTitoliStatus())
+      setN((x) => x + 1)
+      setAiMsg(
+        `Risposta importata: ${r.segnalati} ${r.segnalati === 1 ? 'brano segnalato' : 'brani segnalati'}, li trovi in "Da controllare".` +
+          (!r.parteCompleta ? ' Nella risposta mancava "parte": gli altri brani di quel file restano da controllare.' : '') +
+          (r.restanti > 0 ? ` Restano ${r.restanti} brani: premi di nuovo "Esporta per Claude" per la prossima parte.` : ' Tutti i titoli sono stati controllati.')
+      )
+    } catch (e) {
+      setAiErr((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+    }
+  }
   const aiStart = async (rifai: boolean): Promise<void> => {
     setAiErr('')
     try {
@@ -39,6 +72,8 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [n, setN] = useState(0)
+  /** Brani tolti per i finti applausi del primo controllo dei live (si possono rimettere con un pulsante). */
+  const [fintiApplausi, setFintiApplausi] = useState(0)
 
   useEffect(() => {
     void api.daControllare().then(setControllare)
@@ -46,6 +81,9 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
   }, [refreshKey, n, ai?.flagged, ai?.running, liveKey, status?.liveChecking])
   useEffect(() => {
     void api.doppioni().then(setDoppioni)
+  }, [refreshKey, n])
+  useEffect(() => {
+    void api.toltiPerFintiApplausi().then(setFintiApplausi)
   }, [refreshKey, n])
   useEffect(() => {
     const t = setTimeout(() => void api.toltiDallaLibreria(q).then(setTolti), 150)
@@ -170,9 +208,32 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
               </>
             )}
           </div>
+          <div className="row">
+            <span className="hint">Oppure falli controllare a Claude in chat:</span>
+            <button className="small" disabled={!!ai?.running} onClick={() => void titoliExport()}>
+              Esporta per Claude
+            </button>
+            <button className="small" disabled={!!ai?.running} onClick={() => void titoliImport()}>
+              Importa risposta
+            </button>
+          </div>
           {(aiErr || ai?.error) && <div className="banner error inline-banner">{aiErr || ai?.error}</div>}
+          {aiMsg && <div className="banner ok inline-banner">{aiMsg}</div>}
         </div>
       </div>
+
+      {fintiApplausi > 0 && (
+        <div className="banner warn inline-banner">
+          {fintiApplausi === 1 ? 'Un brano era stato tolto' : `${fintiApplausi} brani erano stati tolti`} dalla libreria perché la
+          vecchia ricerca dei live li aveva segnalati per sbaglio (finti applausi). Rimettendoli, la regia li riascolta con il
+          controllo nuovo: se qualcuno è davvero un live, torna in "Da controllare".
+          <div className="row">
+            <button className="small primary" disabled={busy} onClick={() => void esegui(() => api.rimettiFintiApplausi(), 'Rimessi in libreria')}>
+              Rimettili in libreria
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="row">
         <button className={vista === 'controllare' ? 'primary' : ''} onClick={() => setVista('controllare')}>

@@ -3,7 +3,7 @@ import { DJ_ANALYSIS_VERSION, type DjAnalysis } from './djAnalysis'
 import { CUE_ANALYSIS_VERSION } from './musicBounds'
 import { resolve } from 'node:path'
 import { chiaveDoppione, copiaDaTenere, motivoNonRadiofonico } from './pulizia'
-import { SECONDI_LIVE } from './liveAudio'
+import { LIVE_VERSION, SECONDI_LIVE } from './liveAudio'
 import {
   DEFAULT_PONTE,
   DEFAULT_SETTINGS,
@@ -397,6 +397,8 @@ export class RadioDb {
     // live riconosciuti dal suono (secondi di applausi a inizio/fine) e titoli giudicati dall'AI locale
     if (!cols.includes('live_s')) this.db.exec('ALTER TABLE tracks ADD COLUMN live_s REAL')
     if (!cols.includes('live_at')) this.db.exec('ALTER TABLE tracks ADD COLUMN live_at TEXT')
+    // versione del controllo dei live: la 1 segnava come live quasi tutta la libreria, si ricontrolla in background
+    if (!cols.includes('live_ver')) this.db.exec('ALTER TABLE tracks ADD COLUMN live_ver INTEGER NOT NULL DEFAULT 0')
     if (!cols.includes('ai_motivo')) this.db.exec("ALTER TABLE tracks ADD COLUMN ai_motivo TEXT NOT NULL DEFAULT ''")
     if (!cols.includes('ai_at')) this.db.exec('ALTER TABLE tracks ADD COLUMN ai_at TEXT')
     // analisi "da DJ" (Mix DJ, rotazione per energia): una colonna per dato, così si può cercare per BPM o energia
@@ -872,7 +874,8 @@ export class RadioDb {
     let total = 0
     for (const r of rows) {
       const t = rowToTrack(r)
-      const live = r.live_s == null ? 0 : Number(r.live_s)
+      // conta solo il controllo fatto con la versione attuale (quello vecchio sbagliava quasi sempre)
+      const live = r.live_s == null || Number(r.live_ver) < LIVE_VERSION ? 0 : Number(r.live_s)
       const motivo =
         motivoNonRadiofonico(t) ??
         (live >= SECONDI_LIVE ? `live (dal suono: ${live} s di applausi)` : null) ??
@@ -915,22 +918,22 @@ export class RadioDb {
   pendingLive(limit = 20): Track[] {
     return (
       this.db
-        .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()} AND live_at IS NULL ORDER BY id LIMIT ?`)
-        .all(limit) as Row[]
+        .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()} AND (live_at IS NULL OR live_ver < ?) ORDER BY id LIMIT ?`)
+        .all(LIVE_VERSION, limit) as Row[]
     ).map(rowToTrack)
   }
 
   /** Secondi di applausi trovati (null = file non leggibile: non si riprova finché il file non cambia). */
   saveLive(id: number, seconds: number | null): void {
-    this.db.prepare("UPDATE tracks SET live_s = ?, live_at = datetime('now') WHERE id = ?").run(seconds, id)
+    this.db.prepare("UPDATE tracks SET live_s = ?, live_ver = ?, live_at = datetime('now') WHERE id = ?").run(seconds, LIVE_VERSION, id)
   }
 
   liveStats(): { done: number; total: number } {
     const r = this.db
       .prepare(
-        `SELECT COUNT(*) AS total, SUM(CASE WHEN live_at IS NOT NULL THEN 1 ELSE 0 END) AS done FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()}`
+        `SELECT COUNT(*) AS total, SUM(CASE WHEN live_at IS NOT NULL AND live_ver >= ? THEN 1 ELSE 0 END) AS done FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()}`
       )
-      .get() as Row
+      .get(LIVE_VERSION) as Row
     return { done: Number(r.done ?? 0), total: Number(r.total ?? 0) }
   }
 
@@ -957,6 +960,22 @@ export class RadioDb {
   saveAiTitoli(results: { id: number; motivo: string }[]): void {
     const stmt = this.db.prepare("UPDATE tracks SET ai_motivo = ?, ai_at = datetime('now') WHERE id = ?")
     for (const r of results) stmt.run(r.motivo.slice(0, 80), r.id)
+  }
+
+  /**
+   * Risposta di Claude in chat per una parte dei titoli: i brani segnalati prendono il motivo, gli altri della parte
+   * (non ancora giudicati) risultano a posto. Restituisce quanti brani sono stati segnalati.
+   */
+  salvaRispostaClaude(parte: { da: number; a: number } | null, segnalati: { id: number; motivo: string }[]): number {
+    const segna = this.db.prepare("UPDATE tracks SET ai_motivo = ?, ai_at = datetime('now') WHERE id = ? AND kind = 'music'")
+    let n = 0
+    for (const s of segnalati) n += Number(segna.run(s.motivo.slice(0, 80), s.id).changes)
+    if (parte) {
+      this.db
+        .prepare("UPDATE tracks SET ai_motivo = '', ai_at = datetime('now') WHERE kind = 'music' AND ai_at IS NULL AND id BETWEEN ? AND ?")
+        .run(parte.da, parte.a)
+    }
+    return n
   }
 
   aiTitoliStats(): { done: number; total: number } {
@@ -998,6 +1017,35 @@ export class RadioDb {
     let n = 0
     for (const id of ids) n += Number(stmt.run(Number(id)).changes)
     return n
+  }
+
+  /**
+   * Brani tolti dalla libreria per colpa del primo controllo dei live dal suono, che segnava per sbaglio quasi tutta
+   * la musica (fino a dicembre 2026): segnalati solo come live dalla versione vecchia, senza altri motivi (titolo,
+   * AI) e senza una copia uguale rimasta in libreria (in quel caso erano doppioni). Rimessi in libreria, si
+   * riascoltano con il controllo nuovo e, se sono davvero live, tornano in "Da controllare".
+   */
+  toltiPerFintiApplausi(): number[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM tracks WHERE kind = 'music' AND enabled = 0 AND missing = 0 AND live_ver < ? AND live_s >= ? AND ai_motivo = ''`
+      )
+      .all(LIVE_VERSION, SECONDI_LIVE) as Row[]
+    if (!rows.length) return []
+    const inLibreria = new Set<string>()
+    for (const r of this.db.prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1`).iterate() as Iterable<Row>) {
+      const k = chiaveDoppione(rowToTrack(r))
+      if (k) inLibreria.add(k)
+    }
+    const out: number[] = []
+    for (const r of rows) {
+      const t = rowToTrack(r)
+      if (motivoNonRadiofonico(t)) continue
+      const k = chiaveDoppione(t)
+      if (k && inLibreria.has(k)) continue
+      out.push(t.id)
+    }
+    return out
   }
 
   /** Brani tolti a mano dalla libreria (con il percorso originale se il file è stato spostato negli scarti). */
