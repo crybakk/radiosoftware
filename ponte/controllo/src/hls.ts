@@ -5,6 +5,7 @@
  * la playlist di una qualità la richiede ogni pochi secondi finché ascolta.
  */
 import { createHash } from 'node:crypto'
+import { isBot } from './bot.ts'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -21,6 +22,8 @@ export class HlsListeners {
   }
 
   hit(ip: string, userAgent: string): void {
+    // i bot non sono ascoltatori
+    if (isBot(userAgent)) return
     const k = createHash('sha1').update(`${ip}\n${userAgent}`).digest('hex')
     this.seen.set(k, this.now())
     if (this.seen.size > 50_000) this.prune()

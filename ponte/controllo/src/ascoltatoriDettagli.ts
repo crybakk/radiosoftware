@@ -14,6 +14,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { join } from 'node:path'
+import { botName, isBot } from './bot.ts'
 import { countryName, type Place } from './posizione.ts'
 
 export type Stream = 'hls' | 'mp3' | '8000'
@@ -35,6 +36,8 @@ export interface Session {
   /** App o programma, dispositivo. */
   a: string
   v: string
+  /** 1 = bot (programma automatico): escluso dai dettagli, contato a parte. */
+  b?: 1
 }
 
 const KEEP_DAYS = 366
@@ -225,6 +228,12 @@ export class SessionRecorder {
   record(x: { ip: string; ua: string; start: number; seconds: number; stream: Stream }): Session | null {
     if (!(x.seconds >= MIN_SECONDS)) return null
     const ip = maskIp(x.ip)
+    // i bot si contano a parte e non entrano tra gli ascoltatori (né tra i nuovi/abituali)
+    if (isBot(x.ua)) {
+      const s: Session = { s: Math.round(x.start), d: Math.round(x.seconds), f: x.stream, k: '', n: 0, p: '', r: '', c: '', a: botName(x.ua), v: '', b: 1 }
+      this.log.add(s)
+      return s
+    }
     const k = this.visitors.key(ip, x.ua)
     const place = this.locate(ip)
     const agent = classifyAgent(x.ua, x.stream)
@@ -378,6 +387,9 @@ export interface Details {
   apps: Row[]
   devices: Row[]
   streams: Row[]
+  /** Collegamenti di bot tolti dalle statistiche, e quali. */
+  bots: number
+  botNames: Row[]
   /** Primo giorno con dettagli raccolti (AAAA-MM-GG). */
   since: string | null
 }
@@ -430,7 +442,12 @@ export function cityName(s: Pick<Session, 'p' | 'r' | 'c'>): string {
   return s.p === 'IT' ? (s.r ? `${s.c} (${s.r})` : s.c) : `${s.c}, ${countryName(s.p)}`
 }
 
-export function details(raw: Session[], since: string | null): Details {
+export function details(all: Session[], since: string | null): Details {
+  const raw = all.filter((s) => !s.b)
+  const botList = all.filter((s) => s.b)
+  const botNames = [...botList.reduce((m, s) => m.set(s.a, (m.get(s.a) ?? 0) + 1), new Map<string, number>())]
+    .map(([name, n]) => ({ name, n }))
+    .sort((a, b) => b.n - a.n)
   const list = mergeSessions(raw)
   const keys = new Set(list.map((s) => s.k))
   const fresh = new Set(list.filter((s) => s.n).map((s) => s.k))
@@ -449,6 +466,8 @@ export function details(raw: Session[], since: string | null): Details {
     apps: rank(list, (s) => s.a, 10),
     devices: rank(list, (s) => s.v),
     streams: rank(list, (s) => STREAM_NAMES[s.f] ?? s.f),
+    bots: botList.length,
+    botNames: botNames.slice(0, 10),
     since
   }
 }

@@ -239,6 +239,8 @@ function Details({ r }: { r: ListenerStats }) {
         </div>
         <div className="hint">
           {since ? `Dettagli raccolti dal ${since}. ` : 'I dettagli si raccolgono da adesso: i primi compaiono quando qualcuno finisce di ascoltare. '}
+          {d.bots > 0 &&
+            `Tolti ${d.bots} collegamenti di bot (programmi automatici, non persone${d.botNames?.length ? `: ${d.botNames.slice(0, 3).map((b) => b.name).join(', ')}` : ''}). `}
           {r.posizioni === false && "Le città non sono ancora disponibili: il server sta scaricando l'elenco (qualche minuto)."}
         </div>
       </section>

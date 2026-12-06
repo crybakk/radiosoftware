@@ -7,3 +7,4 @@
 
 - Statistiche degli ascoltatori più ricche nel pannello: da dove ascoltano, con cosa e su quale dispositivo, quanto restano, da quale indirizzo, quanti sono nuovi e quanti tornano. Gli indirizzi IP non vengono salvati.
 - Nuova vista Mese e pulsanti per scaricare le statistiche in Excel o in PDF.
+- I bot (programmi automatici, non persone) sono riconosciuti e tolti dalle statistiche.

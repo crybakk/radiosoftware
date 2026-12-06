@@ -169,6 +169,7 @@ function drawDetails(d, posizioni) {
   const since = d.since ? new Date(`${d.since}T12:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : null
   const note = []
   note.push(since ? `Dettagli raccolti dal ${since}.` : 'I dettagli si raccolgono da adesso: i primi compaiono quando qualcuno finisce di ascoltare.')
+  if (d.bots) note.push(`Tolti ${d.bots} collegamenti di bot (programmi automatici, non persone${d.botNames && d.botNames.length ? `: ${d.botNames.slice(0, 3).map((b) => b.name).join(', ')}` : ''}).`)
   if (!posizioni) note.push("Le città non sono ancora disponibili: il server sta scaricando l'elenco (qualche minuto).")
   $('stats-who-note').textContent = note.join(' ')
   hbars($('stats-countries'), d.countries, 'ascoltatori')

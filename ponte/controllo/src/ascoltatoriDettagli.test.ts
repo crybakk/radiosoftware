@@ -112,3 +112,36 @@ describe('dettagli sugli ascoltatori', () => {
     ])
   })
 })
+
+describe('bot', () => {
+  it('riconosce i bot e lascia le persone', async () => {
+    const { isBot, botName, botsInListClients } = await import('./bot.ts')
+    for (const ua of ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0+(compatible; UptimeRobot/2.0; http://www.uptimerobot.com/)', 'curl/8.5.0', 'python-requests/2.31', 'Go-http-client/1.1', 'facebookexternalhit/1.1', 'RadioBrowser/1.0']) expect(isBot(ua), ua).toBe(true)
+    for (const ua of ['TuneIn Radio/29.1 (Android 14)', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/604.1', 'okhttp/4.12.0', 'AlexaMediaPlayer/2.1', 'HomeAssistant/2026.12 aiohttp/3.11 Python/3.13', 'VLC/3.0.21 LibVLC/3.0.21', '']) expect(isBot(ua), ua).toBe(false)
+    expect(botName('Mozilla/5.0 (compatible; Googlebot/2.1)')).toBe('Googlebot')
+    expect(botName('curl/8.5.0')).toBe('curl')
+    const xml = '<icestats><source mount="/radio.mp3"><Listeners>3</Listeners><listener id="1"><IP>1.2.3.4</IP><UserAgent>TuneIn/1</UserAgent></listener><listener id="2"><IP>5.6.7.8</IP><UserAgent>UptimeRobot/2.0</UserAgent></listener><listener><IP>9.9.9.9</IP><UserAgent>curl/8</UserAgent></listener></source></icestats>'
+    expect(botsInListClients(xml)).toEqual({ total: 3, bots: 2 })
+    expect(botsInListClients('errore')).toBeNull()
+  })
+
+  it('i bot non entrano tra gli ascoltatori ma si contano', () => {
+    const rec = new SessionRecorder(mkdtempSync(join(tmpdir(), 'dett-')), () => UNKNOWN)
+    const t = at('2026-12-06T10:00')
+    rec.record({ ip: '1.2.3.4', ua: 'UptimeRobot/2.0', start: t, seconds: 60, stream: 'mp3' })
+    rec.record({ ip: '1.2.3.4', ua: 'TuneIn/1', start: t, seconds: 60, stream: 'mp3' })
+    const d = details(rec.log.read(t - 1, t + 3600_000), null)
+    expect(d).toMatchObject({ listeners: 1, newListeners: 1, bots: 1, botNames: [{ name: 'UptimeRobot', n: 1 }] })
+    expect(d.apps).toEqual([{ name: 'TuneIn', n: 1 }])
+  })
+})
+
+describe('HLS senza bot', () => {
+  it('non conta i bot tra gli ascoltatori HLS', async () => {
+    const { HlsListeners } = await import('./hls.ts')
+    const h = new HlsListeners()
+    h.hit('1.2.3.4', 'Mozilla/5.0 (iPhone)')
+    h.hit('1.2.3.5', 'Googlebot/2.1')
+    expect(h.count()).toBe(1)
+  })
+})

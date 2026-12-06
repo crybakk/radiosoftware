@@ -91,6 +91,7 @@ import { ListenerLog, parsePeriodo, period, readSecondary, report, type Secondar
 import { CaddyTail, details, HlsSessions, sessionFromCaddy, SessionRecorder } from './ascoltatoriDettagli.ts'
 import { buildExcel, buildPdf, fileName, type ExportData } from './esportaAscoltatori.ts'
 import { Positions } from './posizione.ts'
+import { botsInListClients } from './bot.ts'
 import { MAX_PRESET_BYTES, StereoTool } from './stereotool.ts'
 import { HlsListeners, hlsPlaylistName, isVariantPlaylist, readHlsPlaylist } from './hls.ts'
 import { configuraElaborazione, fixInterrupted, mp3Seconds, publishEpisode, Recorder } from './puntate.ts'
@@ -737,6 +738,17 @@ async function icecastStatus(fresh = false): Promise<{ listeners: number; online
   return icecastCache
 }
 
+/** Bot collegati adesso all'Icecast principale (dall'elenco degli ascoltatori; 0 se non si legge). */
+async function icecastBots(): Promise<number> {
+  const pw = env('ICECAST_PASSWORD_ADMIN')
+  if (!pw) return 0
+  const auth = Buffer.from(`admin:${pw}`).toString('base64')
+  const xml = await fetch(`${ICECAST_INTERNO}/admin/listclients?mount=${encodeURIComponent(MOUNT)}`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(3000) })
+    .then((r) => (r.ok ? r.text() : ''))
+    .catch(() => '')
+  return botsInListClients(xml)?.bots ?? 0
+}
+
 // ---------- flusso HLS (vedi hls.ts) ----------
 
 const HLS_ATTIVO = env('HLS', 'si') !== 'no'
@@ -781,7 +793,9 @@ async function sampleListeners(): Promise<void> {
     console.log('[ascoltatori] Icecast secondario non leggibile: pagina status-json.xsl chiusa? Imposta ICECAST_ESTERNO_ADMIN_PASSWORD')
   }
   // "principale" = il server della radio: Icecast principale più gli ascoltatori HLS (cristian: bastano i totali)
-  listenerLog.add({ t: Date.now(), a: ice.listeners + (HLS_ATTIVO ? hlsListeners.count() : 0), b })
+  // i bot (programmi automatici) non sono ascoltatori: si tolgono (HLS li scarta già da sé)
+  const bots = Math.min(ice.listeners, await icecastBots())
+  listenerLog.add({ t: Date.now(), a: ice.listeners - bots + (HLS_ATTIVO ? hlsListeners.count() : 0), b })
 }
 setInterval(() => void sampleListeners().catch(() => {}), 60_000)
 setTimeout(() => void sampleListeners().catch(() => {}), 10_000)

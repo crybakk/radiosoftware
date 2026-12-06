@@ -56,7 +56,8 @@ function summary(x: ExportData): [string, string | number][] {
     ['Durata media di un ascolto (minuti)', d.avgMinutes],
     [`Picco di ascoltatori insieme${peakAt}`, r.peak],
     ['Media di ascoltatori insieme', r.avg],
-    ['Ore di ascolto totali', r.hours]
+    ['Ore di ascolto totali', r.hours],
+    ['Collegamenti di bot esclusi (programmi automatici)', d.bots]
   ]
 }
 
@@ -390,7 +391,7 @@ export function buildPdf(x: ExportData): Promise<Buffer> {
   doc.moveDown(1.2).font('Helvetica').fontSize(7.5).fillColor(MUTED)
   doc.text(
     pdfText(
-      `Ascoltatori diversi, nuovi e abituali sono contati con un codice anonimo: gli indirizzi IP non vengono conservati. Le città sono indicative (posizioni: IP to City Lite di DB-IP.com, licenza CC BY 4.0). Picco, media e ore di ascolto vengono dal numero di ascoltatori letto ogni minuto.${d.since ? ` Dettagli raccolti dal ${new Date(`${d.since}T12:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''} Creato il ${new Date().toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.`
+      `Ascoltatori diversi, nuovi e abituali sono contati con un codice anonimo: gli indirizzi IP non vengono conservati. I bot (programmi automatici, ${d.bots} collegamenti nel periodo) sono esclusi. Le città sono indicative (posizioni: IP to City Lite di DB-IP.com, licenza CC BY 4.0). Picco, media e ore di ascolto vengono dal numero di ascoltatori letto ogni minuto.${d.since ? ` Dettagli raccolti dal ${new Date(`${d.since}T12:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''} Creato il ${new Date().toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.`
     ),
     L,
     doc.y,

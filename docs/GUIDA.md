@@ -1033,7 +1033,10 @@ giorno e la tabella **per programma**.
 - **quanto dura un ascolto** (meno di 5 minuti, fino a mezz'ora, fino a 2 ore, di più) e la durata media;
 - **indirizzo usato**: il player della radio, l'indirizzo MP3 o quello vecchio con `:8000` (TuneIn e radio internet).
 
-Un ascolto si conta quando finisce, e quelli sotto i 10 secondi non contano (sono prove dei lettori). I dettagli
+Un ascolto si conta quando finisce, e quelli sotto i 10 secondi non contano (sono prove dei lettori). I **bot**
+(programmi automatici come i motori di ricerca, i controlli "il sito funziona?" o gli elenchi di radio che verificano
+il flusso) si riconoscono dal nome del lettore e sono **tolti** da tutte le statistiche, numeri compresi: sotto
+"Chi ascolta" trovi quanti ne sono stati tolti. I dettagli
 partono dal giorno in cui aggiorni il server: i giorni prima hanno solo i numeri.
 
 **Privacy.** Gli indirizzi IP degli ascoltatori **non vengono salvati**: l'ultima parte si cancella subito, la
