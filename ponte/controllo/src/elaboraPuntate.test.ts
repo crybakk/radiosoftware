@@ -60,7 +60,7 @@ describe('puntate arrivate da fuori in Stereo Tool', () => {
     const avvisi: string[] = []
     const el = new ElaboraPuntate({ programs: p, mancante: () => null, elabora: async () => { throw new Error('preset rotto') }, avvisa: (t) => avvisi.push(t) })
     for (let i = 0; i < 3; i++) await el.giro()
-    expect(p.episode('e1')).toMatchObject({ daElaborare: false, tentativi: 3 })
+    expect(p.episode('e1')).toMatchObject({ daElaborare: false, errori: 3 })
     expect(readFileSync(p.episodeFile('e1'), 'utf8')).toBe('ORIGINALE')
     expect(avvisi.length).toBe(1)
     expect(await el.giro()).toBe(0)
@@ -72,7 +72,7 @@ describe('puntate arrivate da fuori in Stereo Tool', () => {
     const el = new ElaboraPuntate({ programs: p, mancante: () => null, elabora: async (_i, o) => writeFileSync(o, 'X'), seconds: async () => 100 })
     expect(await el.giro()).toBe(0)
     expect(readFileSync(p.episodeFile('e1'), 'utf8')).toBe('ORIGINALE')
-    expect(p.episode('e1')).toMatchObject({ daElaborare: true, tentativi: 1 })
+    expect(p.episode('e1')).toMatchObject({ daElaborare: true, errori: 1 })
   })
 
   it('le puntate importate prima di questa versione si mettono in coda una volta sola', () => {
@@ -90,5 +90,18 @@ describe('puntate arrivate da fuori in Stereo Tool', () => {
     expect(again.toProcess().map((e) => e.id)).toEqual(['vecchia'])
     again.processed('vecchia', { length: 600 })
     expect(new Programs(dir).toProcess()).toEqual([])
+  })
+
+  it('le puntate fermate dal vecchio contatore di errori si riprovano una volta', () => {
+    const { dir, add } = setup()
+    add('ferma')
+    const f = join(dir, 'programmi.json')
+    const data = JSON.parse(readFileSync(f, 'utf8'))
+    Object.assign(data.episodes[0], { daElaborare: false, tentativi: 3 })
+    writeFileSync(f, JSON.stringify(data))
+    const again = new Programs(dir)
+    expect(again.toProcess().map((e) => e.id)).toEqual(['ferma'])
+    expect(again.episode('ferma')?.tentativi).toBeUndefined()
+    expect(new Programs(dir).toProcess().map((e) => e.id)).toEqual(['ferma'])
   })
 })

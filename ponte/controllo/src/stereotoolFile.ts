@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LIBRERIA, PRESET } from './stereotool.ts'
+import { FATTO } from './stereotoolElabora.ts'
 
 export interface ElaboraOpzioni {
   /** Cartella con libStereoTool.so e preset.sts. */
@@ -54,16 +55,42 @@ function esegui(input: string, output: string, from: number, to: number, o: Elab
       env: { ...process.env, STEREOTOOL_CHIAVE: o.key, FFMPEG: o.ffmpeg ?? 'ffmpeg' }
     })
     let err = ''
-    c.stderr.on('data', (d: Buffer) => (err = (err + String(d)).slice(-1000)))
+    let fatto = false
+    c.stderr.on('data', (d: Buffer) => {
+      err = (err + String(d)).slice(-4000)
+      if (!fatto && err.includes(FATTO)) {
+        fatto = true
+        // il file è completo: si risponde subito e si lascia al processo qualche secondo per chiudersi da solo
+        clearTimeout(timer)
+        setTimeout(() => c.kill('SIGKILL'), 30_000).unref()
+        ok()
+      }
+    })
     const timer = setTimeout(() => c.kill('SIGKILL'), o.timeoutMs ?? 6 * 3600_000)
     c.on('error', (e) => {
       clearTimeout(timer)
-      fail(new Error(`Stereo Tool non parte: ${e.message}`))
+      if (!fatto) fail(new Error(`Stereo Tool non parte: ${e.message}`))
     })
-    c.on('exit', (code) => {
+    c.on('exit', (code, signal) => {
       clearTimeout(timer)
-      if (code === 0) ok()
-      else fail(new Error(`Stereo Tool: ${err.trim().split('\n').pop() || `uscito con codice ${code}`}`))
+      if (fatto) return
+      if (code === 0) return ok()
+      fail(new Error(`Stereo Tool: ${motivo(err, code, signal)}`))
     })
   })
+}
+
+/** Righe che Stereo Tool scrive sempre e che non dicono niente sull'errore. */
+const AVVISI_INNOCUI = [/realtime priority/i, /run with sudo/i]
+
+/** Il motivo dell'errore in parole semplici, dall'uscita del processo. */
+export function motivo(stderr: string, code: number | null, signal: NodeJS.Signals | null): string {
+  const righe = stderr
+    .split('\n')
+    .map((r) => r.trim())
+    .filter((r) => r && r !== FATTO && !AVVISI_INNOCUI.some((x) => x.test(r)))
+  const ultima = righe.pop()
+  if (signal === 'SIGKILL') return `il sistema ha fermato l'elaborazione (troppo lunga o memoria finita)${ultima ? ` – ${ultima}` : ''}`
+  if (signal) return `la libreria di Stereo Tool si è bloccata (${signal})${ultima ? ` – ${ultima}` : ''}`
+  return ultima || `uscito con codice ${code}`
 }

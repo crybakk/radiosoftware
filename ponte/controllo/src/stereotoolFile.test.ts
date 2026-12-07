@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseFile } from 'music-metadata'
 import { describe, expect, it } from 'vitest'
-import { elaboraConStereoTool, stereoToolMancante } from './stereotoolFile.ts'
+import { elaboraConStereoTool, motivo, stereoToolMancante } from './stereotoolFile.ts'
 import { ffmpegDecodeArgs } from './stereotoolElabora.ts'
 
 /**
@@ -74,4 +74,27 @@ describe('Stereo Tool sui file', () => {
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=duration=2', '-ac', '2', input])
     await expect(elaboraConStereoTool(input, join(d, 'o.mp3'), 0, 2, { dir: d, key: '', bitrate: '128k', nice: '' })).rejects.toThrow(/preset/)
   }, 60_000)
+
+  it.skipIf(!gccOk())('la libreria scrive l\'avviso sulla priorità e cade mentre si chiude: il file completo va bene', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'st-'))
+    const cade = FINTA.replace('void stereoTool_Delete(void *h) { free(h); }', 'void stereoTool_Delete(void *h) { abort(); }')
+      .replace('void *stereoTool_Create(const char *key) {', 'void *stereoTool_Create(const char *key) { fprintf(stderr, "Warning: Cannot set realtime priority, run with sudo for realtime control.\\n");')
+    writeFileSync(join(d, 'finta.c'), cade)
+    execFileSync('gcc', ['-shared', '-fPIC', '-O2', '-o', join(d, 'libStereoTool.so'), join(d, 'finta.c')])
+    writeFileSync(join(d, 'preset.sts'), '[Stereo Tool]\n')
+    const input = join(d, 'in.mp3')
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6', '-ac', '2', input])
+    const out = join(d, 'out.mp3')
+    await elaboraConStereoTool(input, out, 0, 6, { dir: d, key: '', bitrate: '128k', nice: '' })
+    const m = await parseFile(out)
+    expect(m.format.duration).toBeGreaterThan(5.8)
+  }, 60_000)
+
+  it('motivo dell\'errore: niente avvisi innocui, e dice se il processo è stato fermato', () => {
+    const warn = 'Warning: Cannot set realtime priority, run with sudo for realtime control.\n'
+    expect(motivo(warn, null, 'SIGSEGV')).toBe('la libreria di Stereo Tool si è bloccata (SIGSEGV)')
+    expect(motivo(warn, null, 'SIGKILL')).toMatch(/fermato l'elaborazione/)
+    expect(motivo(`${warn}il preset di Stereo Tool non si carica\n`, 1, null)).toBe('il preset di Stereo Tool non si carica')
+    expect(motivo(warn, 3, null)).toBe('uscito con codice 3')
+  })
 })
