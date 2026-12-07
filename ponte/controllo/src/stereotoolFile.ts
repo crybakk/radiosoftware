@@ -81,7 +81,7 @@ function esegui(input: string, output: string, from: number, to: number, o: Elab
 }
 
 /** Righe che Stereo Tool scrive sempre e che non dicono niente sull'errore. */
-const AVVISI_INNOCUI = [/realtime priority/i, /run with sudo/i]
+const AVVISI_INNOCUI = [/realtime priority/i, /run with sudo/i, /jack/i, /^ALSA lib/, /cannot connect to server/i]
 
 /** Il motivo dell'errore in parole semplici, dall'uscita del processo. */
 export function motivo(stderr: string, code: number | null, signal: NodeJS.Signals | null): string {

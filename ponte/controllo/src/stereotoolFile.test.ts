@@ -97,4 +97,17 @@ describe('Stereo Tool sui file', () => {
     expect(motivo(`${warn}il preset di Stereo Tool non si carica\n`, 1, null)).toBe('il preset di Stereo Tool non si carica')
     expect(motivo(warn, 3, null)).toBe('uscito con codice 3')
   })
+
+  it.skipIf(!gccOk())('la libreria usa molta pila (come la vera Stereo Tool in stereoTool_Create): non cade', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'st-'))
+    const pila = FINTA.replace('void *stereoTool_Create(const char *key) {', 'void *stereoTool_Create(const char *key) { volatile char grande[6 << 20]; memset((char *)grande, 1, sizeof grande); if (grande[12345] != 1) return 0;')
+    writeFileSync(join(d, 'finta.c'), pila)
+    execFileSync('gcc', ['-shared', '-fPIC', '-O0', '-o', join(d, 'libStereoTool.so'), join(d, 'finta.c')])
+    writeFileSync(join(d, 'preset.sts'), '[Stereo Tool]\n')
+    const input = join(d, 'in.mp3')
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-ac', '2', input])
+    const out = join(d, 'out.mp3')
+    await elaboraConStereoTool(input, out, 0, 4, { dir: d, key: '', bitrate: '128k', nice: '' })
+    expect((await parseFile(out)).format.duration).toBeGreaterThan(3.8)
+  }, 60_000)
 })

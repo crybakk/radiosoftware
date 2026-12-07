@@ -104,7 +104,15 @@ interface Data {
   settings: ProgramSettings
   programs: Program[]
   episodes: Episode[]
+  /**
+   * Correzioni di Stereo Tool già applicate: a ogni correzione le puntate rimaste ferme per errore si riprovano una
+   * volta (2 = pila di koffi troppo piccola, dicembre 2026).
+   */
+  ripresaElaborazione?: number
 }
+
+/** Alzare quando una correzione rende di nuovo possibile elaborare le puntate fallite. */
+const RIPRESA_ELABORAZIONE = 2
 
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/
 const minutes = (hm: string): number => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
@@ -181,7 +189,8 @@ export class Programs {
         this.data = {
           settings: { ...this.data.settings, ...d.settings },
           programs: d.programs ?? [],
-          episodes: d.episodes ?? []
+          episodes: d.episodes ?? [],
+          ripresaElaborazione: d.ripresaElaborazione
         }
       } catch (e) {
         // file rovinato: si riparte vuoti, ma prima lo si copia da parte (il primo salvataggio lo sovrascrive)
@@ -192,7 +201,17 @@ export class Programs {
     // con la durata vera letta dal file più tardi (vedi Recorder); senza audio si tolgono come in endRecording.
     // Se il server riparte dentro la stessa fascia, il Recorder continua la stessa puntata (resumable).
     let dropped = false
+    const riprova = (this.data.ripresaElaborazione ?? 0) < RIPRESA_ELABORAZIONE
+    if (riprova) {
+      this.data.ripresaElaborazione = RIPRESA_ELABORAZIONE
+      dropped = true
+    }
     for (const e of this.data.episodes) {
+      // fermate per un errore di Stereo Tool ora corretto: si riprovano da sole
+      if (riprova && e.errori && !e.daElaborare && (e.status === 'pubblicata' || e.status === 'ritirata')) {
+        delete e.errori
+        e.daElaborare = true
+      }
       // puntate arrivate da fuori prima che esistesse l'elaborazione (es. importate da AzuraCast): si mettono in coda
       // una volta sola. Si riconoscono perché nascono pubblicate con inizio = data di pubblicazione e senza segni.
       // fermate dal vecchio errore di Stereo Tool (avviso innocuo scambiato per errore): si riprovano da sole
