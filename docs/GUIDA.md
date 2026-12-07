@@ -1314,9 +1314,16 @@ definitivo come **Dominio** e svuota l'**Indirizzo di ascolto per gli ospiti**.
   secondi dopo la diretta. Il player pubblico usa l'HLS e, se non parte, passa da solo all'MP3; quando premi ▶
   il pulsante gira finché l'audio non parte. Gli ascoltatori HLS sono contati insieme a quelli dell'Icecast
   principale nelle statistiche. Per spegnerlo: `HLS=no` nel file `.env` del server.
-- Siccome l'HLS arriva in ritardo, mentre si ascolta in HLS il player pubblico cambia titolo e copertina dopo 30
-  secondi; con l'MP3 subito. Gli **annunci a orario del server** partono 30 secondi prima, così in HLS arrivano
-  puntuali, e la voce dice l'ora prevista. I due valori si cambiano in **Impostazioni server** → **Radio**.
+- Siccome l'HLS arriva in ritardo, il server **misura da solo quanto**: il player pubblico (anche installato come
+  app) gli dice ogni minuto quanti secondi è indietro chi ascolta. Con quel ritardo, senza fare niente:
+  - il player in HLS cambia titolo e copertina quando cambia davvero la musica (con l'MP3 subito);
+  - gli **annunci a orario del server** partono prima e la voce dice l'ora giusta per chi ascolta in HLS;
+  - gli **annunci della regia** (eventi con `{ora}`) dicono l'ora in cui li sentono gli ascoltatori in HLS.
+
+  Il ritardo misurato si vede nel pannello in **Annunci vocali del server** (es. "Chi ascolta in HLS sente la radio
+  27 secondi dopo"). Chi ascolta l'MP3 è quasi in diretta e sente l'annuncio una ventina di secondi prima: va bene
+  così, perché quasi tutti ascoltano in HLS. Solo se serve, il ritardo si può forzare a mano in **Impostazioni
+  server** → **Modifica avanzata** → **Ritardo di chi ascolta in HLS** (vuoto = misurato, consigliato).
 - **Icecast secondario**: se hai un Icecast su un altro server, scrivi i suoi dati in **Impostazioni server** →
   **Icecast secondario** (indirizzo, porta, mount, utente, password) e premi **Salva e applica**. Riceve sempre lo
   stesso segnale del principale: se il server di casa non è raggiungibile, gli ascoltatori passano al secondario e
@@ -1609,3 +1616,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 06/12/2026 | Scelta dei brani in regia: filtri per artista e per cartella (con le sottocartelle); playlist tue (★ Preferiti e quelle che crei) accanto a tutti i brani, da mettere in coda con un clic; brani messi in una playlist anche dalla Libreria |
 | 06/12/2026 | Playlist tue negli eventi (azione **★ Playlist tua**) e nel pannello (riquadro **★ Le mie playlist**, ★ nella ricerca); la playlist da file M3U/PLS in regia è tra le cose avanzate |
 | 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
+| 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |

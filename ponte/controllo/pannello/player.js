@@ -16,19 +16,69 @@ function setArt(img, url) {
 let viaHls = false
 let storico = []
 let ritardoHls = 30
+// ritardo vero misurato da questo player (secondi), null finché non si sa (richiesta di cristian, 07/12/2026)
+let mioRitardo = null
+// ora del server meno ora di questo telefono/computer (ms): gli orologi dei dispositivi possono sbagliare
+let scartoOrologio = 0
 
 async function leggiRitardo() {
   try {
+    const t0 = Date.now()
     const r = await fetch('/api/player', { cache: 'no-store' })
-    const n = Number((await r.json()).hls_ritardo_titoli)
+    const j = await r.json()
+    const t1 = Date.now()
+    const n = Number(j.hls_ritardo_titoli)
     if (r.ok && Number.isFinite(n) && n >= 0) ritardoHls = n
+    const os = Number(j.ora_server)
+    if (r.ok && Number.isFinite(os) && os > 0 && t1 - t0 < 2000) scartoOrologio = os - (t0 + t1) / 2
   } catch {
     // server vecchio: resta il valore di base
   }
 }
 
 function ritardoTitoli() {
-  return viaHls ? ritardoHls * 1000 : 0
+  return viaHls ? (mioRitardo ?? ritardoHls) * 1000 : 0
+}
+
+// ---------- misura del ritardo HLS: il server scrive nelle playlist l'ora di ogni pezzo audio ----------
+// Il player sa quale istante sta suonando: la differenza con l'ora del server è il ritardo di chi ascolta.
+// Una misura al minuto va al server, che la usa per l'ora detta dagli annunci (vedi ritardoHls.ts).
+let inAscoltoDa = 0
+let ultimaMisura = 0
+
+/** Ora (del server, ms) del suono che esce adesso dalle casse; null se non si sa (server vecchio). */
+function istanteInAscolto() {
+  const a = $('audio')
+  try {
+    if (hls) return hls.playingDate ? hls.playingDate.getTime() : null
+    // Safari e telefoni: l'HLS lo legge il browser
+    if (typeof a.getStartDate === 'function') {
+      const d = a.getStartDate().getTime()
+      return Number.isFinite(d) && d > 0 ? d + a.currentTime * 1000 : null
+    }
+  } catch {
+    // browser che non lo sa fare
+  }
+  return null
+}
+
+function misuraRitardo() {
+  if (!playing || !viaHls || $('audio').paused || !inAscoltoDa) return
+  // all'inizio il player si sistema: si misura dopo 20 secondi di ascolto, poi ogni minuto
+  const ora = Date.now()
+  if (ora - inAscoltoDa < 20_000 || ora - ultimaMisura < 60_000) return
+  const t = istanteInAscolto()
+  if (t === null) return
+  const s = (ora + scartoOrologio - t) / 1000
+  if (!(s >= 1 && s <= 180)) return
+  ultimaMisura = ora
+  mioRitardo = s
+  fetch('/api/player/ritardo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secondi: Math.round(s * 10) / 10 }),
+    keepalive: true
+  }).catch(() => {})
 }
 
 async function refresh() {
@@ -107,6 +157,9 @@ function setButton(state) {
 
 function cleanup() {
   clearTimeout(attesa)
+  inAscoltoDa = 0
+  ultimaMisura = 0
+  mioRitardo = null
   if (hls) {
     hls.destroy()
     hls = null
@@ -230,6 +283,7 @@ audio.addEventListener('playing', () => {
   if (!audio.src && !hls) return
   clearTimeout(attesa)
   playing = true
+  inAscoltoDa ||= Date.now()
   setButton('playing')
 })
 // la rete rallenta: si fa vedere che sta caricando, finché riprende da solo
@@ -262,6 +316,7 @@ if ('mediaSession' in navigator) {
 
 leggiRitardo()
 setInterval(leggiRitardo, 300_000)
+setInterval(misuraRitardo, 10_000)
 refresh()
 // ogni 5 secondi: il ritardo dei titoli in HLS resta preciso
 setInterval(refresh, 5_000)

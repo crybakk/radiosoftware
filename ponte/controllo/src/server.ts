@@ -59,7 +59,7 @@ import { fileURLToPath } from 'node:url'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { Alarms, DEFAULT_ALARM_CONFIG, type AlarmKey } from './alarms.ts'
 import { Notifier } from './notifier.ts'
 import { Relay } from './relay.ts'
@@ -91,7 +91,7 @@ import { ListenerLog, parsePeriodo, period, readSecondary, report, type Secondar
 import { CaddyTail, details, HlsSessions, sessionFromCaddy, SessionRecorder } from './ascoltatoriDettagli.ts'
 import { buildExcel, buildPdf, fileName, type ExportData } from './esportaAscoltatori.ts'
 import { Positions } from './posizione.ts'
-import { botsInListClients } from './bot.ts'
+import { botsInListClients, isBot } from './bot.ts'
 import { MAX_PRESET_BYTES, StereoTool } from './stereotool.ts'
 import { HlsListeners, hlsPlaylistName, isVariantPlaylist, readHlsPlaylist } from './hls.ts'
 import { configuraElaborazione, fixInterrupted, mp3Seconds, publishEpisode, Recorder } from './puntate.ts'
@@ -102,6 +102,7 @@ import { Impostazioni, NOMI_PARTI } from './impostazioni.ts'
 import { Attivazione, PAGINA_ATTIVAZIONE } from './attivazione.ts'
 import { AggiornamentoServer } from './aggiornamentoServer.ts'
 import { IconeApp, manifest, nomeIcona } from './installabile.ts'
+import { fraseRitardo, OreDeiPezzi, RitardoHls } from './ritardoHls.ts'
 
 const env = (k: string, d = ''): string => process.env[k] ?? d
 const num = (k: string, d: number): number => {
@@ -693,6 +694,19 @@ const speak = (...a: Parameters<Synth['speak']>): ReturnType<Synth['speak']> => 
 /** Prove degli annunci: al massimo una ogni 5 secondi per utente (la voce usa molto processore). */
 const lastTry = new Map<string, number>()
 const MAX_TRY_TEXT = 3000
+
+// ---------- ritardo vero di chi ascolta in HLS (vedi ritardoHls.ts) ----------
+const ritardoHls = new RitardoHls(join(DATA_DIR, 'ritardo-hls.json'))
+/** Secondi scelti a mano nelle impostazioni avanzate; null = misurato (normale). */
+function ritardoManuale(): number | null {
+  const v = env('RITARDO_HLS_SECONDI').trim()
+  const n = Number(v)
+  return v !== '' && Number.isFinite(n) && n >= 0 ? n : null
+}
+const statoRitardo = () => ritardoHls.stato(ritardoManuale())
+/** Secondi di ritardo di chi ascolta in HLS, usati da annunci e titoli (0 con l'HLS spento). */
+const ritardoAdesso = (): number => (HLS_ATTIVO ? statoRitardo().secondi : 0)
+
 const announcer = new AnnounceScheduler({
   store: announceStore,
   speak: (text, voice) => speak(text, voice),
@@ -700,7 +714,8 @@ const announcer = new AnnounceScheduler({
   context: announceContext,
   stationName: env('NOME_RADIO', 'Radio'),
   folder: '.annunci',
-  anticipoSecondi: num('ANNUNCI_ANTICIPO_SECONDI', 30)
+  // scelta di cristian (07/12/2026): l'ora detta è giusta per chi ascolta in HLS
+  anticipoSecondi: ritardoAdesso
 })
 auto.interject = (airsAt) => announcer.take(airsAt)
 announcer.start()
@@ -754,14 +769,17 @@ async function icecastBots(): Promise<number> {
 const HLS_ATTIVO = env('HLS', 'si') !== 'no'
 const HLS_DIR = env('HLS_CARTELLA', '/hls')
 const hlsListeners = new HlsListeners()
+const oreHls = new OreDeiPezzi(HLS_DIR)
 
 /** Playlist HLS: /hls/<stazione>/live.m3u8 e quelle delle tre qualità (i pezzi audio li manda Caddy). */
 async function handleHls(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   if (!url.pathname.startsWith('/hls/') || (req.method !== 'GET' && req.method !== 'HEAD')) return false
   const cors = { 'Access-Control-Allow-Origin': '*' }
   const name = HLS_ATTIVO ? hlsPlaylistName(url.pathname, programs.settings().station) : null
-  const body = name ? await readHlsPlaylist(HLS_DIR, name) : null
-  if (!name || body === null) return json(res, 404, { error: 'flusso HLS non disponibile' }, cors), true
+  const letta = name ? await readHlsPlaylist(HLS_DIR, name) : null
+  if (!name || letta === null) return json(res, 404, { error: 'flusso HLS non disponibile' }, cors), true
+  // l'ora di ogni pezzo: così il player sa quanto è indietro (ritardoHls.ts)
+  const body = isVariantPlaylist(name) ? oreHls.aggiungi(letta) : letta
   if (isVariantPlaylist(name)) {
     hlsListeners.hit(clientIp(req), String(req.headers['user-agent'] ?? ''))
     hlsSessions.hit(clientIp(req), String(req.headers['user-agent'] ?? ''))
@@ -1461,7 +1479,15 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     }
     // impostazioni del player pubblico (fuori dall'API di AzuraCast, che resta identica)
     if (req.method === 'GET' && url.pathname === '/api/player') {
-      return json(res, 200, { hls_ritardo_titoli: HLS_ATTIVO ? num('HLS_RITARDO_TITOLI', 30) : 0 }, { 'Cache-Control': 'no-cache' })
+      // ora_server: il player la usa per correggere l'orologio del telefono quando misura il ritardo
+      return json(res, 200, { hls_ritardo_titoli: ritardoAdesso(), ora_server: Date.now() }, { 'Cache-Control': 'no-cache' })
+    }
+    // ritardo misurato da un player in ascolto HLS (una misura al minuto per ascoltatore)
+    if (req.method === 'POST' && url.pathname === '/api/player/ritardo') {
+      const body = await readJson(req, 1024)
+      const chi = createHash('sha1').update(`${clientIp(req)}\n${String(req.headers['user-agent'] ?? '')}`).digest('hex')
+      const ok = HLS_ATTIVO && !isBot(String(req.headers['user-agent'] ?? '')) && ritardoHls.misura(chi, Number(body.secondi))
+      return json(res, 200, { ok }, { 'Cache-Control': 'no-store' })
     }
     // flusso HLS (pubblico, come AzuraCast)
     if (await handleHls(req, res, url)) return
@@ -1537,7 +1563,13 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       if (!me) return json(res, 401, { error: 'accesso richiesto' })
       if (req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
       if (req.method === 'GET' && url.pathname === '/api/annunci') {
-        return json(res, 200, { ...announceStore.get(), stationName: env('NOME_RADIO', 'Radio'), voices: synth.voices(), waiting: announcer.waiting() })
+        return json(res, 200, {
+          ...announceStore.get(),
+          stationName: env('NOME_RADIO', 'Radio'),
+          voices: synth.voices(),
+          waiting: announcer.waiting(),
+          ritardo: HLS_ATTIVO ? fraseRitardo(statoRitardo()) : ''
+        })
       }
       if (req.method === 'GET' && url.pathname === '/api/annunci/audio') {
         // solo i file prodotti dalla voce, per ascoltare la prova
@@ -1915,7 +1947,8 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       lastStudio = { ...(await readJson(req)), receivedAt: new Date().toISOString() }
       alarms.onHeartbeat()
       relay.setAlarms(alarms.status().alarms)
-      return json(res, 200, { ok: true, alarms: alarms.status().alarms, maxTrackMinutes: MAX_TRACK_MINUTES, minTrackSeconds: MIN_TRACK_SECONDS })
+      // ritardoAscolto: la regia lo aggiunge all'ora detta dai suoi annunci (chi ascolta in HLS sente dopo)
+      return json(res, 200, { ok: true, alarms: alarms.status().alarms, maxTrackMinutes: MAX_TRACK_MINUTES, minTrackSeconds: MIN_TRACK_SECONDS, ritardoAscolto: ritardoAdesso() })
     }
     if (req.method === 'POST' && url.pathname === '/api/metadata') {
       const body = await readJson(req)
