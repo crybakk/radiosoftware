@@ -57,6 +57,7 @@ function summary(x: ExportData): [string, string | number][] {
     [`Picco di ascoltatori insieme${peakAt}`, r.peak],
     ['Media di ascoltatori insieme', r.avg],
     ['Ore di ascolto totali', r.hours],
+    ['Persone che hanno ascoltato puntate on demand', d.episodeListeners],
     ['Collegamenti di bot esclusi (programmi automatici)', d.bots]
   ]
 }
@@ -194,6 +195,20 @@ export function buildExcel(x: ExportData): Buffer {
       table('Con cosa ascoltano', ['App o programma', 'Ascoltatori'], rowsOf(d.apps)),
       table('Dispositivo', ['Dispositivo', 'Ascoltatori'], rowsOf(d.devices)),
       table('Indirizzo usato', ['Flusso', 'Ascoltatori'], rowsOf(d.streams))
+    ),
+    sheet(
+      'Puntate',
+      [44, 30, 14, 10],
+      table(
+        'Puntate ascoltate on demand',
+        ['Puntata', 'Programma', 'Ascoltatori', 'Ascolti'],
+        d.episodes.length ? d.episodes.map((e) => [e.title, e.program, e.listeners, e.plays]) : [['nessuna puntata ascoltata', null, null, null]]
+      ),
+      table(
+        'Per programma',
+        ['Programma', 'Ascoltatori', 'Ascolti'],
+        d.episodePrograms.length ? d.episodePrograms.map((p) => [p.title, p.listeners, p.plays]) : [['nessun programma', null, null]]
+      )
     ),
     sheet('Durate', [30, 12], table('Quanto dura un ascolto', ['Durata', 'Ascolti'], rowsOf(d.durations)), {
       rows: [['Durata media (minuti)', d.avgMinutes]],
@@ -386,6 +401,10 @@ export function buildPdf(x: ExportData): Promise<Buffer> {
   bars('Dispositivo', d.devices, 'ascoltatori')
   bars('Indirizzo usato', d.streams, 'ascoltatori')
   bars('Quanto dura un ascolto', d.durations, 'ascolti')
+
+  heading('Puntate ascoltate on demand')
+  if (d.episodes.length) tableRows(['Puntata', 'Programma', 'Ascoltatori', 'Ascolti'], d.episodes.slice(0, 40).map((e) => [e.title, e.program, e.listeners, e.plays]), [W - 330, 170, 80, 80])
+  else doc.font('Helvetica').fontSize(9).fillColor(MUTED).text('Nessuna puntata ascoltata in questo periodo.', L, doc.y)
 
   need(40)
   doc.moveDown(1.2).font('Helvetica').fontSize(7.5).fillColor(MUTED)

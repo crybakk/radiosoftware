@@ -1,7 +1,7 @@
 /** Dialogo con il servizio di controllo del ponte (HTTP + token). */
 import type { FineRegia } from './registrazioneProgrammi'
 import type { Periodo, Report, Sample } from '../../ponte/controllo/src/ascoltatori.ts'
-import type { Details } from '../../ponte/controllo/src/ascoltatoriDettagli.ts'
+import type { Details, LiveRow, Row } from '../../ponte/controllo/src/ascoltatoriDettagli.ts'
 
 export interface PonteAlarm {
   key: string
@@ -365,6 +365,8 @@ export type ListenerStats = Report & {
   dettagli?: Details
   /** Database delle posizioni pronto sul server. */
   posizioni?: boolean
+  /** Chi sta ascoltando adesso e quanti per flusso (server dal 07/12/2026). */
+  adesso?: { rows: LiveRow[]; byStream: Row[] }
 }
 
 /** Un server vecchio non conosce gli indirizzi della gestione dei programmi. */

@@ -205,6 +205,57 @@ function Bars({ rows, unit }: { rows: Row[]; unit: string }) {
   )
 }
 
+function sinceText(t: number): string {
+  const min = Math.max(0, Math.round((Date.now() - t) / 60_000))
+  if (min < 1) return 'meno di un minuto'
+  if (min < 60) return `${min} min`
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`
+}
+
+/** Chi sta ascoltando adesso: quanti per flusso e una riga per ascoltatore (diretta o puntata). */
+function Live({ r }: { r: ListenerStats }) {
+  const a = r.adesso
+  if (!a) return null
+  return (
+    <section className="panel" data-sezione="adesso" data-titolo="Chi sta ascoltando adesso">
+      <div className="section-title">Chi sta ascoltando adesso</div>
+      {a.byStream.length > 0 && <Bars rows={a.byStream} unit="ascoltatori" />}
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Cosa</th>
+            <th>Da dove</th>
+            <th>Con cosa</th>
+            <th>Flusso</th>
+            <th>Da</th>
+          </tr>
+        </thead>
+        <tbody>
+          {a.rows.map((x, i) => (
+            <tr key={i}>
+              <td>{x.program ? `${x.what} (${x.program})` : x.what}</td>
+              <td>{x.place || '–'}</td>
+              <td>
+                {x.app} · {x.device}
+              </td>
+              <td>{x.stream}</td>
+              <td>{sinceText(x.since)}</td>
+            </tr>
+          ))}
+          {!a.rows.length && (
+            <tr>
+              <td colSpan={5} className="hint">
+                Nessuno sta ascoltando in questo momento.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <div className="hint">Per chi ascolta l&apos;indirizzo MP3 la città si sa solo quando smette di ascoltare.</div>
+    </section>
+  )
+}
+
 function Details({ r }: { r: ListenerStats }) {
   const d = r.dettagli
   if (!d)
@@ -273,6 +324,38 @@ function Details({ r }: { r: ListenerStats }) {
           <div className="section-title">Indirizzo usato</div>
           <Bars rows={d.streams} unit="ascoltatori" />
         </div>
+      </section>
+      <section className="panel" data-sezione="puntate" data-titolo="Puntate ascoltate">
+        <div className="section-title">Puntate ascoltate (on demand)</div>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Puntata</th>
+              <th>Programma</th>
+              <th>Ascoltatori</th>
+              <th>Ascolti</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(d.episodes ?? []).map((e) => (
+              <tr key={e.id}>
+                <td>{e.title}</td>
+                <td>{e.program}</td>
+                <td>{e.listeners}</td>
+                <td>{e.plays}</td>
+              </tr>
+            ))}
+            {!d.episodes?.length && (
+              <tr>
+                <td colSpan={4} className="hint">
+                  Nessuna puntata ascoltata in questo periodo.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+        <div className="section-title">Per programma</div>
+        <Bars rows={(d.episodePrograms ?? []).map((p) => ({ name: p.title, n: p.listeners }))} unit="ascoltatori" />
       </section>
       <div className="hint">
         Gli indirizzi IP degli ascoltatori non vengono conservati. Le città sono indicative (chi usa il telefono può risultare nella città del suo operatore). Posizioni: IP Geolocation by
@@ -385,6 +468,7 @@ export function StatsView() {
           </>
         )}
       </section>
+      {r && kind === 'giorno' && date === isoDay(new Date()) && <Live r={r} />}
       {r && (
         <>
           <section className="panel" data-sezione="andamento" data-titolo="Andamento">

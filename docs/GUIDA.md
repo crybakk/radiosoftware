@@ -1070,6 +1070,12 @@ Scegli **Giorno**, **Settimana** o **Mese** e la data (◀ ▶ per spostarti). T
 l'ora), **media**, **ore di ascolto** (10 persone per un'ora = 10), il grafico dell'andamento, la media per ora del
 giorno e la tabella **per programma**.
 
+**Chi sta ascoltando adesso.** Guardando la giornata di oggi, sotto i numeri c'è l'elenco di chi è collegato in
+questo momento, una riga per ascoltatore: **cosa** ascolta (la diretta o quale puntata), **da dove**, **con cosa**, da
+quale **flusso** e **da quanto**. In cima trovi quanti ascoltano su ogni flusso: il player del sito o dell'app (con la
+qualità: 64, 128 o 192 kbit/s), l'indirizzo MP3, l'Icecast secondario e le puntate. Per chi usa l'indirizzo MP3 la
+città compare solo quando smette di ascoltare.
+
 **Chi ascolta.** Sotto ci sono i dettagli del periodo:
 
 - **ascoltatori diversi**, quanti sono **nuovi** e quanti **abituali** (già sentiti prima, nell'ultimo anno);
@@ -1079,6 +1085,8 @@ giorno e la tabella **per programma**.
   (telefono, computer, tablet, altoparlante smart, TV);
 - **quanto dura un ascolto** (meno di 5 minuti, fino a mezz'ora, fino a 2 ore, di più) e la durata media;
 - **indirizzo usato**: il player della radio, l'indirizzo MP3 o quello vecchio con `:8000` (TuneIn e radio internet).
+- **puntate ascoltate**: per ogni puntata on demand quante persone l'hanno ascoltata e quante volte, e il totale per
+  programma. Non conta le repliche scaricate dalla regia.
 
 Un ascolto si conta quando finisce, e quelli sotto i 10 secondi non contano (sono prove dei lettori). I **bot**
 (programmi automatici come i motori di ricerca, i controlli "il sito funziona?" o gli elenchi di radio che verificano

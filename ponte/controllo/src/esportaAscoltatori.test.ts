@@ -35,7 +35,7 @@ describe('esportazione delle statistiche', () => {
   it('crea un file Excel (zip con i fogli)', () => {
     const b = buildExcel(sample())
     expect(b.subarray(0, 2).toString()).toBe('PK')
-    expect(b.includes(Buffer.from('xl/worksheets/sheet6.xml'))).toBe(true)
+    expect(b.includes(Buffer.from('xl/worksheets/sheet7.xml'))).toBe(true)
   })
 
   it('crea un PDF', async () => {

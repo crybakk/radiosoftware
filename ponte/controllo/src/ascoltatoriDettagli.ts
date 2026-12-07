@@ -17,7 +17,8 @@ import { join } from 'node:path'
 import { botName, isBot } from './bot.ts'
 import { countryName, type Place } from './posizione.ts'
 
-export type Stream = 'hls' | 'mp3' | '8000'
+/** Flusso della diretta (hls, mp3, 8000) oppure una puntata ascoltata on demand. */
+export type Stream = 'hls' | 'mp3' | '8000' | 'puntata'
 
 export interface Session {
   /** Inizio (ms). */
@@ -38,6 +39,19 @@ export interface Session {
   v: string
   /** 1 = bot (programma automatico): escluso dai dettagli, contato a parte. */
   b?: 1
+  /** Solo puntate: id della puntata e del programma, titoli (restano anche se la puntata si cancella). */
+  e?: string
+  g?: string
+  et?: string
+  gt?: string
+}
+
+/** Puntata ascoltata on demand. */
+export interface EpisodeRef {
+  episodeId: string
+  programId: string
+  title: string
+  programTitle: string
 }
 
 const KEEP_DAYS = 366
@@ -105,7 +119,7 @@ export function classifyAgent(ua: string, stream: Stream): Agent {
   ]
   for (const [re, app, dev] of rules) if (re.test(u)) return { app, device: dev ?? device() }
   const browser = /Mozilla|AppleCoreMedia|stagefright|ExoPlayer|Dalvik/i.test(u)
-  if (stream === 'hls' && browser) return { app: 'Sito o app della radio', device: device() }
+  if ((stream === 'hls' || stream === 'puntata') && browser) return { app: 'Sito o app della radio', device: device() }
   if (/Edg\//.test(u)) return { app: 'Browser (Edge)', device: device() }
   if (/Firefox\//.test(u)) return { app: 'Browser (Firefox)', device: device() }
   if (/Chrome\//.test(u)) return { app: 'Browser (Chrome)', device: device() }
@@ -225,12 +239,14 @@ export class SessionRecorder {
     this.locate = locate
   }
 
-  record(x: { ip: string; ua: string; start: number; seconds: number; stream: Stream }): Session | null {
-    if (!(x.seconds >= MIN_SECONDS)) return null
+  record(x: { ip: string; ua: string; start: number; seconds: number; stream: Stream; episode?: EpisodeRef }): Session | null {
+    // una puntata conta anche se il lettore l'ha scaricata in pochi secondi (la richiesta è una sola)
+    if (!(x.seconds >= MIN_SECONDS) && !x.episode) return null
+    const ep = x.episode ? { e: x.episode.episodeId, g: x.episode.programId, et: x.episode.title, gt: x.episode.programTitle } : {}
     const ip = maskIp(x.ip)
     // i bot si contano a parte e non entrano tra gli ascoltatori (né tra i nuovi/abituali)
     if (isBot(x.ua)) {
-      const s: Session = { s: Math.round(x.start), d: Math.round(x.seconds), f: x.stream, k: '', n: 0, p: '', r: '', c: '', a: botName(x.ua), v: '', b: 1 }
+      const s: Session = { s: Math.round(x.start), d: Math.round(x.seconds), f: x.stream, k: '', n: 0, p: '', r: '', c: '', a: botName(x.ua), v: '', b: 1, ...ep }
       this.log.add(s)
       return s
     }
@@ -247,7 +263,8 @@ export class SessionRecorder {
       r: place.region,
       c: place.city,
       a: agent.app,
-      v: agent.device
+      v: agent.device,
+      ...ep
     }
     this.log.add(s)
     return s
@@ -257,20 +274,32 @@ export class SessionRecorder {
 // ---------- ascolti HLS ----------
 
 /** Un ascolto HLS dura finché il lettore chiede la playlist (ogni ~6 s); dopo 30 s di silenzio è finito. */
+/** Qualità HLS dal nome della playlist (aac_lofi.m3u8 → 64). */
+export function hlsQuality(playlist: string): number | null {
+  return /lofi/.test(playlist) ? 64 : /midfi/.test(playlist) ? 128 : /hifi/.test(playlist) ? 192 : null
+}
+
 export class HlsSessions {
-  private open = new Map<string, { ip: string; ua: string; start: number; last: number }>()
+  private open = new Map<string, { ip: string; ua: string; start: number; last: number; q: number | null }>()
   private readonly idleMs: number
 
   constructor(idleMs = 30_000) {
     this.idleMs = idleMs
   }
 
-  hit(ip: string, ua: string, now = Date.now()): void {
+  hit(ip: string, ua: string, now = Date.now(), quality: number | null = null): void {
     const ipm = maskIp(ip)
     const id = `${ipm}\n${ua}`
     const o = this.open.get(id)
-    if (o) o.last = now
-    else if (this.open.size < 20_000) this.open.set(id, { ip: ipm, ua, start: now, last: now })
+    if (o) {
+      o.last = now
+      if (quality) o.q = quality
+    } else if (this.open.size < 20_000) this.open.set(id, { ip: ipm, ua, start: now, last: now, q: quality })
+  }
+
+  /** Ascolti HLS in corso, con la qualità che il lettore sta usando. */
+  current(now = Date.now()): { ip: string; ua: string; start: number; q: number | null }[] {
+    return [...this.open.values()].filter((o) => now - o.last <= this.idleMs)
   }
 
   /** Ascolti finiti (da registrare); con all = true chiude anche quelli in corso (spegnimento). */
@@ -284,6 +313,109 @@ export class HlsSessions {
     }
     return out
   }
+}
+
+// ---------- ascolti delle puntate (on demand) ----------
+
+/**
+ * Il lettore chiede l'audio di una puntata a pezzi (richieste "Range") mentre si ascolta o ci si sposta.
+ * Un ascolto va dalla prima all'ultima richiesta; finisce dopo 10 minuti senza richieste (i lettori
+ * scaricano in anticipo, quindi la durata vera non si sa: si conta chi l'ha ascoltata).
+ */
+export class EpisodeSessions {
+  private open = new Map<string, { ip: string; ua: string; start: number; last: number; episode: EpisodeRef }>()
+  private readonly idleMs: number
+
+  constructor(idleMs = 10 * 60_000) {
+    this.idleMs = idleMs
+  }
+
+  hit(ip: string, ua: string, episode: EpisodeRef, now = Date.now()): void {
+    const ipm = maskIp(ip)
+    const id = `${ipm}\n${ua}\n${episode.episodeId}`
+    const o = this.open.get(id)
+    if (o) o.last = now
+    else if (this.open.size < 20_000) this.open.set(id, { ip: ipm, ua, start: now, last: now, episode })
+  }
+
+  /** Ascolti in corso (per l'elenco "chi sta ascoltando adesso"). */
+  current(now = Date.now()): { ip: string; ua: string; start: number; episode: EpisodeRef }[] {
+    return [...this.open.values()].filter((o) => now - o.last <= this.idleMs)
+  }
+
+  finished(now = Date.now(), all = false): { ip: string; ua: string; start: number; seconds: number; stream: Stream; episode: EpisodeRef }[] {
+    const out = []
+    for (const [id, o] of this.open) {
+      if (!all && now - o.last <= this.idleMs) continue
+      this.open.delete(id)
+      out.push({ ip: o.ip, ua: o.ua, start: o.start, seconds: (o.last - o.start) / 1000, stream: 'puntata' as const, episode: o.episode })
+    }
+    return out
+  }
+}
+
+// ---------- chi sta ascoltando adesso ----------
+
+export interface LiveRow {
+  /** "Diretta" oppure "Puntata: titolo". */
+  what: string
+  program: string
+  /** Città o paese (vuoto se non si sa: gli MP3 si localizzano solo a fine ascolto). */
+  place: string
+  app: string
+  device: string
+  stream: string
+  /** Inizio dell'ascolto (ms). */
+  since: number
+}
+
+/** Elenco degli ascoltatori collegati adesso, senza bot, dal più recente. */
+export function liveRows(x: {
+  hls: { ip: string; ua: string; start: number; q?: number | null }[]
+  mp3: { ua: string; seconds: number }[]
+  episodes: { ip: string; ua: string; start: number; episode: EpisodeRef }[]
+  locate: (ip: string) => Place
+  now?: number
+}): LiveRow[] {
+  const now = x.now ?? Date.now()
+  const where = (ip: string): string => {
+    const p = x.locate(ip)
+    return p.country ? cityName({ p: p.country, r: p.region, c: p.city }) : 'Sconosciuto'
+  }
+  const rows: LiveRow[] = []
+  for (const h of x.hls) {
+    if (isBot(h.ua)) continue
+    const a = classifyAgent(h.ua, 'hls')
+    rows.push({ what: 'Diretta', program: '', place: where(h.ip), app: a.app, device: a.device, stream: h.q ? `${STREAM_NAMES.hls} (${h.q} kbit/s)` : STREAM_NAMES.hls, since: h.start })
+  }
+  for (const m of x.mp3) {
+    if (isBot(m.ua)) continue
+    const a = classifyAgent(m.ua, 'mp3')
+    rows.push({ what: 'Diretta', program: '', place: '', app: a.app, device: a.device, stream: STREAM_NAMES.mp3, since: now - m.seconds * 1000 })
+  }
+  for (const e of x.episodes) {
+    if (isBot(e.ua)) continue
+    const a = classifyAgent(e.ua, 'puntata')
+    rows.push({ what: `Puntata: ${e.episode.title}`, program: e.episode.programTitle, place: where(e.ip), app: a.app, device: a.device, stream: STREAM_NAMES.puntata, since: e.start })
+  }
+  return rows.sort((a, b) => b.since - a.since).slice(0, 300)
+}
+
+/** Quanti ascoltano adesso su ogni flusso (dall'elenco, più l'Icecast secondario che si conta e basta). */
+export function liveByStream(rows: LiveRow[], secondary: number | null): Row[] {
+  const m = new Map<string, number>()
+  for (const r of rows) m.set(r.stream, (m.get(r.stream) ?? 0) + 1)
+  const out = [...m].map(([name, n]) => ({ name, n }))
+  if (secondary !== null) out.push({ name: 'Icecast secondario', n: secondary })
+  return out.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'it'))
+}
+
+/** Ascoltatori MP3 collegati adesso dall'elenco di Icecast (/admin/listclients): nome del lettore e secondi. */
+export function listClients(xml: string): { ua: string; seconds: number }[] {
+  return [...xml.matchAll(/<listener\b[^>]*>[\s\S]*?<\/listener>/g)].map((m) => {
+    const ua = (/<UserAgent>([\s\S]*?)<\/UserAgent>/.exec(m[0])?.[1] ?? '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    return { ua, seconds: Number(/<Connected>(\d+)<\/Connected>/.exec(m[0])?.[1] ?? 0) }
+  })
 }
 
 // ---------- ascolti MP3 dal registro di Caddy ----------
@@ -387,6 +519,10 @@ export interface Details {
   apps: Row[]
   devices: Row[]
   streams: Row[]
+  /** Puntate ascoltate on demand nel periodo (ascoltatori diversi e ascolti), e per programma. */
+  episodes: { id: string; title: string; program: string; listeners: number; plays: number }[]
+  episodePrograms: { id: string; title: string; listeners: number; plays: number }[]
+  episodeListeners: number
   /** Collegamenti di bot tolti dalle statistiche, e quali. */
   bots: number
   botNames: Row[]
@@ -397,7 +533,8 @@ export interface Details {
 export const STREAM_NAMES: Record<Stream, string> = {
   hls: 'Player del sito o dell\'app',
   mp3: 'Indirizzo MP3',
-  '8000': 'Indirizzo vecchio :8000 (TuneIn, radio internet)'
+  '8000': 'Indirizzo vecchio :8000 (TuneIn, radio internet)',
+  puntata: 'Puntata on demand'
 }
 
 const DURATIONS: [number, string][] = [
@@ -442,8 +579,24 @@ export function cityName(s: Pick<Session, 'p' | 'r' | 'c'>): string {
   return s.p === 'IT' ? (s.r ? `${s.c} (${s.r})` : s.c) : `${s.c}, ${countryName(s.p)}`
 }
 
+/** Ascoltatori diversi e ascolti per puntata o per programma, dal più ascoltato. */
+function group<T extends object>(list: Session[], id: (s: Session) => string, info: (s: Session) => T): (T & { id: string; listeners: number; plays: number })[] {
+  const m = new Map<string, { info: T; keys: Set<string>; plays: number }>()
+  for (const s of list) {
+    const k = id(s)
+    const x = m.get(k) ?? { info: info(s), keys: new Set<string>(), plays: 0 }
+    x.keys.add(s.k)
+    x.plays++
+    m.set(k, x)
+  }
+  return [...m]
+    .map(([k, x]) => ({ ...x.info, id: k, listeners: x.keys.size, plays: x.plays }))
+    .sort((a, b) => b.listeners - a.listeners || b.plays - a.plays)
+}
+
 export function details(all: Session[], since: string | null): Details {
-  const raw = all.filter((s) => !s.b)
+  const raw = all.filter((s) => !s.b && s.f !== 'puntata')
+  const eps = all.filter((s) => !s.b && s.f === 'puntata')
   const botList = all.filter((s) => s.b)
   const botNames = [...botList.reduce((m, s) => m.set(s.a, (m.get(s.a) ?? 0) + 1), new Map<string, number>())]
     .map(([name, n]) => ({ name, n }))
@@ -466,6 +619,9 @@ export function details(all: Session[], since: string | null): Details {
     apps: rank(list, (s) => s.a, 10),
     devices: rank(list, (s) => s.v),
     streams: rank(list, (s) => STREAM_NAMES[s.f] ?? s.f),
+    episodes: group(eps, (s) => s.e ?? '', (s) => ({ title: s.et ?? '', program: s.gt ?? '' })),
+    episodePrograms: group(eps, (s) => s.g ?? '', (s) => ({ title: s.gt ?? '' })),
+    episodeListeners: new Set(eps.map((s) => s.k)).size,
     bots: botList.length,
     botNames: botNames.slice(0, 10),
     since
