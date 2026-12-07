@@ -212,7 +212,11 @@ function startMp3(mio) {
 async function startHls(mio, url) {
   viaHls = true
   const a = $('audio')
-  if (a.canPlayType('application/vnd.apple.mpegurl')) {
+  const nativo = !!a.canPlayType('application/vnd.apple.mpegurl')
+  // Safari (Mac, iPhone, iPad) legge l'HLS da solo, anche a schermo spento, e sa dire l'ora del pezzo che suona
+  // (getStartDate): resta così. Chrome e Android ora leggono l'HLS da soli ma quell'ora non la danno: con hls.js
+  // il ritardo si misura (07/12/2026, prima su Android/Chrome non arrivava nessuna misura).
+  if (nativo && typeof a.getStartDate === 'function') {
     a.src = url
     return play(mio, true)
   }
@@ -223,7 +227,11 @@ async function startHls(mio, url) {
     Hls = null
   }
   if (mio !== tentativo) return
-  if (!Hls || !Hls.isSupported()) return startMp3(mio)
+  if (!Hls || !Hls.isSupported()) {
+    if (!nativo) return startMp3(mio)
+    a.src = url
+    return play(mio, true)
+  }
   // niente worker: la pagina non permette script da blob:
   hls = new Hls({ enableWorker: false, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 4, fragLoadingMaxRetry: 6 })
   hls.on(Hls.Events.ERROR, (_e, d) => {
