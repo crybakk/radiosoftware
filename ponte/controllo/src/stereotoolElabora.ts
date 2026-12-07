@@ -104,10 +104,17 @@ async function main(): Promise<void> {
     }
     enc.stdin.end()
     if (await encDone) throw new Error(`scrittura dell'MP3 non riuscita${err.trim() ? `: ${err.trim().split('\n').pop()}` : ''}`)
-  } finally {
+  } catch (e) {
     destroy(h)
+    throw e
   }
+  // file finito: lo si dice subito a chi aspetta, prima di chiudere Stereo Tool. La libreria può bloccarsi o
+  // cadere mentre si chiude (stereoTool_Delete o all'uscita del processo): il file è già completo e va bene così.
+  process.stderr.write(`${FATTO}\n`)
 }
+
+/** Riga scritta quando il file elaborato è completo (vedi stereotoolFile.ts). */
+export const FATTO = 'ELABORAZIONE_COMPLETATA'
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main().then(

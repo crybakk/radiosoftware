@@ -74,6 +74,8 @@ export interface Episode {
    */
   daElaborare?: boolean
   /** Tentativi di elaborazione non riusciti (dopo 3 si lascia com'è). */
+  errori?: number
+  /** Vecchio contatore (versioni fino a 0.1.4x): le puntate fermate così si riprovano una volta. */
   tentativi?: number
   /** Perché è da rivedere (interruzioni, inizio e fine automatici...). */
   reason?: string
@@ -193,6 +195,12 @@ export class Programs {
     for (const e of this.data.episodes) {
       // puntate arrivate da fuori prima che esistesse l'elaborazione (es. importate da AzuraCast): si mettono in coda
       // una volta sola. Si riconoscono perché nascono pubblicate con inizio = data di pubblicazione e senza segni.
+      // fermate dal vecchio errore di Stereo Tool (avviso innocuo scambiato per errore): si riprovano da sole
+      if (e.tentativi !== undefined) {
+        delete e.tentativi
+        if (e.status === 'pubblicata' || e.status === 'ritirata') e.daElaborare = true
+        dropped = true
+      }
       if (e.daElaborare === undefined && (e.status === 'pubblicata' || e.status === 'ritirata') && !e.source && !e.markers && e.recordedFrom === e.publishAt * 1000) {
         e.daElaborare = true
         dropped = true
@@ -410,12 +418,12 @@ export class Programs {
     if (!e) return null
     if ('length' in result) {
       e.daElaborare = false
-      delete e.tentativi
+      delete e.errori
       if (result.length > 0) e.length = Math.round(result.length)
       e.size = this.fileSize(this.episodeFile(id))
     } else {
-      e.tentativi = (e.tentativi ?? 0) + 1
-      if (e.tentativi >= 3) e.daElaborare = false
+      e.errori = (e.errori ?? 0) + 1
+      if (e.errori >= 3) e.daElaborare = false
     }
     this.save()
     return { ...e }
