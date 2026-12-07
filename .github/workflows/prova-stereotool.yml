@@ -1,0 +1,40 @@
+name: Prova Stereo Tool (temporanea)
+on:
+  push:
+    branches: [claude/project-thread-8qobpv]
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ctl ponte/controllo
+      - name: libreria
+        run: |
+          mkdir -p st && curl -fsSL --retry 3 -o st.zip https://download.thimeo.com/Stereo_Tool_Generic_plugin.zip
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile('st.zip')
+          for i in z.infolist():
+              n = i.filename.replace('\\', '/')
+              if 'linux' in n.lower() or n.lower().endswith(('.h', '.txt', '.pdf')): print(n, i.file_size)
+              p = [x.lower() for x in n.split('/')]
+              if p[-1] == 'libstereotool_intel64.so' and 'linux' in p and 'kantar' not in p and 'x11' not in p:
+                  open('st/libStereoTool.so', 'wb').write(z.read(i)); print('PRESA', n)
+              if p[-1].endswith('.h'):
+                  print('=====', n); print(z.read(i).decode('latin1')[:20000])
+          PY
+          printf '[Stereo Tool Configuration]\n' > st/preset.sts
+          ls -la st
+      - name: file di prova
+        run: |
+          mkdir -p dati && docker run --rm -v $PWD/dati:/d ctl ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=180" -ac 2 -b:a 192k /d/in.mp3
+          sudo chown -R 1000:1000 dati st
+      - name: elabora (come sul server)
+        run: |
+          docker run --rm -u 1000:1000 -v $PWD/st:/stereotool -v $PWD/dati:/d -w /app ctl \
+            sh -c 'nice -n 19 node src/stereotoolElabora.ts /stereotool/libStereoTool.so /stereotool/preset.sts /d/in.mp3 /d/out.mp3 0 185 128k; echo "USCITA $?"; ls -la /d'
+      - name: elabora con gdb
+        if: always()
+        run: |
+          docker run --rm -u 0 -v $PWD/st:/stereotool -v $PWD/dati:/d -w /app ctl \
+            sh -c 'apt-get update -qq >/dev/null && apt-get install -y -qq gdb >/dev/null && gdb -batch -ex run -ex bt -ex "info threads" -ex "thread apply all bt 8" --args node src/stereotoolElabora.ts /stereotool/libStereoTool.so /stereotool/preset.sts /d/in.mp3 /d/out2.mp3 0 185 128k 2>&1 | tail -150'
