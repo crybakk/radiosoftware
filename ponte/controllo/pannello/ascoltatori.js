@@ -127,6 +127,46 @@ function drawStats(r) {
       : [noPrograms()])
   )
   drawDetails(r.dettagli, r.posizioni)
+  drawLive(r.adesso, r.periodo === 'giorno' && statsDate === isoDay(new Date()))
+}
+
+// ---------- chi sta ascoltando adesso ----------
+
+function sinceText(t) {
+  const min = Math.max(0, Math.round((Date.now() - t) / 60_000))
+  if (min < 1) return 'meno di un minuto'
+  if (min < 60) return `${min} min`
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`
+}
+
+function drawLive(a, show) {
+  $('stats-live-card').hidden = !a || !show
+  if (!a || !show) return
+  if (a.byStream.length) hbars($('stats-live-streams'), a.byStream, 'ascoltatori')
+  else $('stats-live-streams').replaceChildren()
+  $('stats-live').replaceChildren(
+    ...(a.rows.length
+      ? a.rows.map((x) => {
+          const tr = el('tr')
+          tr.append(
+            el('td', null, x.program ? `${x.what} (${x.program})` : x.what),
+            el('td', null, x.place || '–'),
+            el('td', null, `${x.app} · ${x.device}`),
+            el('td', null, x.stream),
+            el('td', null, sinceText(x.since))
+          )
+          return tr
+        })
+      : [emptyRow('Nessuno sta ascoltando in questo momento.', 5)])
+  )
+}
+
+function emptyRow(text, cols) {
+  const tr = el('tr')
+  const td = el('td', 'hint', text)
+  td.colSpan = cols
+  tr.append(td)
+  return tr
 }
 
 // ---------- dettagli: chi ascolta, da dove, con cosa, quanto ----------
@@ -157,7 +197,7 @@ function drawDetails(d, posizioni) {
   if (!d) {
     $('stats-who').replaceChildren()
     $('stats-who-note').textContent = 'Aggiorna il server per vedere i dettagli sugli ascoltatori.'
-    for (const id of ['stats-countries', 'stats-cities', 'stats-apps', 'stats-devices', 'stats-durations', 'stats-streams']) $(id).replaceChildren()
+    for (const id of ['stats-countries', 'stats-cities', 'stats-apps', 'stats-devices', 'stats-durations', 'stats-streams', 'stats-episodes', 'stats-episode-progs']) $(id).replaceChildren()
     return
   }
   $('stats-who').replaceChildren(
@@ -178,6 +218,17 @@ function drawDetails(d, posizioni) {
   hbars($('stats-devices'), d.devices, 'ascoltatori')
   hbars($('stats-durations'), d.durations, 'ascolti')
   hbars($('stats-streams'), d.streams, 'ascoltatori')
+  const eps = d.episodes || []
+  $('stats-episodes').replaceChildren(
+    ...(eps.length
+      ? eps.map((e) => {
+          const tr = el('tr')
+          tr.append(el('td', null, e.title), el('td', null, e.program), el('td', null, String(e.listeners)), el('td', null, String(e.plays)))
+          return tr
+        })
+      : [emptyRow('Nessuna puntata ascoltata in questo periodo.', 4)])
+  )
+  hbars($('stats-episode-progs'), (d.episodePrograms || []).map((p) => ({ name: p.title, n: p.listeners })), 'ascoltatori')
 }
 
 function noPrograms() {

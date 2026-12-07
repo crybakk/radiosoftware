@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CaddyTail, cityName, classifyAgent, details, HlsSessions, maskIp, mergeSessions, sessionFromCaddy, SessionRecorder, type Session } from './ascoltatoriDettagli.ts'
+import { CaddyTail, cityName, classifyAgent, details, EpisodeSessions, HlsSessions, hlsQuality, listClients, liveByStream, liveRows, maskIp, mergeSessions, sessionFromCaddy, SessionRecorder, type Session } from './ascoltatoriDettagli.ts'
 import { isPrivateIp, placeFromRecord, UNKNOWN } from './posizione.ts'
 
 const at = (s: string): number => new Date(s).getTime()
@@ -143,5 +143,54 @@ describe('HLS senza bot', () => {
     h.hit('1.2.3.4', 'Mozilla/5.0 (iPhone)')
     h.hit('1.2.3.5', 'Googlebot/2.1')
     expect(h.count()).toBe(1)
+  })
+})
+
+describe('chi ascolta cosa e puntate', () => {
+  const ep = { episodeId: 'e1', programId: 'p1', title: 'Puntata del 1 dicembre', programTitle: 'Mattino' }
+
+  it('ascolti delle puntate: in corso, poi registrati e contati per puntata e programma', () => {
+    const t0 = at('2026-12-07T10:00')
+    const es = new EpisodeSessions(600_000)
+    es.hit('93.44.12.201', 'Mozilla/5.0 (iPhone)', ep, t0)
+    es.hit('93.44.12.201', 'Mozilla/5.0 (iPhone)', ep, t0 + 60_000)
+    es.hit('5.6.7.8', 'Mozilla/5.0 (Windows NT 10.0) Chrome/131', ep, t0 + 1000)
+    expect(es.current(t0 + 120_000)).toHaveLength(2)
+    expect(es.finished(t0 + 120_000)).toEqual([])
+    const done = es.finished(t0 + 700_000)
+    expect(done).toHaveLength(2)
+    const rec = new SessionRecorder(mkdtempSync(join(tmpdir(), 'dett-')), () => UNKNOWN)
+    for (const s of done) rec.record(s)
+    const d = details(rec.log.read(t0 - 1, t0 + 3600_000), null)
+    // le puntate non entrano negli ascoltatori della diretta
+    expect(d.listeners).toBe(0)
+    expect(d.episodeListeners).toBe(2)
+    expect(d.episodes).toEqual([{ id: 'e1', title: 'Puntata del 1 dicembre', program: 'Mattino', listeners: 2, plays: 2 }])
+    expect(d.episodePrograms).toEqual([{ id: 'p1', title: 'Mattino', listeners: 2, plays: 2 }])
+  })
+
+  it('elenco di chi ascolta adesso e quanti per flusso, senza bot', () => {
+    const now = at('2026-12-07T16:00')
+    const hs = new HlsSessions()
+    hs.hit('93.44.12.201', 'Mozilla/5.0 (iPhone)', now - 600_000, hlsQuality('aac_midfi.m3u8'))
+    hs.hit('93.44.12.201', 'Mozilla/5.0 (iPhone)', now - 5000)
+    const rows = liveRows({
+      hls: hs.current(now),
+      mp3: listClients('<icestats><source mount="/r.mp3"><listener id="1"><IP>172.18.0.5</IP><UserAgent>TuneIn/1</UserAgent><Connected>120</Connected></listener><listener id="2"><UserAgent>UptimeRobot/2.0</UserAgent><Connected>5</Connected></listener></source></icestats>'),
+      episodes: [{ ip: '5.6.7.0', ua: 'Mozilla/5.0 (Windows NT 10.0) Chrome/131', start: now - 30_000, episode: ep }],
+      locate: (ip) => (ip === '93.44.12.0' ? { country: 'IT', region: 'Veneto', city: 'Padova' } : UNKNOWN),
+      now
+    })
+    expect(rows.map((r) => [r.what, r.place, r.stream])).toEqual([
+      ['Puntata: Puntata del 1 dicembre', 'Sconosciuto', 'Puntata on demand'],
+      ['Diretta', '', 'Indirizzo MP3'],
+      ['Diretta', 'Padova (Veneto)', "Player del sito o dell'app (128 kbit/s)"]
+    ])
+    expect(liveByStream(rows, 4)).toEqual([
+      { name: 'Icecast secondario', n: 4 },
+      { name: 'Indirizzo MP3', n: 1 },
+      { name: "Player del sito o dell'app (128 kbit/s)", n: 1 },
+      { name: 'Puntata on demand', n: 1 }
+    ])
   })
 })

@@ -89,10 +89,10 @@ import { activeSlot, Programs } from './programmi.ts'
 import { apiNowPlaying, icecastListeners, NowPlaying, type Song } from './nowplaying.ts'
 import { CoverArt, isImage } from './copertine.ts'
 import { ListenerLog, parsePeriodo, period, readSecondary, report, type SecondaryConfig } from './ascoltatori.ts'
-import { CaddyTail, details, HlsSessions, sessionFromCaddy, SessionRecorder } from './ascoltatoriDettagli.ts'
+import { CaddyTail, details, EpisodeSessions, HlsSessions, hlsQuality, listClients, liveByStream, liveRows, sessionFromCaddy, SessionRecorder } from './ascoltatoriDettagli.ts'
 import { buildExcel, buildPdf, fileName, type ExportData } from './esportaAscoltatori.ts'
 import { Positions } from './posizione.ts'
-import { botsInListClients, isBot } from './bot.ts'
+import { isBot } from './bot.ts'
 import { MAX_PRESET_BYTES, StereoTool } from './stereotool.ts'
 import { HlsListeners, hlsPlaylistName, isVariantPlaylist, readHlsPlaylist } from './hls.ts'
 import { configuraElaborazione, fixInterrupted, mp3Seconds, publishEpisode, Recorder } from './puntate.ts'
@@ -769,16 +769,18 @@ async function icecastStatus(fresh = false): Promise<{ listeners: number; online
   return icecastCache
 }
 
-/** Bot collegati adesso all'Icecast principale (dall'elenco degli ascoltatori; 0 se non si legge). */
-async function icecastBots(): Promise<number> {
+/** Ascoltatori collegati adesso all'Icecast principale (nome del lettore e secondi); [] se non si legge. */
+async function icecastClients(): Promise<{ ua: string; seconds: number }[]> {
   const pw = env('ICECAST_PASSWORD_ADMIN')
-  if (!pw) return 0
+  if (!pw) return []
   const auth = Buffer.from(`admin:${pw}`).toString('base64')
   const xml = await fetch(`${ICECAST_INTERNO}/admin/listclients?mount=${encodeURIComponent(MOUNT)}`, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(3000) })
     .then((r) => (r.ok ? r.text() : ''))
     .catch(() => '')
-  return botsInListClients(xml)?.bots ?? 0
+  return listClients(xml)
 }
+/** Bot collegati adesso all'Icecast principale (0 se l'elenco non si legge). */
+const icecastBots = async (): Promise<number> => (await icecastClients()).filter((c) => isBot(c.ua)).length
 
 // ---------- flusso HLS (vedi hls.ts) ----------
 
@@ -798,7 +800,7 @@ async function handleHls(req: IncomingMessage, res: ServerResponse, url: URL): P
   const body = isVariantPlaylist(name) ? oreHls.aggiungi(letta) : letta
   if (isVariantPlaylist(name)) {
     hlsListeners.hit(clientIp(req), String(req.headers['user-agent'] ?? ''))
-    hlsSessions.hit(clientIp(req), String(req.headers['user-agent'] ?? ''))
+    hlsSessions.hit(clientIp(req), String(req.headers['user-agent'] ?? ''), Date.now(), hlsQuality(name))
   }
   res.writeHead(200, { ...cors, 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache', 'Content-Length': Buffer.byteLength(body) })
   res.end(req.method === 'HEAD' ? undefined : body)
@@ -844,9 +846,11 @@ void positions.start().catch(() => {})
 setInterval(() => void positions.start().catch(() => {}), 24 * 3600_000)
 const sessionRecorder = new SessionRecorder(join(DATA_DIR, 'ascoltatori-dettagli'), (ip) => positions.lookup(ip))
 const hlsSessions = new HlsSessions()
+const episodeSessions = new EpisodeSessions()
 const caddyTail = new CaddyTail(env('CARTELLA_ASCOLTI', '/ascolti'), join(DATA_DIR, 'ascoltatori-dettagli', 'registro-caddy.json'))
 function collectSessions(all = false): void {
   for (const s of hlsSessions.finished(Date.now(), all)) sessionRecorder.record(s)
+  for (const s of episodeSessions.finished(Date.now(), all)) sessionRecorder.record(s)
   for (const { line, stream } of caddyTail.read()) {
     const s = sessionFromCaddy(line, stream)
     if (s) sessionRecorder.record(s)
@@ -881,10 +885,22 @@ function listenerData(url: URL): ExportData & { now: ReturnType<typeof listenerL
   }
 }
 
-/** Risposta di /api/ascoltatori: come prima (compatibile con le regie vecchie) più "dettagli". */
-function listenerReport(url: URL): Record<string, unknown> {
+/** Chi sta ascoltando adesso (diretta o puntata) e quanti per flusso. */
+async function listenersNow(): Promise<{ rows: ReturnType<typeof liveRows>; byStream: ReturnType<typeof liveByStream> }> {
+  const rows = liveRows({
+    hls: HLS_ATTIVO ? hlsSessions.current() : [],
+    mp3: await icecastClients(),
+    episodes: episodeSessions.current(),
+    locate: (ip) => positions.lookup(ip)
+  })
+  const last = listenerLog.latest()
+  return { rows, byStream: liveByStream(rows, secondaryIcecast.host ? (last?.b ?? null) : null) }
+}
+
+/** Risposta di /api/ascoltatori: come prima (compatibile con le regie vecchie) più "dettagli" e "adesso". */
+async function listenerReport(url: URL): Promise<Record<string, unknown>> {
   const x = listenerData(url)
-  return { now: x.now, secondary: x.secondary, periodo: x.periodo, ...x.report, dettagli: x.details, posizioni: x.posizioni }
+  return { now: x.now, secondary: x.secondary, periodo: x.periodo, ...x.report, dettagli: x.details, posizioni: x.posizioni, adesso: await listenersNow() }
 }
 
 /** File Excel o PDF delle statistiche del periodo. */
@@ -1525,7 +1541,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     // --- statistiche degli ascoltatori (pannello con accesso, regia con il token) ---
     if (req.method === 'GET' && url.pathname === '/api/ascoltatori') {
       if (!sessionUser(req) && !authorized(req)) return json(res, 401, { error: 'accesso richiesto' })
-      return json(res, 200, listenerReport(url))
+      return json(res, 200, await listenerReport(url))
     }
     if (req.method === 'GET' && url.pathname === '/api/ascoltatori/esporta') {
       if (!sessionUser(req) && !authorized(req)) return json(res, 401, { error: 'accesso richiesto' })
@@ -1548,6 +1564,11 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     if (
       await handleProgramApi(req, res, url, {
         programs,
+        // ascolti delle puntate (statistiche): non la regia, che scarica le puntate per le repliche
+        onEpisodeListen: (r, episode) => {
+          const ua = String(r.headers['user-agent'] ?? '')
+          if (!/Electron\//.test(ua)) episodeSessions.hit(clientIp(r), ua, episode)
+        },
         recorder,
         elaborazionePuntate: () => elaboraPuntate.stato(),
         regia: puntateRegia,
