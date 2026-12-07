@@ -698,3 +698,33 @@ describe('codice di collegamento per la regia', () => {
     expect(((await casa.json()) as { locale: boolean }).locale).toBe(true)
   })
 })
+
+describe('parti pubbliche con i limiti (audit 07/12/2026)', () => {
+  it('il ritardo HLS lo manda solo chi ascolta in HLS; il titolo in diretta (SSE) ha un massimo per indirizzo', async () => {
+    const hlsDir = mkdtempSync(join(tmpdir(), 'ponte-hls-'))
+    writeFileSync(join(hlsDir, 'aac_lofi.m3u8'), '#EXTM3U\n#EXT-X-TARGETDURATION:6\n')
+    const { port } = await startServer({ HLS_CARTELLA: hlsDir })
+    const manda = async (ua: string): Promise<boolean> =>
+      ((await (await fetch(`http://127.0.0.1:${port}/api/player/ritardo`, { method: 'POST', headers: { 'User-Agent': ua }, body: JSON.stringify({ secondi: 25 }) })).json()) as { ok: boolean }).ok
+    // senza aver chiesto la playlist: la misura non vale
+    expect(await manda('Prova/1')).toBe(false)
+    const st = (await (await fetch(`http://127.0.0.1:${port}/api/station/1`)).json()) as { shortcode: string }
+    const pl = await fetch(`http://127.0.0.1:${port}/hls/${st.shortcode}/aac_lofi.m3u8`, { headers: { 'User-Agent': 'Prova/1' } })
+    expect(pl.status).toBe(200)
+    expect(await manda('Prova/1')).toBe(true)
+    // un voto per indirizzo: un altro nome del lettore dallo stesso indirizzo non vota di nuovo
+    await fetch(`http://127.0.0.1:${port}/hls/${st.shortcode}/aac_lofi.m3u8`, { headers: { 'User-Agent': 'Prova/2' } })
+    expect(await manda('Prova/2')).toBe(false)
+
+    const aperti: AbortController[] = []
+    const stati: number[] = []
+    for (let i = 0; i < 21; i++) {
+      const c = new AbortController()
+      aperti.push(c)
+      stati.push((await fetch(`http://127.0.0.1:${port}/api/live/nowplaying/sse`, { signal: c.signal })).status)
+    }
+    expect(stati.slice(0, 20).every((s) => s === 200)).toBe(true)
+    expect(stati[20]).toBe(503)
+    for (const c of aperti) c.abort()
+  })
+})

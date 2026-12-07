@@ -50,6 +50,7 @@
 import { apiSchedule, azuracastPublic, isOldRadioPath, playlistText, sseMessage } from './paginePubblicheAzuracast.ts'
 import { creaCodice, indirizzoLocale } from './codiceCollegamento.ts'
 import { DjUsers } from './djUtenti.ts'
+import { Frequenza, indirizzoLimite, PerIndirizzo } from './limiti.ts'
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -981,6 +982,13 @@ async function nowPlayingData(req: IncomingMessage): Promise<Record<string, unkn
   return data
 }
 
+/** Righe "api sconosciuta" nel registro: chiunque può farle scrivere, quindi al massimo 30 al minuto. */
+const logSconosciute = new Frequenza(30, 60_000)
+/** Titolo in onda in diretta (SSE): collegamenti aperti insieme, in tutto e per indirizzo. */
+const MAX_SSE = 2000
+let sseAperti = 0
+const sseIp = new PerIndirizzo(20)
+
 /**
  * Altri indirizzi pubblici di AzuraCast che un'app può usare (vedi paginePubblicheAzuracast.ts): elenco e dati della
  * stazione, copertina in onda, palinsesto, stato e ora del server, titolo in onda in diretta (Server-Sent Events).
@@ -1027,6 +1035,14 @@ async function handleAzuracastApi(req: IncomingMessage, res: ServerResponse, url
     } catch {
       return json(res, 400, { error: 'cf_connect non valido' }, cors), true
     }
+    // collegamenti aperti insieme: tutti e per indirizzo (audit del 07/12/2026: ognuno costa un controllo ogni 10 s)
+    const ip = indirizzoLimite(clientIp(req))
+    if (sseAperti >= MAX_SSE || !sseIp.prendi(ip)) return json(res, 503, { error: 'troppi collegamenti: riprova più tardi' }, { ...cors, 'Retry-After': '60' }), true
+    sseAperti++
+    req.on('close', () => {
+      sseAperti--
+      sseIp.togli(ip)
+    })
     res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' })
     let last = ''
     let first = true
@@ -1320,7 +1336,9 @@ function recentAttempts(ip: string): number[] {
   return list
 }
 /** Riserva un tentativo; restituisce null se ce ne sono già troppi, altrimenti la funzione per annullarlo. */
-function reserveAttempt(ip: string): (() => void) | null {
+function reserveAttempt(indirizzo: string): (() => void) | null {
+  // IPv6: si conta la rete /64 intera (audit del 07/12/2026), se no basterebbe cambiare indirizzo a ogni tentativo
+  const ip = indirizzoLimite(indirizzo)
   const list = recentAttempts(ip)
   if (list.length >= 5) return null
   const t = Date.now()
@@ -1517,8 +1535,11 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     // ritardo misurato da un player in ascolto HLS (una misura al minuto per ascoltatore)
     if (req.method === 'POST' && url.pathname === '/api/player/ritardo') {
       const body = await readJson(req, 1024)
-      const chi = createHash('sha1').update(`${clientIp(req)}\n${String(req.headers['user-agent'] ?? '')}`).digest('hex')
-      const ok = HLS_ATTIVO && !isBot(String(req.headers['user-agent'] ?? '')) && ritardoHls.misura(chi, Number(body.secondi))
+      const ua = String(req.headers['user-agent'] ?? '')
+      // audit del 07/12/2026: vale solo chi sta davvero ascoltando in HLS, e un voto per indirizzo (cambiando il
+      // nome del lettore non si vota più volte, quindi una persona sola non sposta l'ora degli annunci)
+      const chi = createHash('sha1').update(indirizzoLimite(clientIp(req))).digest('hex')
+      const ok = HLS_ATTIVO && !isBot(ua) && hlsListeners.ascolta(clientIp(req), ua) && ritardoHls.misura(chi, Number(body.secondi))
       return json(res, 200, { ok }, { 'Cache-Control': 'no-store' })
     }
     // flusso HLS (pubblico, come AzuraCast)
@@ -1977,7 +1998,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     if (!authorized(req)) {
       // richiesta senza accesso a un indirizzo che non c'è: un'app che cerca un indirizzo di AzuraCast non ancora
       // coperto finisce nel registro (docker compose logs controllo | grep "api sconosciuta")
-      if (req.method === 'GET' && !sessionUser(req) && !req.headers.authorization) console.log(`[api sconosciuta] ${url.pathname} (${String(req.headers['user-agent'] ?? '').slice(0, 80)})`)
+      if (req.method === 'GET' && !sessionUser(req) && !req.headers.authorization && logSconosciute.ok()) console.log(`[api sconosciuta] ${url.pathname} (${String(req.headers['user-agent'] ?? '').slice(0, 80)})`)
       return json(res, 401, { error: 'token non valido' })
     }
 
@@ -2298,7 +2319,7 @@ publicServer.on('upgrade', (req, socket, head) => {
         return socket.destroy()
       }
       // chi ha un link non può aprire connessioni senza fine (memoria del server)
-      const ip = clientIp(req)
+      const ip = indirizzoLimite(clientIp(req))
       if ((guestSockets.get(ip) ?? 0) >= MAX_GUEST_SOCKETS_PER_IP) {
         socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n')
         return socket.destroy()
