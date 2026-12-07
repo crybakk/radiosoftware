@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CartellaLibreria } from '../../core/db'
 import type { Track, TrackKind } from '../../core/types'
 import { KIND_LABEL, mmss } from './format'
+import { filtraArtisti } from './artisti'
 
 interface Filtri {
   title: string
@@ -180,28 +181,7 @@ export function TrackSearch({
       </div>
       {sceltaRapida && (
         <div className="search-rapida">
-          <div className={`filtro-artista ${artista ? 'on' : ''}`}>
-            <span>🎤 Artista</span>
-            <input
-              list="elenco-artisti"
-              value={artista}
-              onChange={(e) => setArtista(e.target.value)}
-              placeholder="tutti"
-              aria-label="Solo i brani di questo artista"
-            />
-            <datalist id="elenco-artisti">
-              {artisti.map((a) => (
-                <option key={a.name} value={a.name}>
-                  {a.count} brani
-                </option>
-              ))}
-            </datalist>
-            {artista && (
-              <button className="small" onClick={() => setArtista('')} title="Tutti gli artisti">
-                ✕
-              </button>
-            )}
-          </div>
+          <SceltaArtista value={artista} onChange={setArtista} artisti={artisti} />
           <FiltroCartella value={cartella} onChange={setCartella} refreshKey={refreshKey} />
         </div>
       )}
@@ -324,6 +304,119 @@ function FiltroCartella({ value, onChange, refreshKey }: { value: string; onChan
       })}
       {value && (
         <button className="small" onClick={() => scegli(0, '')} title="Tutte le cartelle">
+          ✕
+        </button>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Scelta dell'artista con un elenco tutto nostro che scorre (quello del browser, "datalist", nella regia
+ * mostrava solo i primi nomi e non scorreva). Si scrive per restringere l'elenco, si sceglie con un clic
+ * o con le frecce e Invio.
+ */
+function SceltaArtista({
+  value,
+  onChange,
+  artisti
+}: {
+  value: string
+  onChange: (v: string) => void
+  artisti: { name: string; count: number }[]
+}) {
+  const [aperto, setAperto] = useState(false)
+  const [evid, setEvid] = useState(0)
+  const lista = useRef<HTMLUListElement | null>(null)
+  // a elenco aperto con un artista già scelto si vedono tutti, non solo quello
+  const [cerca, setCerca] = useState('')
+  const trovati = filtraArtisti(artisti, cerca)
+
+  useEffect(() => {
+    lista.current?.querySelector('.evid')?.scrollIntoView({ block: 'nearest' })
+  }, [evid, aperto])
+
+  const scegli = (nome: string): void => {
+    onChange(nome)
+    setCerca('')
+    setAperto(false)
+  }
+
+  return (
+    <div className={`filtro-artista ${value ? 'on' : ''}`}>
+      <span>🎤 Artista</span>
+      <div className="scelta-artista">
+        <input
+          value={aperto ? cerca || value : value}
+          onChange={(e) => {
+            setCerca(e.target.value)
+            onChange(e.target.value)
+            setEvid(0)
+            setAperto(true)
+          }}
+          onFocus={() => {
+            setCerca('')
+            setEvid(0)
+            setAperto(true)
+          }}
+          onBlur={() => setAperto(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              setAperto(true)
+              setEvid((i) => Math.min(trovati.length - 1, i + 1))
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              setEvid((i) => Math.max(0, i - 1))
+            } else if (e.key === 'Enter' && aperto && trovati[evid]) {
+              e.preventDefault()
+              scegli(trovati[evid].name)
+            } else if (e.key === 'Escape') {
+              setAperto(false)
+            }
+          }}
+          placeholder={`tutti (${artisti.length})`}
+          aria-label="Solo i brani di questo artista"
+          role="combobox"
+          aria-expanded={aperto}
+        />
+        <button
+          className="small apri-artisti"
+          tabIndex={-1}
+          title="Mostra tutti gli artisti"
+          // mousedown: non togliere il fuoco alla casella (chiuderebbe l'elenco)
+          onMouseDown={(e) => {
+            e.preventDefault()
+            setCerca('')
+            setAperto(!aperto)
+          }}
+        >
+          ▾
+        </button>
+        {aperto && (
+          <ul className="elenco-artisti" ref={lista} role="listbox">
+            {trovati.length === 0 && <li className="vuoto">Nessun artista con queste lettere</li>}
+            {trovati.map((a, i) => (
+              <li
+                key={a.name}
+                role="option"
+                aria-selected={i === evid}
+                className={i === evid ? 'evid' : ''}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  scegli(a.name)
+                }}
+                onMouseEnter={() => setEvid(i)}
+              >
+                <span>{a.name}</span>
+                <span className="quanti">{a.count}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {value && (
+        <button className="small" onClick={() => scegli('')} title="Tutti gli artisti">
           ✕
         </button>
       )}

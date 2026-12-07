@@ -131,8 +131,9 @@ l'ultima che hai aperto.
 ![Scelta dei brani con i filtri](immagini/regia-selettore-brani.png)
 
 1. **🔎 Tutti i brani**: tutta la libreria, con la ricerca.
-2. **🎤 Artista**: scrivi qualche lettera e scegli l'artista dall'elenco che compare: vedi solo i suoi brani. Si fa
-   prima anche così: **clicca sul nome dell'artista** sotto un brano. La ✕ torna a tutti gli artisti.
+2. **🎤 Artista**: scrivi qualche lettera e scegli l'artista dall'elenco che compare (scorre fino all'ultimo; con **▾**
+   li vedi tutti, con le frecce e Invio scegli dalla tastiera): vedi solo i suoi brani. Si fa prima anche così:
+   **clicca sul nome dell'artista** sotto un brano. La ✕ torna a tutti gli artisti.
 3. **📁 Cartella**: scegli la cartella e, se ha delle sottocartelle, accanto compare un'altra tendina per scendere
    ancora (per esempio *Pop italiano* → *Mina*). Vedi i brani della cartella scelta e di tutte quelle dentro. Il
    numero tra parentesi dice quanti brani ci sono. La ✕ torna a tutte le cartelle.
@@ -1607,3 +1608,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 27/11/2026 | Parti che non sono musica (silenzio, parlato, applausi, rumore, tracce fantasma) tagliate da sole all'inizio e alla fine dei brani, in regia e sul server; durata minima di 2 minuti di musica per le scelte automatiche |
 | 06/12/2026 | Scelta dei brani in regia: filtri per artista e per cartella (con le sottocartelle); playlist tue (★ Preferiti e quelle che crei) accanto a tutti i brani, da mettere in coda con un clic; brani messi in una playlist anche dalla Libreria |
 | 06/12/2026 | Playlist tue negli eventi (azione **★ Playlist tua**) e nel pannello (riquadro **★ Le mie playlist**, ★ nella ricerca); la playlist da file M3U/PLS in regia è tra le cose avanzate |
+| 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
