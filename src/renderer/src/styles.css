@@ -440,3 +440,17 @@ button.modello span { font-size: 13px; color: var(--muted); }
 .playlist-box { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .playlist-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
 .playlist-bar select, .playlist-bar input { flex: 1; min-width: 140px; }
+/* elenco artisti tutto nostro: scorre (quello del browser no) */
+.scelta-artista { position: relative; flex: 1; display: flex; min-width: 0; }
+.scelta-artista input { flex: 1; min-width: 100px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.scelta-artista .apri-artisti { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+.elenco-artisti {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin: 2px 0 0; padding: 4px 0; list-style: none;
+  max-height: 320px; overflow-y: auto; background: var(--panel2); border: 1px solid var(--accent); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.elenco-artisti li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; cursor: pointer; font-size: 15px; }
+.elenco-artisti li.evid { background: var(--accent); color: white; }
+.elenco-artisti li .quanti { color: var(--muted); font-size: 12px; }
+.elenco-artisti li.evid .quanti { color: white; }
+.elenco-artisti li.vuoto { color: var(--muted); cursor: default; }
