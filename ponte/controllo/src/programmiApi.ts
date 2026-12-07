@@ -67,6 +67,8 @@ export interface ProgramApiDeps {
   saveUpload?: (req: IncomingMessage, file: string) => Promise<unknown>
   /** Motivo per rifiutare un file (disco quasi pieno), null se c'è spazio. */
   noSpace?: () => string | null
+  /** Puntate arrivate da fuori che passano in Stereo Tool: stato in parole semplici (null = niente da fare). */
+  elaborazionePuntate?: () => string | null
   log?: (s: string) => void
 }
 
@@ -460,6 +462,7 @@ function panelState(d: ProgramApiDeps, me: PublicUser): Record<string, unknown> 
     episodes: P.episodes().filter((e) => all || !isDraft(e)),
     recording: all ? (d.recorder?.recording() ?? []) : [],
     importazione: can(me.role, 'utenti') ? importState : null,
+    elaborazione: all ? (d.elaborazionePuntate?.() ?? null) : null,
     canAdmin: can(me.role, 'utenti'),
     canEdit: can(me.role, 'comandare')
   }

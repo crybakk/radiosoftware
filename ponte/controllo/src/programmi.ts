@@ -67,6 +67,14 @@ export interface Episode {
   cut?: { from: number; to: number }
   /** Da passare in Stereo Tool alla pubblicazione (registrazioni della regia, non ancora elaborate). */
   stereotool?: boolean
+  /**
+   * Puntata già pubblicata arrivata da fuori (importata da AzuraCast o caricata dal pannello) che deve ancora
+   * passare in Stereo Tool, come le registrazioni della regia (vedi elaboraPuntate.ts). Intanto resta ascoltabile
+   * com'era.
+   */
+  daElaborare?: boolean
+  /** Tentativi di elaborazione non riusciti (dopo 3 si lascia com'è). */
+  tentativi?: number
   /** Perché è da rivedere (interruzioni, inizio e fine automatici...). */
   reason?: string
   /** Registrazione del ponte ancora in corso da pubblicare appena finisce, tagliata qui (ms). */
@@ -160,7 +168,7 @@ export class Programs {
     this.dir = dir
     this.now = now
     this.file = join(dir, 'programmi.json')
-    for (const d of ['registrazioni', 'puntate', 'copertine']) mkdirSync(join(dir, d), { recursive: true })
+    for (const d of ['registrazioni', 'puntate', 'copertine', 'originali']) mkdirSync(join(dir, d), { recursive: true })
     this.data = { settings: { station: 'radio', marginMinutes: 2 }, programs: [], episodes: [] }
     if (existsSync(this.file)) {
       try {
@@ -183,6 +191,12 @@ export class Programs {
     // Se il server riparte dentro la stessa fascia, il Recorder continua la stessa puntata (resumable).
     let dropped = false
     for (const e of this.data.episodes) {
+      // puntate arrivate da fuori prima che esistesse l'elaborazione (es. importate da AzuraCast): si mettono in coda
+      // una volta sola. Si riconoscono perché nascono pubblicate con inizio = data di pubblicazione e senza segni.
+      if (e.daElaborare === undefined && (e.status === 'pubblicata' || e.status === 'ritirata') && !e.source && !e.markers && e.recordedFrom === e.publishAt * 1000) {
+        e.daElaborare = true
+        dropped = true
+      }
       // elaborazione con Stereo Tool interrotta dal riavvio: torna da rivedere (il file originale c'è ancora)
       if (e.status === 'elaborazione') {
         e.status = 'bozza'
@@ -377,6 +391,36 @@ export class Programs {
     return join(this.dir, 'puntate', `${id}.mp3`)
   }
 
+  /** Copia del file com'era prima di Stereo Tool (puntate arrivate da fuori). */
+  originalFile(id: string): string {
+    return join(this.dir, 'originali', `${id}.mp3`)
+  }
+
+  /** Puntate arrivate da fuori ancora da passare in Stereo Tool, dalla più vecchia. */
+  toProcess(): Episode[] {
+    return this.data.episodes
+      .filter((e) => e.daElaborare && (e.status === 'pubblicata' || e.status === 'ritirata'))
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((e) => ({ ...e }))
+  }
+
+  /** Esito dell'elaborazione: riuscita (nuova durata) oppure no (si conta il tentativo; dopo 3 si lascia com'è). */
+  processed(id: string, result: { length: number } | { error: string }): Episode | null {
+    const e = this.episode(id)
+    if (!e) return null
+    if ('length' in result) {
+      e.daElaborare = false
+      delete e.tentativi
+      if (result.length > 0) e.length = Math.round(result.length)
+      e.size = this.fileSize(this.episodeFile(id))
+    } else {
+      e.tentativi = (e.tentativi ?? 0) + 1
+      if (e.tentativi >= 3) e.daElaborare = false
+    }
+    this.save()
+    return { ...e }
+  }
+
   episodes(programId?: string): Episode[] {
     return this.data.episodes
       .filter((e) => !programId || e.programId === programId)
@@ -501,6 +545,7 @@ export class Programs {
       title: input.title.trim().slice(0, 300) || `${p.title} del ${new Date(at * 1000).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}`,
       description: (input.description ?? '').trim().slice(0, 4000),
       status: 'pubblicata',
+      daElaborare: true,
       recordedFrom: at * 1000,
       recordedTo: at * 1000 + Math.round(input.length) * 1000,
       length: Math.round(input.length),
@@ -535,6 +580,7 @@ export class Programs {
   removeEpisode(id: string): void {
     rmSync(this.rawFile(id), { force: true })
     rmSync(this.episodeFile(id), { force: true })
+    rmSync(this.originalFile(id), { force: true })
     this.data.episodes = this.data.episodes.filter((x) => x.id !== id)
     this.save()
   }

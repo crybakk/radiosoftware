@@ -80,7 +80,8 @@ import { CollegamentoStudio } from './collegamentoStudio.ts'
 import { PuntateRegia } from './puntateRegia.ts'
 import { AppEsterna } from './appEsterna.ts'
 import { RevisioneTelegram } from './revisioneTelegram.ts'
-import { elaboraConStereoTool } from './stereotoolFile.ts'
+import { elaboraConStereoTool, stereoToolMancante } from './stereotoolFile.ts'
+import { ElaboraPuntate } from './elaboraPuntate.ts'
 import { findGuideDir, guideImageName, guidePage } from './guida.ts'
 import { AnnounceScheduler, AnnounceStore } from './annunciRadio.ts'
 import { programContext, Synth } from './sintesi.ts'
@@ -628,6 +629,21 @@ configuraElaborazione({
     }),
   avvisa: (text) => void notifier.send(text)
 })
+// puntate arrivate da fuori (importate da AzuraCast o caricate dal pannello): anche loro in Stereo Tool, da sole
+const elaboraPuntate = new ElaboraPuntate({
+  programs,
+  elabora: (input, output, from, to) =>
+    elaboraConStereoTool(input, output, from, to, {
+      dir: env('STEREOTOOL_CARTELLA', '/stereotool'),
+      key: impostazioni.valore('STEREOTOOL_CHIAVE') ?? '',
+      bitrate: env('PUNTATE_BITRATE', '128k')
+    }),
+  mancante: () => stereoToolMancante(env('STEREOTOOL_CARTELLA', '/stereotool')),
+  avvisa: (text) => void notifier.send(text),
+  noSpace: () => disk.check(DATA_DIR),
+  log: (s) => console.log(s)
+})
+elaboraPuntate.avvio()
 const publishDraft = (id: string, meta: { from: number; to: number; title: string; description: string }) => publishEpisode(programs, id, meta)
 if (labelBot) {
   revisione = new RevisioneTelegram({
@@ -1533,6 +1549,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       await handleProgramApi(req, res, url, {
         programs,
         recorder,
+        elaborazionePuntate: () => elaboraPuntate.stato(),
         regia: puntateRegia,
         esterna: puntateEsterna,
         // registrazione della regia: fino a 2 GB (6 ore in MP3 320 kbit/s sono circa 860 MB)

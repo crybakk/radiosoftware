@@ -67,6 +67,7 @@ function drawProgs(s) {
   $('progs-status').textContent = rec.length ? `● Si sta registrando: ${rec.join(', ')}.` : 'Nessuna registrazione in corso.'
   $('progs-status').className = rec.length ? 'rec' : 'hint'
   // gli ospiti del pannello (solo lettura) non vedono bozze né registrazioni in corso (il server non le manda)
+  if (s.elaborazione) $('progs-status').textContent += ` ⚙️ ${s.elaborazione}.`
   $('progs-status').hidden = !s.canEdit
   $('drafts-card').hidden = !s.canEdit
   const drafts = s.episodes.filter((e) => e.status === 'bozza' || e.status === 'registrazione' || e.status === 'elaborazione')
@@ -240,7 +241,7 @@ function episodeItem(e, p) {
   const li = el('li')
   const main = el('div', 't-main')
   main.append(el('div', 't-title', e.title + (e.status === 'ritirata' ? ' (ritirata)' : '')))
-  main.append(el('div', 't-artist', `${dayTime(e.recordedFrom)} · ${hms(e.length)}`))
+  main.append(el('div', 't-artist', `${dayTime(e.recordedFrom)} · ${hms(e.length)}${e.daElaborare ? ' · in coda per Stereo Tool' : ''}`))
   li.append(main)
   const actions = el('div', 't-actions')
   const audio = el('audio')
