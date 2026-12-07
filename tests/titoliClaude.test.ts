@@ -28,6 +28,7 @@ describe('titoli fatti controllare a Claude in chat', () => {
       'Ecco:\n```json\n{"parte":{"da":7,"a":12},"segnalati":[{"id":12,"motivo":"Esibizione dal vivo"},{"id":7,"motivo":"brutto"}]}\n```\nCiao'
     )
     expect(r).toEqual({ parte: { da: 7, a: 12 }, segnalati: [{ id: 12, motivo: 'esibizione dal vivo' }] })
+    expect(leggiRispostaClaude('{"segnalati":[{"id":3,"motivo":"Poco radiofonico"}]}').segnalati).toEqual([{ id: 3, motivo: 'poco radiofonico' }])
     expect(leggiRispostaClaude('{"segnalati":[]}').parte).toBeNull()
     expect(() => leggiRispostaClaude('niente')).toThrow()
   })
