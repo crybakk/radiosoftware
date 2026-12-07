@@ -1010,8 +1010,11 @@ alla pagina Programmi): metti lo stesso che usavi su AzuraCast.
 ### Programmi fatti dallo studio
 
 Per i programmi segnati **Va in onda dallo studio** la regia registra sul PC lo stesso audio che manda al ponte
-(MP3 320 kbps, nella cartella `registrazioni` dei dati della regia). Così la puntata è completa anche se il 4G
-cade. Il riquadro **Registrazione del programma** nella pagina **In onda**:
+(MP3 320 kbps, di base nella cartella `registrazioni` dei dati della regia). Così la puntata è completa anche se il 4G
+cade. Per salvarle altrove (un disco più grande, Documenti) vai in **Impostazioni → Registrazioni dei programmi** e
+premi **📁 Scegli cartella registrazioni**; **Apri la cartella** te la mostra. Le registrazioni già fatte restano dove
+sono. Se la cartella scelta non si raggiunge (disco esterno staccato) la regia registra lo stesso nella cartella di
+base e lo dice nel riquadro della registrazione. Il riquadro **Registrazione del programma** nella pagina **In onda**:
 
 - **10 minuti prima** della fascia si accende **⏺ Registra adesso**. Se nessuno lo preme, la registrazione parte da
   sola all'orario;

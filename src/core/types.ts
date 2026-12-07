@@ -130,6 +130,8 @@ export interface Settings {
   testoGrande: boolean
   /** La prima accensione guidata è stata fatta (o saltata). */
   benvenutoFatto: boolean
+  /** Cartella scelta per le registrazioni dei programmi ('' = quella del programma, come prima). */
+  cartellaRegistrazioni: string
 }
 
 export interface PonteSettings {
@@ -220,7 +222,8 @@ export const DEFAULT_SETTINGS: Settings = {
   playoutMode: 'manual',
   mostraAvanzate: false,
   testoGrande: false,
-  benvenutoFatto: false
+  benvenutoFatto: false,
+  cartellaRegistrazioni: ''
 }
 
 /** Profilo di rotazione attivato da un evento (per esempio "dalle 22 musica tranquilla"). */

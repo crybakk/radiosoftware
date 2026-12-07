@@ -5,10 +5,11 @@ import { spawn } from 'node:child_process'
 import { expandEvent, newsTrack, voiceTrack } from '../core/eventActions'
 import { fillTemplate, programContext, Synth, type AnnounceContext, type VoiceSettings } from '../../ponte/controllo/src/sintesi.ts'
 import { NewsFetcher, type NewsSource } from '../core/news'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
 import { StudioRecorder } from '../core/registratore'
+import { cartellaInUso, provaCartella } from '../core/cartellaRegistrazioni'
 import { RegistrazioneProgrammi } from '../core/registrazioneProgrammi'
 import { logToCsv } from '../core/csv'
 import { quarterRange, siaeCsv, siaeRows } from '../core/siae'
@@ -137,7 +138,16 @@ if (primary) app.whenReady().then(async () => {
   const rotation = new RotationService(db)
   const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath())
   // registrazione in regia dei programmi fatti dallo studio (stesso audio che va al ponte)
-  const studioRecorder = new StudioRecorder({ dir: join(app.getPath('userData'), 'registrazioni'), ffmpeg: ffmpegPath() ?? 'ffmpeg' })
+  // la cartella si può cambiare dalle Impostazioni; se quella scelta non si raggiunge si registra in quella di base
+  const cartellaRegistrazioniBase = join(app.getPath('userData'), 'registrazioni')
+  const cartellaRegistrazioni = (): ReturnType<typeof cartellaInUso> => cartellaInUso(db.getSettings().cartellaRegistrazioni, cartellaRegistrazioniBase)
+  const studioRecorder = new StudioRecorder({
+    dir: () => {
+      const c = cartellaRegistrazioni()
+      return { dir: c.dir, avviso: c.ripiego ? `Registro nella cartella di base: ${c.motivo}` : null }
+    },
+    ffmpeg: ffmpegPath() ?? 'ffmpeg'
+  })
   const registrazioni = new RegistrazioneProgrammi({
     recorder: studioRecorder,
     server: () => {
@@ -670,6 +680,27 @@ if (primary) app.whenReady().then(async () => {
   })
 
   // registrazione dei programmi dallo studio
+  handle('registrazioniCartella', () => {
+    const c = cartellaRegistrazioni()
+    return { inUso: c.dir, base: cartellaRegistrazioniBase, scelta: db.getSettings().cartellaRegistrazioni, ripiego: c.ripiego, motivo: c.motivo }
+  })
+  handle('registrazioniScegliCartella', async () => {
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Scegli la cartella dove salvare le registrazioni',
+      defaultPath: cartellaRegistrazioni().dir,
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const dir = res.filePaths[0]
+    const motivo = provaCartella(dir)
+    return motivo ? { errore: `Non va bene: ${motivo}. Scegline un'altra.` } : { cartella: dir }
+  })
+  handle('registrazioniApriCartella', async (quale: 'in-uso' | 'base') => {
+    const dir = quale === 'base' ? cartellaRegistrazioniBase : cartellaRegistrazioni().dir
+    mkdirSync(dir, { recursive: true })
+    const err = await shell.openPath(dir)
+    if (err) throw new Error(err)
+  })
   handle('registrazioneStato', () => registrazioni.status())
   handle('registrazioneRegistra', (programId?: string) => registrazioni.registra(programId))
   handle('registrazioneNonFermare', () => registrazioni.nonFermare())
