@@ -27,12 +27,11 @@ jobs:
         run: |
           mkdir -p dati && chmod 777 dati && docker run --rm -v $PWD/dati:/d ctl ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=180" -ac 2 -b:a 192k /d/in.mp3
           sudo chown -R 1000:1000 dati st
-      - name: elabora (come sul server)
+      - name: senza pila grande (come prima)
         run: |
-          docker run --rm -u 1000:1000 -v $PWD/st:/stereotool -v $PWD/dati:/d -w /app ctl \
-            sh -c 'nice -n 19 node src/stereotoolElabora.ts /stereotool/libStereoTool.so /stereotool/preset.sts /d/in.mp3 /d/out.mp3 0 185 128k; echo "USCITA $?"; ls -la /d'
-      - name: elabora con gdb
-        if: always()
+          docker run --rm -u 1000:1000 -e STEREOTOOL_DEBUG=1 -e STEREOTOOL_PILA=no -v $PWD/st:/stereotool -v $PWD/dati:/d -w /app ctl \
+            sh -c 'nice -n 19 node src/stereotoolElabora.ts /stereotool/libStereoTool.so /stereotool/preset.sts /d/in.mp3 /d/out0.mp3 0 185 128k 2>&1 | grep -v ALSA; echo "USCITA $?"'
+      - name: con la pila grande
         run: |
-          docker run --rm -u 0 -v $PWD/st:/stereotool -v $PWD/dati:/d -w /app ctl \
-            sh -c 'apt-get update -qq >/dev/null && apt-get install -y -qq gdb >/dev/null && gdb -batch -ex run -ex bt -ex "info threads" -ex "thread apply all bt 8" --args node src/stereotoolElabora.ts /stereotool/libStereoTool.so /stereotool/preset.sts /d/in.mp3 /d/out2.mp3 0 185 128k 2>&1 | tail -150'
+          docker run --rm -u 1000:1000 -e STEREOTOOL_DEBUG=1 -v $PWD/st:/stereotool -v $PWD/dati:/d -w /app ctl \
+            sh -c 'nice -n 19 node src/stereotoolElabora.ts /stereotool/libStereoTool.so /stereotool/preset.sts /d/in.mp3 /d/out.mp3 0 185 128k 2>&1 | grep -v ALSA; ls -la /d; ffprobe -hide_banner /d/out.mp3 2>&1 | tail -3'
