@@ -92,8 +92,12 @@ jobs:
       versione: ${{ needs.controllo.outputs.versione }}
       release_bozza: v${{ needs.controllo.outputs.versione }}
 
+  # Si pubblica anche se manca l'app Radio Esterna per Mac: a volte GitHub non ha Mac liberi e quel lavoro viene
+  # annullato dopo 15 minuti ("not acquired by Runner"), e senza questo la release di regia e server restava ferma.
+  # Senza l'installer della regia invece non si pubblica: il primo passo (gh release download) fallisce.
   pubblica:
     needs: [controllo, build]
+    if: ${{ always() && needs.controllo.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,6 +120,16 @@ jobs:
           zip -qr "uscita/RadioPonte-server-$VERSIONE.zip" "$cartella"
           (cd uscita && sha256sum * > SHA256SUMS.txt)
           ls -l uscita
+      - name: Avviso se manca qualche file di Radio Esterna
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIONE: ${{ needs.controllo.outputs.versione }}
+        run: |
+          file=$(gh release view "v$VERSIONE" --json assets -q '.assets[].name')
+          echo "$file"
+          for parte in mac-arm64.dmg mac-x64.dmg; do
+            echo "$file" | grep -q -- "$parte" || echo "::warning::Manca RadioEsterna $parte (Mac di GitHub non disponibili): la release esce lo stesso"
+          done
       - name: Pubblica la release
         env:
           GH_TOKEN: ${{ github.token }}
