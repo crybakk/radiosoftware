@@ -223,6 +223,79 @@ function UpdateSection() {
   )
 }
 
+function CartellaRegistrazioniSection({ radio }: { radio: Radio }) {
+  type Info = Awaited<ReturnType<typeof window.radio.registrazioniCartella>>
+  const [info, setInfo] = useState<Info | null>(null)
+  const [nota, setNota] = useState<{ testo: string; errore: boolean } | null>(null)
+  const scelta = radio.settings.cartellaRegistrazioni
+  useEffect(() => {
+    void window.radio.registrazioniCartella().then(setInfo)
+  }, [scelta])
+  const apri = (quale: 'in-uso' | 'base'): void => {
+    window.radio.registrazioniApriCartella(quale).catch((e: unknown) => setNota({ testo: `La cartella non si apre: ${e instanceof Error ? e.message : String(e)}`, errore: true }))
+  }
+  const diBase = !scelta
+  return (
+    <section className="panel" data-sezione="cartella-registrazioni" data-titolo="Registrazioni dei programmi">
+      <div className="section-title">Registrazioni dei programmi</div>
+      <p className="hint">
+        Le registrazioni dei programmi fatti dallo studio vengono salvate in questa cartella:
+      </p>
+      <p>
+        <b>{info?.inUso ?? '…'}</b>
+        {diBase && <span className="hint"> (quella del programma)</span>}
+      </p>
+      {info?.ripiego && (
+        <p className="error-text">
+          ⚠️ La cartella scelta ({info.scelta}) adesso non si può usare: {info.motivo}. Finché non torna, le registrazioni
+          vanno nella cartella del programma, così non si perde niente.
+        </p>
+      )}
+      <div className="row">
+        <button
+          onClick={async () => {
+            setNota(null)
+            const r = await window.radio.registrazioniScegliCartella()
+            if (!r) return
+            if ('errore' in r) {
+              setNota({ testo: r.errore, errore: true })
+              return
+            }
+            await radio.saveSettings({ cartellaRegistrazioni: r.cartella })
+            setNota({ testo: 'Fatto: le prossime registrazioni andranno nella cartella nuova.', errore: false })
+          }}
+        >
+          📁 Scegli cartella registrazioni
+        </button>
+        <button className="small" onClick={() => apri('in-uso')}>
+          Apri la cartella
+        </button>
+        {!diBase && (
+          <button
+            className="small"
+            onClick={async () => {
+              await radio.saveSettings({ cartellaRegistrazioni: '' })
+              setNota({ testo: 'Fatto: le prossime registrazioni tornano nella cartella del programma.', errore: false })
+            }}
+          >
+            Torna alla cartella del programma
+          </button>
+        )}
+      </div>
+      {!diBase && (
+        <p className="hint">
+          Le registrazioni fatte prima del cambio restano dove erano.{' '}
+          <button className="small" onClick={() => apri('base')}>
+            Apri la cartella del programma
+          </button>
+        </p>
+      )}
+      {diBase && <p className="hint">Se cambi cartella, le registrazioni già fatte restano dove sono. Una registrazione in corso finisce nella cartella di prima.</p>}
+      {nota && <p className={nota.errore ? 'error-text' : 'hint'}>{nota.testo}</p>}
+    </section>
+  )
+}
+
 export function SettingsView({ radio }: { radio: Radio }) {
   const [devices, setDevices] = useState<{ deviceId: string; label: string }[]>([])
   const [draft, setDraft] = useState<Settings>(radio.settings)
@@ -453,6 +526,8 @@ export function SettingsView({ radio }: { radio: Radio }) {
           ))}
         </div>
       </section>}
+
+      <CartellaRegistrazioniSection radio={radio} />
 
       <section className="panel avanzate" data-sezione="avanzate" data-titolo="Cose avanzate">
         <div className="section-title">Cose avanzate</div>

@@ -92,7 +92,11 @@ export interface FinishedRecording {
 }
 
 export interface RecorderOptions {
-  dir: string
+  /**
+   * Cartella dei file; con una funzione si legge a ogni nuova registrazione (la cartella si può cambiare).
+   * La funzione può dare anche un avviso (es. "disco staccato, registro nella cartella di base") che si mostra.
+   */
+  dir: string | (() => string | { dir: string; avviso: string | null })
   ffmpeg: string
   bitrateKbps?: number
   spawn?: Spawn
@@ -180,10 +184,13 @@ export class StudioRecorder {
 
   start(title: string, programId: string | null = null): RecordingStatus {
     if (this.r) throw new Error('c\'è già una registrazione in corso: fermala prima')
-    mkdirSync(this.o.dir, { recursive: true })
+    const d = typeof this.o.dir === 'function' ? this.o.dir() : this.o.dir
+    const dir = typeof d === 'string' ? d : d.dir
+    const avviso = typeof d === 'string' ? null : d.avviso
+    mkdirSync(dir, { recursive: true })
     const since = this.now()
     const name = (title || '').trim() || 'Registrazione'
-    const file = join(this.o.dir, recordingFileName(name, new Date(since)))
+    const file = join(dir, recordingFileName(name, new Date(since)))
     const r: Running = {
       title: name,
       programId,
@@ -205,8 +212,9 @@ export class StudioRecorder {
       this.emit()
     })
     this.r = r
-    this.problem = null
-    this.log(`registrazione avviata: ${name}`)
+    this.problem = avviso
+    this.log(`registrazione avviata: ${name} (${file})`)
+    if (avviso) this.log(avviso)
     this.launch(r)
     this.emit()
     return this.status()

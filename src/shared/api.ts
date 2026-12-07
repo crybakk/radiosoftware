@@ -215,6 +215,11 @@ export interface RadioApi {
   /** Scarica il backup e riavvia il programma per ripristinarlo. */
   ponteRestore(name: string): Promise<void>
   // registrazione dei programmi dallo studio
+  /** Dove vanno le registrazioni: quella in uso, quella di base e quella scelta ('' = di base). */
+  registrazioniCartella(): Promise<{ inUso: string; base: string; scelta: string; ripiego: boolean; motivo: string | null }>
+  /** Finestra per scegliere la cartella; null = annullato. Non salva: la cartella va salvata con saveSettings. */
+  registrazioniScegliCartella(): Promise<{ cartella: string } | { errore: string } | null>
+  registrazioniApriCartella(quale: 'in-uso' | 'base'): Promise<void>
   registrazioneStato(): Promise<StatoRegistrazioneProgrammi>
   /** "Registra adesso", "Segna inizio" o registrazione a mano del programma scelto. */
   registrazioneRegistra(programId?: string): Promise<StatoRegistrazioneProgrammi>
