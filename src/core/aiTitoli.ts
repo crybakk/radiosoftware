@@ -16,6 +16,12 @@ export const MOTIVI_AI = [
   'suoneria o effetto sonoro'
 ] as const
 
+/**
+ * Motivi accettati quando si importa una risposta di Claude: quelli fissi più "poco radiofonico"
+ * (brani sperimentali, rumori, intermezzi, temi da film senza canzone, riprese). L'AI locale non lo usa.
+ */
+export const MOTIVI_IMPORT: readonly string[] = [...MOTIVI_AI, 'poco radiofonico']
+
 export const BATCH_TITOLI = 30
 
 export const SYSTEM_TITOLI = `Sei il responsabile musicale di una radio italiana. Ricevi un elenco numerato di file musicali
@@ -138,7 +144,7 @@ export function leggiRispostaClaude(text: string): { parte: ParteTitoli | null; 
     for (const s of v.segnalati as { id?: unknown; n?: unknown; motivo?: unknown }[]) {
       const id = Number(s?.id ?? s?.n)
       const motivo = String(s?.motivo ?? '').trim().toLowerCase()
-      if (Number.isInteger(id) && id > 0 && (MOTIVI_AI as readonly string[]).includes(motivo)) segnalati.push({ id, motivo })
+      if (Number.isInteger(id) && id > 0 && MOTIVI_IMPORT.includes(motivo)) segnalati.push({ id, motivo })
     }
     return { parte, segnalati }
   }
