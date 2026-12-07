@@ -37,6 +37,12 @@ export function ffmpegEncodeArgs(output: string, bitrate: string): string[] {
 async function main(): Promise<void> {
   const [lib, preset, input, output, from, to, bitrate] = process.argv.slice(2)
   const ffmpeg = process.env.FFMPEG || 'ffmpeg'
+  const passo = (s: string): void => {
+    if (process.env.STEREOTOOL_DEBUG) process.stderr.write(`[passo] ${s}\n`)
+  }
+  // Stereo Tool usa molto stack nelle sue funzioni: la pila di koffi (1-2 MiB) non basta e il processo cade
+  // con SIGSEGV. Si porta al massimo consentito.
+  if (process.env.STEREOTOOL_PILA !== 'no') koffi.config({ ...koffi.config(), sync_stack_size: 16 * 1024 * 1024 })
   const st = koffi.load(lib)
   const create = st.func('void *stereoTool_Create(const char *key)')
   const destroy = st.func('void stereoTool_Delete(void *h)')
@@ -45,13 +51,18 @@ async function main(): Promise<void> {
   const run = st.func('void stereoTool_Process(void *h, _Inout_ float *samples, int frames, int channels, int rate)')
 
   const key = process.env.STEREOTOOL_CHIAVE || null
+  passo('create')
   const h = create(key)
+  passo('creato')
   if (!h) throw new Error('Stereo Tool non si avvia')
   try {
+    passo('preset')
     if (!loadPreset(h, preset, TOTALINIT)) throw new Error('il preset di Stereo Tool non si carica')
     // ritardo di Stereo Tool: i primi fotogrammi in uscita sono silenzio, si tolgono; alla fine si
     // aggiunge altrettanto silenzio per far uscire la coda del programma
+    passo('latenza')
     let skip = Number(latency(h, RATE, true)) || 0
+    passo(`latenza ${skip}`)
     if (skip < 0 || skip > RATE * 10) skip = 0
     let tail = skip
 
@@ -67,8 +78,11 @@ async function main(): Promise<void> {
     const encDone = finished(enc)
     enc.stdin.on('error', () => {})
 
+    let blocchi = 0
     const write = async (f: Float32Array, frames: number): Promise<void> => {
+      if (blocchi < 3) passo(`process ${blocchi}`)
       run(h, f, frames, CH, RATE)
+      if (blocchi++ < 3) passo('processato')
       let start = 0
       if (skip > 0) {
         start = Math.min(skip, frames)

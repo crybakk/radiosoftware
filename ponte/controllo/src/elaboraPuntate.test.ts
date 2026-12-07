@@ -104,4 +104,18 @@ describe('puntate arrivate da fuori in Stereo Tool', () => {
     expect(again.episode('ferma')?.tentativi).toBeUndefined()
     expect(new Programs(dir).toProcess().map((e) => e.id)).toEqual(['ferma'])
   })
+
+  it('dopo la correzione di Stereo Tool le puntate fallite si riprovano una volta sola', () => {
+    const { dir, add } = setup()
+    add('fallita')
+    const f = join(dir, 'programmi.json')
+    const data = JSON.parse(readFileSync(f, 'utf8'))
+    Object.assign(data.episodes[0], { daElaborare: false, errori: 3 })
+    delete data.ripresaElaborazione
+    writeFileSync(f, JSON.stringify(data))
+    const again = new Programs(dir)
+    expect(again.toProcess().map((e) => e.id)).toEqual(['fallita'])
+    for (let i = 0; i < 3; i++) again.processed('fallita', { error: 'ancora' })
+    expect(new Programs(dir).toProcess()).toEqual([])
+  })
 })
