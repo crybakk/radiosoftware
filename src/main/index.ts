@@ -170,10 +170,13 @@ if (primary) app.whenReady().then(async () => {
   /**
    * Annuncio pronto da mandare in onda: riempie le parti tra graffe e produce l'audio.
    * at = quando andrà in onda (es. dopo il brano in corso): {ora} dice quell'ora, non quella di adesso.
+   * In onda si aggiunge il ritardo di chi ascolta in HLS (misurato dal server, scelta di cristian 07/12/2026):
+   * {ora} è l'ora in cui lo sentono gli ascoltatori. Le prove dalle impostazioni dicono l'ora di adesso.
    */
-  const speakTrack = async (text: string, ctx: Ctx, voice?: VoiceSettings, at?: Date): Promise<{ track: Track | null; note: string }> => {
+  const speakTrack = async (text: string, ctx: Ctx, voice?: VoiceSettings, at?: Date, inOnda = true): Promise<{ track: Track | null; note: string }> => {
     const s = db.getSettings()
-    const now = at && at.getTime() > Date.now() ? at : new Date()
+    const base = at && at.getTime() > Date.now() ? at : new Date()
+    const now = inOnda ? new Date(base.getTime() + ponte.listenerDelaySeconds() * 1000) : base
     // programma in onda e prossimo: dal palinsesto del server, se raggiungibile (al massimo 3 secondi)
     let progs = { program: null as string | null, nextProgram: null as { title: string; at: Date } | null }
     if (/\{(prossimo_|ora_prossimo_)?programma\}/.test(text)) {
@@ -482,7 +485,7 @@ if (primary) app.whenReady().then(async () => {
   handle('voiceRemove', (id: string) => synth.removeVoice(id).then(() => synth.voices()))
   // prova dalle impostazioni o dall'evento: brano e artista di esempio se non c'è niente in onda
   handle('voiceTest', (text: string, voice?: VoiceSettings, ctx?: Ctx) =>
-    speakTrack(text, ctx?.track ? ctx : { track: { title: 'Caruso', artist: 'Lucio Dalla' }, nextTrack: { title: 'Azzurro', artist: 'Adriano Celentano' }, radio: ctx?.radio }, voice)
+    speakTrack(text, ctx?.track ? ctx : { track: { title: 'Caruso', artist: 'Lucio Dalla' }, nextTrack: { title: 'Azzurro', artist: 'Adriano Celentano' }, radio: ctx?.radio }, voice, undefined, false)
   )
   handle('choosePath', async (kind: 'playlist' | 'folder' | 'audio') => {
     const res = await dialog.showOpenDialog(win!, {

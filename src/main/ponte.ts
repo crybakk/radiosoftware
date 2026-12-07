@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { sanitizeRestoredFile, type RadioDb } from '../core/db'
-import { backupDue, parsePonteHost, PonteClient, ponteControlBase, type PonteAlarm, type PonteBackup, type ListenerStats, type PonteProgram, type PonteState, type SpokenTitleState, type ManagedProgramInput, type ManagedPrograms } from '../core/ponteClient'
+import { backupDue, parsePonteHost, ritardoAscoltoRegia, PonteClient, ponteControlBase, type PonteAlarm, type PonteBackup, type ListenerStats, type PonteProgram, type PonteState, type SpokenTitleState, type ManagedProgramInput, type ManagedPrograms } from '../core/ponteClient'
 import { SpokenTrigger } from '../core/titoloParlato'
 import { pickReplay } from '../core/eventActions'
 import type { PonteSettings, Track } from '../core/types'
@@ -86,6 +86,8 @@ export class PonteService {
   private dataDir: string
   private lastBackupFile: string
   private backupRetryAt = 0
+  /** Ritardo di chi ascolta in HLS detto dal server (secondi), null se non lo dice. */
+  private ritardoServer: number | null = null
 
   constructor(db: RadioDb, dataDir: string, ffmpegPath: string | null) {
     this.db = db
@@ -146,6 +148,15 @@ export class PonteService {
 
   private srtHost(): string {
     return parsePonteHost(this.settings?.host ?? '').hostname
+  }
+
+  /**
+   * Secondi dopo i quali chi ascolta in HLS sente quello che la regia manda in onda adesso: gli annunci lo
+   * aggiungono all'ora che dicono (scelta di cristian, 07/12/2026). 0 se la regia non trasmette al server.
+   */
+  listenerDelaySeconds(): number {
+    if (!this.settings?.enabled) return 0
+    return ritardoAscoltoRegia(this.ritardoServer, this.settings.latencyMs)
   }
 
   applySettings(p: PonteSettings): void {
@@ -236,7 +247,7 @@ export class PonteService {
     }
     try {
       const up = this.uplink.getStatus()
-      const { alarms, maxTrackMinutes, minTrackSeconds } = await c.heartbeat({
+      const { alarms, maxTrackMinutes, minTrackSeconds, ritardoAscolto } = await c.heartbeat({
         ...this.report,
         uplink: up.state,
         uplinkMessage: up.message,
@@ -250,6 +261,7 @@ export class PonteService {
       if (minTrackSeconds !== null && minTrackSeconds !== this.db.getSettings().minTrackSeconds) {
         this.db.saveSettings({ minTrackSeconds })
       }
+      this.ritardoServer = ritardoAscolto
       this.status = { ...this.status, controlOk: true, controlError: null, alarms }
     } catch (e) {
       this.status = { ...this.status, controlOk: false, controlError: e instanceof Error ? e.message : String(e) }

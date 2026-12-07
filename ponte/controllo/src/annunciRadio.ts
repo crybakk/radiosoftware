@@ -107,8 +107,9 @@ export interface SchedulerDeps {
   /**
    * Secondi di anticipo (scelta di cristian, 17/11/2026): l'annuncio si prepara prima dell'orario, così chi
    * ascolta in HLS (in ritardo sulla diretta) lo sente in orario. Il testo usa l'ora prevista, non quella reale.
+   * Dal 07/12/2026 è il ritardo HLS misurato dai player (ritardoHls.ts): si legge ogni volta.
    */
-  anticipoSecondi?: number
+  anticipoSecondi?: number | (() => number)
   /** Tempo massimo per produrre la voce quando l'annuncio sta per andare in onda (normale 15 secondi). */
   speakTimeoutMs?: number
 }
@@ -130,6 +131,13 @@ export class AnnounceScheduler {
     this.log = d.log ?? ((s) => console.log(`[annunci] ${s}`))
   }
 
+  /** Secondi di anticipo in uso adesso (0 se il valore non è valido). */
+  private anticipo(): number {
+    const a = this.d.anticipoSecondi
+    const v = typeof a === 'function' ? a() : (a ?? 0)
+    return Number.isFinite(v) ? Math.max(0, v) : 0
+  }
+
   start(): void {
     this.timer ??= setInterval(() => void this.tick(), 15_000)
   }
@@ -148,7 +156,7 @@ export class AnnounceScheduler {
   /** Controlla se in questo minuto c'è un annuncio da fare (una volta sola per minuto). */
   async tick(): Promise<void> {
     // si ragiona sull'orario che sentiranno gli ascoltatori: adesso più l'anticipo
-    const now = new Date(this.now().getTime() + Math.max(0, this.d.anticipoSecondi ?? 0) * 1000)
+    const now = new Date(this.now().getTime() + this.anticipo() * 1000)
     // minuto vero (non l'ora del giorno): con il ritorno all'ora solare le 2:xx vengono due volte
     const key = String(Math.floor(now.getTime() / 60_000))
     if (key === this.lastMinute) return
@@ -187,7 +195,7 @@ export class AnnounceScheduler {
     this.pending = this.pending.filter((p) => p.expires > t)
     while (this.pending.length) {
       const p = this.pending[0]
-      const at = new Date(Math.max(t, airsAt.getTime()) + Math.max(0, this.d.anticipoSecondi ?? 0) * 1000)
+      const at = new Date(Math.max(t, airsAt.getTime()) + this.anticipo() * 1000)
       const f = this.fill(p.item.text, undefined, at)
       if (!f.text.replace(/[\s.,;:!?]/g, '')) {
         this.pending.shift()

@@ -136,6 +136,38 @@ describe('annunci a orario: anticipo per l\'HLS', () => {
   })
 })
 
+describe('annunci a orario: ritardo HLS misurato', () => {
+  it("segue il ritardo misurato in quel momento, non un valore fisso", async () => {
+    const store = new AnnounceStore(join(mkdtempSync(join(tmpdir(), 'ann-')), 'annunci.json'))
+    await store.save({ radio: '', items: [item({ text: 'Sono le {ora}.' })] })
+    let now = new Date(2026, 11, 7, 22, 59, 40)
+    let ritardo = 10
+    const spoken: string[] = []
+    const s = new AnnounceScheduler({
+      store,
+      speak: async (text) => {
+        spoken.push(text)
+        return { file: `/musica/.annunci/a-${spoken.length}.mp3`, seconds: 2 }
+      },
+      onAir: async () => true,
+      context: () => ({}),
+      stationName: 'Radio Prova',
+      folder: '.annunci',
+      now: () => now,
+      log: () => {},
+      anticipoSecondi: () => ritardo
+    })
+    await s.tick()
+    expect(s.waiting()).toBe(0) // con 10 secondi: 22:59:50 per chi ascolta
+    ritardo = 25
+    now = new Date(2026, 11, 7, 22, 59, 41)
+    await s.tick()
+    expect(s.waiting()).toBe(1) // con 25 secondi: 23:00:06 per chi ascolta
+    await s.take(now)
+    expect(spoken).toEqual(['Sono le 23 in punto.'])
+  })
+})
+
 describe('annunci a orario: ora legale', () => {
   it('quando finisce l\'ora legale un orario fisso va una volta sola, "ogni ora" va ogni ora vera', async () => {
     const tz = process.env.TZ

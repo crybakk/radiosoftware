@@ -144,14 +144,14 @@ export class PonteClient {
    */
   async heartbeat(
     payload: Record<string, unknown>
-  ): Promise<{ alarms: PonteAlarm[]; maxTrackMinutes: number | null; minTrackSeconds: number | null }> {
+  ): Promise<{ alarms: PonteAlarm[]; maxTrackMinutes: number | null; minTrackSeconds: number | null; ritardoAscolto: number | null }> {
     const r = await this.request('POST', '/api/heartbeat', JSON.stringify(payload), 'application/json')
-    const j = (await r.json()) as { alarms?: PonteAlarm[]; maxTrackMinutes?: unknown; minTrackSeconds?: unknown }
+    const j = (await r.json()) as { alarms?: PonteAlarm[]; maxTrackMinutes?: unknown; minTrackSeconds?: unknown; ritardoAscolto?: unknown }
     const num = (v: unknown): number | null => {
       const n = Number(v)
       return v != null && Number.isFinite(n) && n >= 0 ? n : null
     }
-    return { alarms: j.alarms ?? [], maxTrackMinutes: num(j.maxTrackMinutes), minTrackSeconds: num(j.minTrackSeconds) }
+    return { alarms: j.alarms ?? [], maxTrackMinutes: num(j.maxTrackMinutes), minTrackSeconds: num(j.minTrackSeconds), ritardoAscolto: num(j.ritardoAscolto) }
   }
 
   async metadata(artist: string, title: string, duration = 0): Promise<void> {
@@ -450,4 +450,15 @@ export function backupDue(now: Date, hour: number, last: Date | null): boolean {
   today.setHours(hour, 0, 0, 0)
   if (now < today) return false
   return !last || last < today
+}
+
+/**
+ * Secondi tra quando la regia manda in onda un suono e quando lo sente chi ascolta in HLS (richiesta di cristian,
+ * 07/12/2026): il tratto studio → server (latenza SRT più circa un secondo di codifica e attesa) più il ritardo HLS
+ * misurato dal server. 0 se il server non lo dice (server vecchio o non raggiungibile da subito).
+ */
+export function ritardoAscoltoRegia(ritardoServer: number | null, latenzaSrtMs: number): number {
+  if (ritardoServer === null || !Number.isFinite(ritardoServer) || ritardoServer < 0) return 0
+  const srt = Number.isFinite(latenzaSrtMs) && latenzaSrtMs > 0 ? latenzaSrtMs / 1000 : 0
+  return Math.round(ritardoServer + srt + 1)
 }

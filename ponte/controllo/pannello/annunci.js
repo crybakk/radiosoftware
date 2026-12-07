@@ -61,6 +61,8 @@ function drawAnn(s) {
   ann = s
   annVoice = { ...s.voice }
   $('ann-status').textContent = s.waiting ? `${s.waiting} annuncio pronto in attesa di andare in onda.` : ''
+  // ritardo di chi ascolta in HLS: misurato dai player, l'ora detta dagli annunci ne tiene conto da sola
+  $('ann-ritardo').textContent = s.ritardo || ''
   $('ann-radio').value = s.radio
   $('ann-radio').placeholder = s.stationName
   drawVoices(s.voices)
