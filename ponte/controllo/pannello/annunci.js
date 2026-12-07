@@ -190,3 +190,13 @@ $('ann-save').addEventListener('click', async () => {
     $('ann-msg').textContent = e.message
   }
 })
+
+// la frase del ritardo HLS si aggiorna da sola mentre la pagina è aperta (senza toccare quello che stai scrivendo)
+setInterval(async () => {
+  if ($('ann').hidden) return
+  try {
+    $('ann-ritardo').textContent = (await api('/api/annunci')).ritardo || ''
+  } catch {
+    // al prossimo giro
+  }
+}, 20_000)
