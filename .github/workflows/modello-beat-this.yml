@@ -30,6 +30,7 @@ jobs:
       - name: Converte e prova
         working-directory: tools/beat-this
         run: |
+          mkdir -p ../../modelli ../../tests/fixtures
           python esporta_onnx.py ../../small0.ckpt ../../modelli/beat-this-small.onnx
           python prova_modello.py ../../modelli/beat-this-small.onnx ../../tests/fixtures/beat-this-riferimento.json
           sha256sum ../../modelli/beat-this-small.onnx
