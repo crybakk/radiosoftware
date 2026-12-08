@@ -109,3 +109,48 @@ describe('jingle e spot', () => {
     expect(planTransition(djTrack(), jingle, { sinceShowy: 10, level: 'conservativo' }).ok).toBe(false)
   })
 })
+
+describe('loop scelti ascoltando e brano che entra', () => {
+  it('outro corto: il loop d\'uscita è quello scelto dall\'analisi, se cade prima dell\'outro', () => {
+    const bar = (4 * 60) / 124
+    const a = djTrack({ outro: 2, dj: { loopStart: 1 + 82 * bar } })
+    const plan = (planMix(a, djTrack({ intro: 16 })) as { plan: MixPlan }).plan
+    expect(plan.loop!.start).toBeCloseTo(1 + 82 * bar, 2)
+    expect(plan.loop!.end).toBeCloseTo(1 + 86 * bar, 2)
+    // un loop "sentito" dentro l'outro non vale: si torna alle 4 battute prima dell'outro
+    const b = djTrack({ outro: 2, dj: { loopStart: 1 + 93 * bar } })
+    expect((planMix(b, djTrack({ intro: 16 })) as { plan: MixPlan }).plan.loop!.start).toBeCloseTo(1 + 90 * bar, 2)
+  })
+
+  it('intro corta e ripetibile: B ripete le sue prime 4 battute per tutto il mix, poi prosegue dalla quinta', () => {
+    const bar = (4 * 60) / 124
+    const a = djTrack({ outro: 16 })
+    const b = djTrack({ intro: 2, dj: { introLoop: true } })
+    const plan = (planMix(a, b, 0.06, 'dj') as { plan: MixPlan }).plan
+    expect(plan.bars).toBe(8)
+    expect(plan.bLoop).toBeDefined()
+    expect(plan.bLoop!.start).toBeCloseTo(1, 3)
+    expect(plan.bLoop!.end).toBeCloseTo(1 + 4 * bar, 2)
+    expect(plan.bLoop!.until).toBeCloseTo(8 * bar, 2)
+    // alla fine del loop il file di B è alla quinta battuta
+    const last = plan.bBars!.length - 1
+    expect(plan.aBars![last]).toBeCloseTo(8 * bar, 2)
+    expect(plan.bBars![last]).toBeCloseTo(1 + 4 * bar, 2)
+    // non nel livello Morbido, né senza intro ripetibile, né con velocità troppo diverse
+    expect((planMix(a, b, 0.06, 'morbido') as { plan: MixPlan }).plan.bLoop).toBeUndefined()
+    expect((planMix(a, djTrack({ intro: 2 }), 0.06, 'dj') as { plan: MixPlan }).plan.bLoop).toBeUndefined()
+    const slower = djTrack({ bpm: 121, intro: 2, dj: { introLoop: true } })
+    expect((planMix(a, slower, 0.06, 'dj') as { plan: MixPlan }).plan.bLoop).toBeUndefined()
+  })
+
+  it('intro molto lunga: B salta le prime frasi così la sua intro finisce con il mix', () => {
+    const bar = (4 * 60) / 124
+    const a = djTrack({ outro: 16 })
+    const b = djTrack({ intro: 40, bars: 120 })
+    const plan = (planMix(a, b, 0.06, 'dj') as { plan: MixPlan }).plan
+    expect(plan.bars).toBe(16)
+    // 40 - 16 = 24 battute saltate (a frasi di 8)
+    expect(plan.bStart).toBeCloseTo(1 + 24 * bar, 2)
+    expect((planMix(a, b, 0.06, 'morbido') as { plan: MixPlan }).plan.bStart).toBeCloseTo(1, 3)
+  })
+})

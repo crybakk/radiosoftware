@@ -244,9 +244,25 @@ export class WebPlayer implements Player {
       return { pos: m.pos, rate: m.rate * rateA }
     }
     let seeked = false
+    // loop dell'intro: B suona le sue prime battute dalla memoria fino a `tH`, poi il file prende il suo posto
+    const tH = plan.bLoop && synced ? t0 + plan.bLoop.until / rateA : tB
     try {
+      let introBuf: AudioBuffer | null = null
+      if (plan.bLoop && synced) introBuf = await this.ctx.decodeAudioData(await (await fetch(this.url)).arrayBuffer())
       await this.load()
       this.audio.preservesPitch = true
+      if (introBuf && plan.bLoop) {
+        const loop = plan.bLoop
+        // velocità del loop: le 4 battute di B nel tempo delle prime 4 di A
+        const aFour = plan.aBars && plan.aBars.length > 4 ? plan.aBars[4] - plan.aBars[0] : 4 * plan.barSeconds
+        const r = ((loop.end - loop.start) / aFour) * rateA
+        this.playBuffer(introBuf, r, t0, loop.start, tH, { start: loop.start, end: loop.end })
+        const m = this.mediaGain.gain
+        m.cancelScheduledValues(0)
+        m.setValueAtTime(0, this.ctx.currentTime)
+        m.setValueAtTime(0, tH - 0.005)
+        m.linearRampToValueAtTime(1, tH + 0.005)
+      }
       const now = this.ctx.currentTime
       const g = this.gain.gain
       g.cancelScheduledValues(0)
@@ -278,7 +294,7 @@ export class WebPlayer implements Player {
       if (wait > 0) await new Promise((r) => setTimeout(r, wait * 1000))
       if (this.done) throw new Error('fermato')
       const late = (this.ctx.currentTime - tStart) * first.rate
-      if (late > 0.05 + LOCK_SILENT * Math.max(0, tB - this.ctx.currentTime - 0.1)) {
+      if (late > 0.05 + LOCK_SILENT * Math.max(0, tH - this.ctx.currentTime - 0.1)) {
         // troppo tardi per partire dall'inizio e recuperare prima di sentirsi: salto al punto giusto
         this.audio.currentTime = Math.max(0, target(this.ctx.currentTime + 0.1).pos)
         seeked = true
@@ -304,11 +320,11 @@ export class WebPlayer implements Player {
       }
       const want = target(now)
       const err = this.audio.currentTime - want.pos
-      const silent = now < tB - 0.05
+      const silent = now < tH - 0.05
       const entering = synced && now < t0 + plan.seconds / rateA / 16
       // da muto un salto non si sente, ma solo se con la velocità non si recupera in tempo (dopo un salto il
       // lettore non sa più con precisione dove si trova)
-      if (silent && !seeked && Math.abs(err) > 0.05 + LOCK_SILENT * Math.max(0, tB - now - 0.1)) {
+      if (silent && !seeked && Math.abs(err) > 0.05 + LOCK_SILENT * Math.max(0, tH - now - 0.1)) {
         this.audio.currentTime = Math.max(0, target(now + 0.05).pos)
         seeked = true
         return

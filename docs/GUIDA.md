@@ -167,8 +167,12 @@ Invece della solita dissolvenza, il **Mix DJ** passa al brano successivo come un
   quello che esce (lo accelera o rallenta un po', senza cambiare l'intonazione); finito il mix torna piano piano
   alla sua velocità;
 - entra senza bassi; a metà mix i bassi passano dal brano che esce a quello che entra, poi il primo sfuma;
-- se il finale del brano che esce è troppo corto, ripete in **loop** le sue ultime 4 battute piene finché il mix
-  non è finito.
+- se il finale del brano che esce è troppo corto, ripete in **loop** 4 battute piene prima del finale finché il mix
+  non è finito: la regia sceglie, ascoltando il brano, le 4 battute che ripetute non "saltano" (la battuta dopo
+  somiglia alla prima del loop); se non ne trova usa le ultime 4 prima del finale;
+- anche il **brano che entra** si adatta (livelli DJ e Remix): se la sua intro è corta e si può ripetere, ripete in
+  loop le sue prime 4 battute per tutto il mix, così non canta sopra il brano che esce; se invece la sua intro è più
+  lunga del mix, salta le prime frasi così l'intro finisce proprio quando il brano che esce è finito.
 
 I due brani restano agganciati **battuta per battuta**: anche i brani suonati senza metronomo, che accelerano o
 rallentano un poco, restano a tempo per tutto il mix. Qualche secondo prima del mix la regia controlla dove si trova
@@ -1643,6 +1647,7 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 27/11/2026 | Parti che non sono musica (silenzio, parlato, applausi, rumore, tracce fantasma) tagliate da sole all'inizio e alla fine dei brani, in regia e sul server; durata minima di 2 minuti di musica per le scelte automatiche |
 | 06/12/2026 | Scelta dei brani in regia: filtri per artista e per cartella (con le sottocartelle); playlist tue (★ Preferiti e quelle che crei) accanto a tutti i brani, da mettere in coda con un clic; brani messi in una playlist anche dalla Libreria |
 | 06/12/2026 | Playlist tue negli eventi (azione **★ Playlist tua**) e nel pannello (riquadro **★ Le mie playlist**, ★ nella ricerca); la playlist da file M3U/PLS in regia è tra le cose avanzate |
+| 09/12/2026 | Mix DJ: loop d'uscita scelto ascoltando il brano; il brano che entra ripete la sua intro in loop o salta le frasi di troppo |
 | 09/12/2026 | Mix DJ: battiti e "uno" della battuta trovati da una piccola AI (Beat This!), niente più brani che "galoppano"; livelli Conservativo, Morbido, DJ e Remix; generi lontani mai a tempo; jingle e spot mai mixati |
 | 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
 | 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |
