@@ -26,7 +26,10 @@
       "out/**/*",
       "package.json",
       "!node_modules/@node-llama-cpp/*-cuda*/**",
-      "!node_modules/@node-llama-cpp/*-vulkan*/**"
+      "!node_modules/@node-llama-cpp/*-vulkan*/**",
+      "!node_modules/onnxruntime-node/bin/napi-v*/{linux,darwin}/**",
+      "!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**",
+      "!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/{DirectML.dll,dxcompiler.dll,dxil.dll}"
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
@@ -34,6 +37,8 @@
       "out/main/djWorker.js",
       "out/main/chunks/**",
       "node_modules/sherpa-onnx-*/**",
+      "node_modules/onnxruntime-node/**",
+      "node_modules/onnxruntime-common/**",
       "node_modules/node-llama-cpp/**",
       "node_modules/@node-llama-cpp/**"
     ],
@@ -46,6 +51,14 @@
       "artifactName": "RadioRegia-Setup-${version}.${ext}"
     },
     "extraResources": [
+      {
+        "from": "modelli",
+        "to": "modelli",
+        "filter": [
+          "*.onnx",
+          "LEGGIMI.md"
+        ]
+      },
       {
         "from": "build-resources/fpcalc",
         "to": "fpcalc",
@@ -82,6 +95,7 @@
     "ffmpeg-static": "^5.3.0",
     "music-metadata": "^12.5.0",
     "node-llama-cpp": "3.22.3",
+    "onnxruntime-node": "^1.23.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sherpa-onnx-node": "1.13.8"

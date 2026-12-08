@@ -26,9 +26,11 @@ export class LibraryService {
     private ffmpegPath: string | null,
     djWorkerUrl?: URL,
     /** Errori gravi (registro della regia). */
-    private log: (riga: string) => void = () => {}
+    private log: (riga: string) => void = () => {},
+    /** Modello ONNX della piccola AI dei battiti (Beat This!). */
+    beatModelPath = ''
   ) {
-    this.dj = djWorkerUrl ? new DjAnalyzer(djWorkerUrl) : null
+    this.dj = djWorkerUrl ? new DjAnalyzer(djWorkerUrl, beatModelPath, (w) => this.log(`analisi per il Mix DJ: ${w}`)) : null
   }
 
   onStatus(cb: (s: LibraryStatus) => void): void {

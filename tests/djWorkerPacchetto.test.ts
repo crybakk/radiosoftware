@@ -12,4 +12,13 @@ describe('pacchetto della regia', () => {
     expect(pkg.build.asarUnpack).toContain('out/main/djWorker.js')
     expect(pkg.build.asarUnpack).toContain('out/main/chunks/**')
   })
+
+  it('la piccola AI dei battiti: onnxruntime fuori dall\'asar e il modello nelle risorse', () => {
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      build: { asarUnpack: string[]; extraResources: { from: string; to: string }[] }
+    }
+    expect(pkg.build.asarUnpack).toContain('node_modules/onnxruntime-node/**')
+    expect(pkg.build.asarUnpack).toContain('node_modules/onnxruntime-common/**')
+    expect(pkg.build.extraResources).toContainEqual(expect.objectContaining({ from: 'modelli', to: 'modelli' }))
+  })
 })

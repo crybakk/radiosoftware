@@ -5,6 +5,7 @@ import type { EngineStep } from './playout'
 import { airTime } from './rotation'
 import { AUDIO_EXTENSIONS, readFileInfo } from './scanner'
 import type { ScheduledEvent, Track } from './types'
+import { isDjLevel } from './djMix'
 
 /** Effetti esterni, separati per poterli sostituire nei test. */
 export interface EventEffects {
@@ -257,7 +258,7 @@ export async function expandEvent(db: RadioDb, event: ScheduledEvent, fx: EventE
         db.saveSettings({ rotationProfile: a.profile })
         break
       case 'djMix':
-        db.saveSettings({ djMix: a.on })
+        db.saveSettings(a.on && isDjLevel(a.level) ? { djMix: true, djLevel: a.level } : { djMix: a.on })
         break
       case 'replay': {
         let t: Track | null = null

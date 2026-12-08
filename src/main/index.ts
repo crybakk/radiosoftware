@@ -59,6 +59,12 @@ function djWorkerUrl(): URL {
   return new URL(new URL('./djWorker.js', import.meta.url).href.replace('/app.asar/', '/app.asar.unpacked/'))
 }
 
+/** Modello della piccola AI dei battiti: nell'installazione in resources/modelli, in sviluppo nella cartella modelli. */
+function beatModelPath(): string {
+  const file = 'beat-this-small.onnx'
+  return app.isPackaged ? join(process.resourcesPath, 'modelli', file) : join(app.getAppPath(), 'modelli', file)
+}
+
 let win: BrowserWindow | null = null
 const RENDERER_FILE = join(import.meta.dirname, '../renderer/index.html')
 // l'indirizzo di sviluppo vale solo quando il programma non è installato
@@ -134,7 +140,7 @@ if (primary) app.whenReady().then(async () => {
     return
   }
   db.closeDanglingLog(new Date())
-  const library = new LibraryService(db, ffmpegPath(), djWorkerUrl(), (riga) => log(riga))
+  const library = new LibraryService(db, ffmpegPath(), djWorkerUrl(), (riga) => log(riga), beatModelPath())
   const rotation = new RotationService(db)
   const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath())
   // registrazione in regia dei programmi fatti dallo studio (stesso audio che va al ponte)

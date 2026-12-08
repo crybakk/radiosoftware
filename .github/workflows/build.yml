@@ -17,6 +17,10 @@ on:
         type: string
         default: ''
 
+# onnxruntime-node (AI dei battiti del Mix DJ): niente librerie CUDA, bastano quelle per il processore
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -99,6 +103,17 @@ jobs:
             if (Test-Path $src) { Copy-Item $src $dest; Write-Host "copiato $f $((Get-Item $src).VersionInfo.FileVersion)" }
           }
           if (!(Test-Path "$dest/msvcp140.dll")) { throw 'msvcp140.dll non trovata sul runner' }
+      # Stessa cosa per la piccola AI dei battiti del Mix DJ (onnxruntime); e il modello deve esserci
+      - name: Librerie Visual C++ e modello per l'AI dei battiti
+        shell: pwsh
+        run: |
+          $dest = Get-ChildItem -Directory node_modules/onnxruntime-node/bin/napi-v*/win32/x64 | Select-Object -First 1
+          if (!$dest) { throw 'cartella di onnxruntime-node per Windows non trovata' }
+          foreach ($f in 'msvcp140.dll','msvcp140_1.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            $src = Join-Path $env:WINDIR "System32\$f"
+            if (Test-Path $src) { Copy-Item $src $dest.FullName; Write-Host "copiato $f" }
+          }
+          if (!(Test-Path modelli/beat-this-small.onnx)) { throw 'manca modelli/beat-this-small.onnx (workflow "Prepara il modello Beat This")' }
       - name: Versione della release
         if: inputs.versione != ''
         env:

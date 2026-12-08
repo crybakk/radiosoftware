@@ -19,6 +19,7 @@ import type {
   RemoteRotationRules
 } from '../../ponte/controllo/src/protocol.ts'
 import { nextOccurrences } from './events'
+import { isDjLevel } from './djMix'
 import type { EventAction, RotationProfile, ScheduledEvent, Settings, Track, TrackKind } from './types'
 
 export type { RemoteAiInfo, RemoteEventsInfo }
@@ -249,7 +250,7 @@ export function cleanAction(a: unknown): EventAction {
       return { type: 'voice', text }
     }
     case 'djMix':
-      return { type: 'djMix', on: x.on === true }
+      return { type: 'djMix', on: x.on === true, ...(x.on === true && isDjLevel(x.level) ? { level: x.level } : {}) }
     case 'command':
       throw new Error('Il comando esterno si imposta solo dalla regia')
     default:

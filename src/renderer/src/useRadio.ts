@@ -40,7 +40,7 @@ export function useRadio() {
         if (event.actions.some((a) => a.type === 'rotation' || a.type === 'djMix')) {
           const s = await api.getSettings()
           setSettings(s)
-          engineRef.current?.setOptions({ djMix: s.djMix, djMaxStretch: s.djMaxStretch, djStyles: s.djStyles })
+          engineRef.current?.setOptions({ djMix: s.djMix, djMaxStretch: s.djMaxStretch, djStyles: s.djStyles, djLevel: s.djLevel })
         }
         return steps
       }
@@ -146,7 +146,8 @@ export function useRadio() {
         autoQueueLength: s.autoQueueLength,
         djMix: s.djMix,
         djMaxStretch: s.djMaxStretch,
-        djStyles: s.djStyles
+        djStyles: s.djStyles,
+        djLevel: s.djLevel
       })
       try {
         await backend.setOutputDevice(s.outputDeviceId)

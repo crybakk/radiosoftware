@@ -1,4 +1,4 @@
-import { ALL_MIX_STYLES, MIX_STYLES } from '../../core/djMix'
+import { ALL_MIX_STYLES, DEFAULT_DJ_LEVEL, DJ_LEVELS, MIX_STYLES, type DjLevel } from '../../core/djMix'
 import { useEffect, useState } from 'react'
 import type { Settings, Track } from '../../core/types'
 import type { NewsSource } from '../../core/news'
@@ -406,6 +406,19 @@ export function SettingsView({ radio }: { radio: Radio }) {
               />
             </label>
           ))}
+          <label>
+            <span>
+              Mix DJ: livello <em>· da una sfumatura pulita a un mix quasi da remix</em>
+            </span>
+            <select value={draft.djLevel} onChange={(e) => setDraft({ ...draft, djLevel: e.target.value as DjLevel })}>
+              {DJ_LEVELS.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label} · {l.help}
+                  {l.id === DEFAULT_DJ_LEVEL ? ' (consigliato)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             <span>
               Mix DJ: velocità massima cambiata <em>· quanto può accelerare o rallentare il brano che entra</em>

@@ -1,4 +1,5 @@
 import type { Playlist } from '../../core/db'
+import { DJ_LEVELS, type DjLevel } from '../../core/djMix'
 import { AiRotationSection } from './AiRotationSection'
 import { useEffect, useState } from 'react'
 import { nextOccurrences } from '../../core/events'
@@ -177,7 +178,9 @@ function actionSummary(a: EventAction, tracks: Map<number, Track>): string {
     case 'voice':
       return `"${a.text.length > 80 ? `${a.text.slice(0, 77)}…` : a.text}"`
     case 'djMix':
-      return a.on ? 'acceso: i cambi automatici a tempo, come un DJ' : 'spento: dissolvenza normale'
+      return a.on
+        ? `acceso${a.level ? ` (${DJ_LEVELS.find((l) => l.id === a.level)?.label ?? a.level})` : ''}: i cambi automatici a tempo, come un DJ`
+        : 'spento: dissolvenza normale'
   }
 }
 
@@ -899,10 +902,26 @@ function ActionForm({
             <button className={`small ${a.on ? 'on' : ''}`} onClick={() => onChange({ ...a, on: true })}>
               Accendi il Mix DJ
             </button>
-            <button className={`small ${!a.on ? 'on' : ''}`} onClick={() => onChange({ ...a, on: false })}>
+            <button className={`small ${!a.on ? 'on' : ''}`} onClick={() => onChange({ type: 'djMix', on: false })}>
               Spegni il Mix DJ
             </button>
           </div>
+          {a.on && (
+            <label>
+              <span>Livello</span>
+              <select
+                value={a.level ?? ''}
+                onChange={(e) => onChange(e.target.value ? { ...a, level: e.target.value as DjLevel } : { type: 'djMix', on: true })}
+              >
+                <option value="">Quello delle impostazioni</option>
+                {DJ_LEVELS.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.label} · {l.help}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="hint">
             Acceso, in automatico i brani si cambiano a tempo come un DJ (sul battito, con lo scambio dei bassi e, se
             serve, un loop). I brani senza ritmo regolare o con tempi troppo diversi usano la dissolvenza normale. Resta

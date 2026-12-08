@@ -102,7 +102,7 @@ export type RemoteEventAction =
   | { type: 'replay'; programId: string; title: string }
   | { type: 'news'; sourceId: string; title: string }
   | { type: 'voice'; text: string }
-  | { type: 'djMix'; on: boolean }
+  | { type: 'djMix'; on: boolean; level?: 'conservativo' | 'morbido' | 'dj' | 'remix' }
 
 export interface RemoteEvent {
   id: number
