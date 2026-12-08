@@ -23,6 +23,8 @@ const PAUSA_MS = 20_000
 /** Misure fuori da questi limiti sono sbagliate (orologio, player bloccato…). */
 const MIN_S = 1
 const MAX_S = 180
+/** Ascoltatori ricordati al massimo (memoria): oltre, le misure nuove si ignorano finché i vecchi scadono. */
+const MAX_ASCOLTATORI = 5000
 
 export interface StatoRitardo {
   /** secondi in uso adesso (arrotondati) */
@@ -117,6 +119,10 @@ export class RitardoHls {
     const t = this.now()
     const prima = this.misure.get(chi)
     if (prima && t - prima.t < PAUSA_MS) return false
+    if (!prima && this.misure.size >= MAX_ASCOLTATORI) {
+      this.pulisci()
+      if (this.misure.size >= MAX_ASCOLTATORI) return false
+    }
     this.misure.set(chi, { s: secondi, t })
     this.pulisci()
     const m = this.mediana()

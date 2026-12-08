@@ -57,6 +57,14 @@ export interface EpisodeRef {
 const KEEP_DAYS = 366
 /** Gli ascolti più corti sono quasi sempre prove dei lettori (TuneIn, Alexa controllano se il flusso c'è). */
 export const MIN_SECONDS = 10
+/**
+ * Limiti contro chi inventa ascolti a raffica cambiando il nome del lettore (audit del 07/12/2026): ascolti aperti
+ * insieme dalla stessa rete (indirizzo accorciato), ascolti scritti in un giorno dalla stessa rete, codici anonimi
+ * ricordati. Valori larghi: una radio con 1000 ascoltatori non li raggiunge.
+ */
+export const MAX_APERTI_PER_RETE = 50
+export const MAX_ASCOLTI_GIORNO_PER_RETE = 1000
+export const MAX_VISITATORI = 300_000
 
 const dayKey = (t: number): string => {
   const d = new Date(t)
@@ -161,6 +169,8 @@ export class Visitors {
   /** Segna il codice come visto; true se è la prima volta (nell'ultimo anno). */
   visit(k: string, t: number): boolean {
     const last = this.seen.get(k)
+    // elenco pieno (qualcuno inventa lettori a raffica): i codici nuovi contano come nuovi ma non si salvano
+    if (last === undefined && this.seen.size >= MAX_VISITATORI) return true
     this.seen.set(k, Math.max(last ?? 0, t))
     this.dirty = true
     return last === undefined || t - last > KEEP_DAYS * 86_400_000
@@ -232,6 +242,8 @@ export class SessionRecorder {
   readonly log: SessionLog
   readonly visitors: Visitors
   private readonly locate: (ip: string) => Place
+  /** ascolti scritti oggi per ogni rete (si azzera a ogni giorno nuovo) */
+  private oggi = { giorno: '', n: new Map<string, number>() }
 
   constructor(dir: string, locate: (ip: string) => Place) {
     this.log = new SessionLog(join(dir, 'sessioni'))
@@ -239,9 +251,20 @@ export class SessionRecorder {
     this.locate = locate
   }
 
+  /** true se la rete può scrivere ancora un ascolto oggi (e lo conta). */
+  private dentroIlGiorno(ipm: string, t: number): boolean {
+    const g = dayKey(t)
+    if (this.oggi.giorno !== g) this.oggi = { giorno: g, n: new Map() }
+    const n = this.oggi.n.get(ipm) ?? 0
+    if (n >= MAX_ASCOLTI_GIORNO_PER_RETE) return false
+    this.oggi.n.set(ipm, n + 1)
+    return true
+  }
+
   record(x: { ip: string; ua: string; start: number; seconds: number; stream: Stream; episode?: EpisodeRef }): Session | null {
     // una puntata conta anche se il lettore l'ha scaricata in pochi secondi (la richiesta è una sola)
     if (!(x.seconds >= MIN_SECONDS) && !x.episode) return null
+    if (!this.dentroIlGiorno(maskIp(x.ip), x.start)) return null
     const ep = x.episode ? { e: x.episode.episodeId, g: x.episode.programId, et: x.episode.title, gt: x.episode.programTitle } : {}
     const ip = maskIp(x.ip)
     // i bot si contano a parte e non entrano tra gli ascoltatori (né tra i nuovi/abituali)
@@ -273,6 +296,19 @@ export class SessionRecorder {
 
 // ---------- ascolti HLS ----------
 
+/** Ascolti aperti per rete (indirizzo accorciato): oltre il massimo i nuovi di quella rete non si aprono. */
+function contaRete(perRete: Map<string, number>, ipm: string): boolean {
+  const n = perRete.get(ipm) ?? 0
+  if (n >= MAX_APERTI_PER_RETE) return false
+  perRete.set(ipm, n + 1)
+  return true
+}
+function toglieRete(perRete: Map<string, number>, ipm: string): void {
+  const n = (perRete.get(ipm) ?? 1) - 1
+  if (n > 0) perRete.set(ipm, n)
+  else perRete.delete(ipm)
+}
+
 /** Un ascolto HLS dura finché il lettore chiede la playlist (ogni ~6 s); dopo 30 s di silenzio è finito. */
 /** Qualità HLS dal nome della playlist (aac_lofi.m3u8 → 64). */
 export function hlsQuality(playlist: string): number | null {
@@ -281,6 +317,7 @@ export function hlsQuality(playlist: string): number | null {
 
 export class HlsSessions {
   private open = new Map<string, { ip: string; ua: string; start: number; last: number; q: number | null }>()
+  private readonly perRete = new Map<string, number>()
   private readonly idleMs: number
 
   constructor(idleMs = 30_000) {
@@ -294,7 +331,7 @@ export class HlsSessions {
     if (o) {
       o.last = now
       if (quality) o.q = quality
-    } else if (this.open.size < 20_000) this.open.set(id, { ip: ipm, ua, start: now, last: now, q: quality })
+    } else if (this.open.size < 20_000 && contaRete(this.perRete, ipm)) this.open.set(id, { ip: ipm, ua, start: now, last: now, q: quality })
   }
 
   /** Ascolti HLS in corso, con la qualità che il lettore sta usando. */
@@ -308,6 +345,7 @@ export class HlsSessions {
     for (const [id, o] of this.open) {
       if (!all && now - o.last <= this.idleMs) continue
       this.open.delete(id)
+      toglieRete(this.perRete, o.ip)
       // l'ultima playlist copre ancora un pezzo da 6 secondi
       out.push({ ip: o.ip, ua: o.ua, start: o.start, seconds: (o.last - o.start) / 1000 + 6, stream: 'hls' as const })
     }
@@ -324,6 +362,7 @@ export class HlsSessions {
  */
 export class EpisodeSessions {
   private open = new Map<string, { ip: string; ua: string; start: number; last: number; episode: EpisodeRef }>()
+  private readonly perRete = new Map<string, number>()
   private readonly idleMs: number
 
   constructor(idleMs = 10 * 60_000) {
@@ -335,7 +374,7 @@ export class EpisodeSessions {
     const id = `${ipm}\n${ua}\n${episode.episodeId}`
     const o = this.open.get(id)
     if (o) o.last = now
-    else if (this.open.size < 20_000) this.open.set(id, { ip: ipm, ua, start: now, last: now, episode })
+    else if (this.open.size < 20_000 && contaRete(this.perRete, ipm)) this.open.set(id, { ip: ipm, ua, start: now, last: now, episode })
   }
 
   /** Ascolti in corso (per l'elenco "chi sta ascoltando adesso"). */
@@ -348,6 +387,7 @@ export class EpisodeSessions {
     for (const [id, o] of this.open) {
       if (!all && now - o.last <= this.idleMs) continue
       this.open.delete(id)
+      toglieRete(this.perRete, o.ip)
       out.push({ ip: o.ip, ua: o.ua, start: o.start, seconds: (o.last - o.start) / 1000, stream: 'puntata' as const, episode: o.episode })
     }
     return out

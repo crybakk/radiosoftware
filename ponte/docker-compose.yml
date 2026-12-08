@@ -3,8 +3,18 @@
 #   ./riavvia.sh           → avvia o aggiorna
 name: radio-ponte
 
+# Registri dei servizi (docker compose logs): al massimo 3 file da 10 MB per servizio. Senza questo limite i
+# registri crescono per sempre e alla lunga riempiono il disco (audit di sicurezza del 07/12/2026).
+x-registri: &registri
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   liquidsoap:
+    <<: *registri
     image: savonet/liquidsoap:v2.3.3
     command: ["liquidsoap", "/cfg/ponte.liq"]
     restart: unless-stopped
@@ -61,6 +71,7 @@ services:
   # oppure http://DOMINIO:8000/radio.mp3 per i lettori che non usano https). La porta 8000 la pubblica
   # Caddy, che blocca /admin in chiaro: l'amministrazione si apre solo da https://DOMINIO/admin/.
   icecast:
+    <<: *registri
     image: libretime/icecast:2.4.4
     restart: unless-stopped
     environment:
@@ -74,6 +85,7 @@ services:
       ICECAST_LOCATION: ${NOME_RADIO:-Radio}
 
   controllo:
+    <<: *registri
     build: ./controllo
     restart: unless-stopped
     env_file: .env
@@ -112,6 +124,7 @@ services:
 
   # HTTPS automatico (Let's Encrypt) per pannello, regia e ascolto: porte 80 e 443
   caddy:
+    <<: *registri
     image: caddy:2.10-alpine
     restart: unless-stopped
     environment:

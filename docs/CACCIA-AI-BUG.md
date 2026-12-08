@@ -260,3 +260,33 @@ Le API riservate rispondono 401 senza accesso; cookie di sessione HttpOnly, Secu
 - `/status-json.xsl` e `/api/nowplaying` mostrano il numero di ascoltatori (servono alla compatibilità con AzuraCast e alle app), anche se il player pubblico non lo mostra.
 - `/admin/` di Icecast è raggiungibile da internet in HTTPS con la sola password, senza limite di tentativi.
 - Il contatore degli ascoltatori HLS si può gonfiare cambiando browser/User-Agent; la cartella delle copertine cresce senza limite (circa 100–200 KB per brano diverso).
+
+---
+
+# Quinto giro – 07/12/2026: parti aperte a tutti dopo il cambio da AzuraCast
+
+Il server è su internet al posto di AzuraCast: controllate soprattutto le parti che chiunque può usare senza password (player e app, titolo in onda e API compatibili con AzuraCast, HLS, misura del ritardo dei player, statistiche degli ascoltatori, puntate, vecchi indirizzi /public e /radio.mp3) e poi accessi (pannello, inviti, ospiti, DJ delle esterne sulla porta delle esterne, app Radio Esterna, Telegram), caricamenti e aggiornamenti. Solo lettura del codice: nessuna prova contro il server in onda. Nessun problema critico o alto.
+
+## Corretti
+
+| Gravità | Problema | Cosa fa adesso |
+|---|---|---|
+| Medio | Chiunque poteva mandare misure del ritardo HLS inventate, cambiando il nome del lettore a ogni richiesta: così spostava l'ora detta dagli annunci (fino a 3 minuti) e riempiva la memoria del server. | Valgono solo le misure dei player che stanno ascoltando in HLS, una per indirizzo; elenco con un massimo. |
+| Medio | Con richieste inventate (nome del lettore diverso ogni volta) si potevano scrivere senza fine ascolti finti: file delle statistiche sempre più grandi, elenco dei "visitatori" salvato ogni minuto sempre più lento, numeri falsati. | Massimo di ascolti aperti insieme e di ascolti scritti al giorno per ogni rete, massimo di lettori diversi per indirizzo nel conteggio HLS, elenco dei visitatori con un tetto. Chiude anche il punto lasciato aperto il 19/11 ("contatore HLS gonfiabile"). |
+| Medio | I registri dei servizi (docker compose logs) non avevano limite: col tempo, o con richieste fatte apposta, potevano riempire il disco. | Al massimo 3 file da 10 MB per servizio. Le righe "api sconosciuta" (che chiunque può far scrivere) sono al massimo 30 al minuto. |
+| Basso | Il titolo in onda in diretta (SSE, per le app) accettava collegamenti senza limite. | Al massimo 20 per indirizzo e 2000 in tutto. |
+| Basso | Con IPv6 il limite dei tentativi sbagliati (pannello, link d'invito, attivazione, DJ, ospiti) si aggirava cambiando indirizzo; l'elenco dei DJ bloccati si svuotava tutto oltre 1000 indirizzi. | Si conta la rete /64 intera; si tolgono solo i blocchi scaduti. |
+| Basso | cross-spawn (usato da node-llama-cpp della regia) aveva una falla nota su Windows. | Aggiornato alla 7.1.2. |
+
+## Verificato (a posto)
+
+Accesso al pannello con limite di tentativi e stesso tempo di risposta per nomi esistenti e no; cookie HttpOnly/SameSite=Strict; link d'invito e degli ospiti casuali e a scadenza; token della regia e della Radio Esterna lunghi e confrontati in modo sicuro; DJ delle esterne con password casuali (scrypt) e blocco dopo 10 errori; Telegram risponde solo alla chat configurata; nessun comando lanciato attraverso una shell; percorsi dei file controllati; caricamenti con limite di dimensione; pagine con Content-Security-Policy; nessuna chiave segreta nel repository (né nella storia); aggiornamenti del server controllati con l'impronta SHA-256; app Electron isolate (sandbox, niente navigazione, link solo http/https).
+
+## Da sapere (non toccati)
+
+- Le puntate si possono scaricare intere da chi conosce l'indirizzo (come su AzuraCast: il lettore audio ne ha bisogno). "inline" chiede al browser di suonarle, non di salvarle, ma non lo impedisce.
+- `/admin/` di Icecast resta raggiungibile in HTTPS con la sola password (24 caratteri casuali: non indovinabile in pratica).
+- HSTS non attivo: con HSTS i browser non aprirebbero più `http://...:8000/radio.mp3`, che serve ai lettori vecchi.
+- Gli aggiornamenti (regia, server, Radio Esterna) si fidano di ciò che è pubblicato sulle release di GitHub: proteggere l'account GitHub con la verifica in due passaggi è la difesa più importante.
+- tar 7.5 (solo dentro gli strumenti di compilazione di node-llama-cpp, non usato dalla regia mentre funziona) ha falle note senza versione corretta compatibile.
+- La cartella delle copertine cresce ancora senza limite.

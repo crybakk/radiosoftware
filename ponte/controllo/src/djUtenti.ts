@@ -11,6 +11,7 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { promisify } from 'node:util'
+import { indirizzoLimite } from './limiti.ts'
 import { sameSecret } from './users.ts'
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: string, keylen: number) => Promise<Buffer>
@@ -120,7 +121,9 @@ export class DjUsers {
   }
 
   /** Collegamento dall'app: nome del DJ se va bene (stringa vuota per il vecchio utente unico), altrimenti null. */
-  async check(user: string, password: string, address = ''): Promise<string | null> {
+  async check(user: string, password: string, indirizzo = ''): Promise<string | null> {
+    // IPv6: la rete /64 intera (audit del 07/12/2026), se no basterebbe cambiare indirizzo a ogni tentativo
+    const address = indirizzoLimite(indirizzo)
     const t = this.now()
     const f = this.fails.get(address)
     if (f && f.count >= MAX_TENTATIVI && t - f.since < BLOCCO_MS) return null
@@ -142,7 +145,8 @@ export class DjUsers {
       const cur = f && t - f.since < BLOCCO_MS ? f : { count: 0, since: t }
       cur.count++
       this.fails.set(address, cur)
-      if (this.fails.size > 1000) this.fails.clear()
+      // elenco troppo lungo: si tolgono i blocchi scaduti (non tutti, se no chi tenta da tanti indirizzi ripartirebbe da zero)
+      if (this.fails.size > 5000) for (const [k, v] of this.fails) if (t - v.since >= BLOCCO_MS) this.fails.delete(k)
       return null
     }
     this.fails.delete(address)

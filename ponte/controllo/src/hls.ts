@@ -8,30 +8,59 @@ import { createHash } from 'node:crypto'
 import { isBot } from './bot.ts'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { PerIndirizzo } from './limiti.ts'
 
 /** Dopo quanto senza richieste un ascoltatore HLS non si conta più (la playlist si rilegge ogni ~6 s). */
 const ATTIVO_MS = 30_000
 
+/**
+ * Lettori diversi (nomi del lettore diversi) contati al massimo per lo stesso indirizzo: una famiglia o un ufficio
+ * ne hanno pochi; chi cambia il nome a ogni richiesta per gonfiare il numero si ferma qui (audit del 07/12/2026).
+ */
+export const MAX_LETTORI_PER_INDIRIZZO = 10
+
 /** Ascoltatori HLS: uno per indirizzo e browser, finché richiedono la playlist. */
 export class HlsListeners {
-  private seen = new Map<string, number>()
+  private seen = new Map<string, { at: number; ip: string }>()
+  private readonly perIp = new PerIndirizzo(MAX_LETTORI_PER_INDIRIZZO)
   private readonly now: () => number
 
   constructor(now: () => number = Date.now) {
     this.now = now
   }
 
+  private key(ip: string, userAgent: string): string {
+    return createHash('sha1').update(`${ip}\n${userAgent}`).digest('hex')
+  }
+
   hit(ip: string, userAgent: string): void {
     // i bot non sono ascoltatori
     if (isBot(userAgent)) return
-    const k = createHash('sha1').update(`${ip}\n${userAgent}`).digest('hex')
-    this.seen.set(k, this.now())
+    const k = this.key(ip, userAgent)
+    const o = this.seen.get(k)
+    if (o) {
+      o.at = this.now()
+      return
+    }
+    if (this.perIp.quante(ip) >= MAX_LETTORI_PER_INDIRIZZO) this.prune()
+    if (!this.perIp.prendi(ip)) return
+    this.seen.set(k, { at: this.now(), ip })
     if (this.seen.size > 50_000) this.prune()
+  }
+
+  /** true se questo lettore ha chiesto la playlist negli ultimi 30 secondi (sta ascoltando in HLS). */
+  ascolta(ip: string, userAgent: string): boolean {
+    const o = this.seen.get(this.key(ip, userAgent))
+    return !!o && this.now() - o.at <= ATTIVO_MS
   }
 
   private prune(): void {
     const t = this.now()
-    for (const [k, at] of this.seen) if (t - at > ATTIVO_MS) this.seen.delete(k)
+    for (const [k, o] of this.seen) {
+      if (t - o.at <= ATTIVO_MS) continue
+      this.seen.delete(k)
+      this.perIp.togli(o.ip)
+    }
   }
 
   count(): number {
