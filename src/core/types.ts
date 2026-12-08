@@ -1,5 +1,5 @@
 import type { DjAnalysis } from './djAnalysis'
-import type { MixStyle } from './djMix'
+import type { DjLevel, MixStyle } from './djMix'
 /** Tipo di elemento audio: decide come viene usato in rotazione e nella cartwall. */
 import type { NewsSource } from './news'
 import { DEFAULT_VOICE, type VoiceSettings } from '../../ponte/controllo/src/annunci.ts'
@@ -89,6 +89,8 @@ export interface Settings {
   djMaxStretch: number
   /** Passaggi che il Mix DJ può usare (mix lungo, filtro, eco…). */
   djStyles: MixStyle[]
+  /** Livello del Mix DJ: conservativo, morbido, dj, remix. */
+  djLevel: DjLevel
   /** Collegamento con il server ponte (invio del programma, allarmi, backup). */
   ponte: PonteSettings
   /** Fonti dei notiziari (feed dei podcast o link diretti). */
@@ -208,6 +210,7 @@ export const DEFAULT_SETTINGS: Settings = {
   djMix: false,
   djMaxStretch: 0.06,
   djStyles: ['blend', 'filter', 'echo', 'reverb', 'cut', 'roll', 'brake', 'spinback'],
+  djLevel: 'dj',
   ponte: DEFAULT_PONTE,
   news: [],
   voice: DEFAULT_VOICE,
@@ -261,7 +264,7 @@ export type EventAction =
   /** Annuncio con la voce sintetica: testo con le parti che si riempiono da sole ({ora}, {brano}, ...). */
   | { type: 'voice'; text: string }
   /** Mix DJ acceso o spento per i cambi automatici (resta così fino al prossimo evento che lo cambia). */
-  | { type: 'djMix'; on: boolean }
+  | { type: 'djMix'; on: boolean; /** Livello da usare da qui in poi (assente = resta quello di prima). */ level?: DjLevel }
 
 export const ACTION_LABELS: Record<EventAction['type'], string> = {
   play: 'Brano',

@@ -1,4 +1,4 @@
-import { DEFAULT_MAX_STRETCH, describePlan, isShowy, planTransition, type MixDecision, type MixPlan, type MixStyle } from './djMix'
+import { DEFAULT_MAX_STRETCH, describePlan, isBreak, isShowy, planTransition, type DjLevel, type MixDecision, type MixPlan, type MixStyle } from './djMix'
 import { dueEvents } from './events'
 import { airTime } from './rotation'
 import { gainForTrack, type QueueItem, type ScheduledEvent, type Track } from './types'
@@ -71,6 +71,8 @@ export interface PlayoutOptions {
   djMaxStretch?: number
   /** Passaggi permessi nel Mix DJ (assente = tutti). */
   djStyles?: MixStyle[]
+  /** Livello del Mix DJ, da conservativo a remix (assente = "dj"). */
+  djLevel?: DjLevel
 }
 
 /** Stato del Mix DJ per l'interfaccia. */
@@ -321,14 +323,15 @@ export class PlayoutEngine {
       if (dj?.ok && pos >= dj.plan.aStart - djLeadSeconds(dj.plan)) {
         cur.mixTriggered = true
         await this.startDjMix(cur, dj.plan)
-      } else if (!dj?.ok && pos >= this.mixPoint(cur.item.track)) {
+      } else if (!dj?.ok && pos >= this.mixPoint(cur.item.track, this.queue[0]?.track)) {
         cur.mixTriggered = true
         if (this.mode === 'auto' || this.queue[0]?.origin === 'event') {
           // un cambio senza effetti conta per il prossimo passaggio vistoso del Mix DJ
           if (this.djWanted()) this.djSinceShowy++
+          const toBreak = !!this.queue[0] && isBreak(this.queue[0].track)
           await this.startNext()
           // sfumatura incrociata: la canzone che esce sfuma fino alla sua fine mentre entra la successiva
-          if (cur.item.track.kind === 'music' && this.current() !== cur) {
+          if (cur.item.track.kind === 'music' && !toBreak && this.current() !== cur) {
             this.fade(cur, Math.max(0.5, this.endPoint(cur.item.track) - cur.player.position()))
           }
         }
@@ -369,7 +372,7 @@ export class PlayoutEngine {
           origin: s.item.origin,
           position: pos,
           remaining: Math.max(0, this.endPoint(s.item.track) - pos),
-          toMix: Math.max(0, (s === cur && djNow?.ok ? djNow.plan.aStart : this.mixPoint(s.item.track)) - pos),
+          toMix: Math.max(0, (s === cur && djNow?.ok ? djNow.plan.aStart : this.mixPoint(s.item.track, s === cur ? this.queue[0]?.track : undefined)) - pos),
           fading: s.fading || !!s.mixingOut
         }
       }),
@@ -489,7 +492,8 @@ export class PlayoutEngine {
       allowed: this.options.djStyles,
       force: this.djOnce ? this.djStyle : null,
       sinceShowy: this.djSinceShowy,
-      last: this.djLast
+      last: this.djLast,
+      level: this.options.djLevel
     })
     // il punto del mix è già passato (Mix DJ chiesto all'ultimo momento): cambio normale
     if (d.ok && cur.player.position() > d.plan.aStart - 0.5) return { ok: false, reason: 'chiesto troppo tardi per questo brano' }
@@ -546,9 +550,11 @@ export class PlayoutEngine {
   /**
    * Dove parte il brano successivo. Le canzoni si sovrappongono sempre almeno MIN_MUSIC_OVERLAP_SECONDS, anche
    * quelle che finiscono secche (punto di mix = fine) o non ancora analizzate: niente "una in coda all'altra".
+   * Jingle e spot invece non si sovrappongono mai: entrano a brano finito e il brano dopo aspetta la loro fine.
    */
-  private mixPoint(t: Track): number {
+  private mixPoint(t: Track, next?: Track): number {
     const end = this.endPoint(t)
+    if (isBreak(t) || (next && isBreak(next))) return end
     const at = t.mixPoint > t.cueIn ? t.mixPoint : end
     if (t.kind !== 'music') return at
     return Math.max(t.cueIn, Math.min(at, end - MIN_MUSIC_OVERLAP_SECONDS))
@@ -576,7 +582,7 @@ export class PlayoutEngine {
     let t = now
     if (cur) {
       const dj = cur.mixTriggered ? null : this.djPlan(cur)
-      const at = dj?.ok ? dj.plan.aStart : this.mixPoint(cur.item.track)
+      const at = dj?.ok ? dj.plan.aStart : this.mixPoint(cur.item.track, this.queue[0]?.track)
       t += Math.max(0, at - cur.player.position()) * 1000
     }
     const out = this.queue.map((q) => {

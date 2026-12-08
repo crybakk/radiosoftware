@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { Worker } from 'node:worker_threads'
 import type { DjAnalysis } from '../core/djAnalysis'
-import type { DjJob } from './djWorker'
+import type { DjJob, DjWorkerData } from './djWorker'
 
 /** Frequenza di campionamento usata da Essentia per ritmo e tonalità. */
 export const DJ_SAMPLE_RATE = 44100
@@ -46,7 +46,13 @@ export class DjAnalyzer {
   private jobs = 0
   private nextId = 1
 
-  constructor(private workerUrl: URL) {}
+  private warned = new Set<string>()
+
+  constructor(
+    private workerUrl: URL,
+    private modelPath = '',
+    private onWarning: (text: string) => void = () => {}
+  ) {}
 
   async analyze(signal: Float32Array, cueIn: number, cueOut: number, timeoutMs = 120_000): Promise<DjAnalysis> {
     if (!this.worker || this.jobs >= RESTART_EVERY) this.restart()
@@ -90,6 +96,13 @@ export class DjAnalyzer {
   private restart(): void {
     this.close()
     this.jobs = 0
-    this.worker = new Worker(this.workerUrl)
+    const data: DjWorkerData = { modelPath: this.modelPath }
+    this.worker = new Worker(this.workerUrl, { workerData: data })
+    // avvisi del thread (modello dei battiti mancante o non caricabile): una volta sola per testo
+    this.worker.on('message', (m: { warning?: string }) => {
+      if (!m.warning || this.warned.has(m.warning)) return
+      this.warned.add(m.warning)
+      this.onWarning(m.warning)
+    })
   }
 }

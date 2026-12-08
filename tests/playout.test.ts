@@ -110,6 +110,28 @@ describe('motore di messa in onda', () => {
     expect(backend.players[0].fadingFor).toBeNull()
   })
 
+  it('jingle e spot non si mixano: entrano a brano finito, anche se il brano ha il punto di mix prima', async () => {
+    for (const kind of ['jingle', 'spot'] as const) {
+      const { engine, backend, run } = setup()
+      engine.enqueue(makeTrack({ cueIn: 0, mixPoint: 20, cueOut: 30, duration: 30 }))
+      engine.enqueue(makeTrack({ kind, cueIn: 0, mixPoint: 5, cueOut: 10, duration: 10 }))
+      engine.enqueue(makeTrack({ artist: 'dopo' }))
+      engine.setMode('auto')
+      await engine.play()
+      await run(28)
+      expect(backend.players).toHaveLength(1)
+      await run(3)
+      expect(backend.players).toHaveLength(2)
+      // il brano non sfuma sopra il jingle: è già finito
+      expect(backend.players[0].fadingFor ?? 0).toBeLessThanOrEqual(0.5)
+      // il brano dopo aspetta la fine del jingle, non il suo punto di mix
+      await run(8)
+      expect(backend.players).toHaveLength(2)
+      await run(3)
+      expect(backend.players).toHaveLength(3)
+    }
+  })
+
   it('applica il guadagno di livellamento', async () => {
     const { engine, backend } = setup()
     engine.enqueue(makeTrack({ loudness: -10 }))
@@ -180,7 +202,9 @@ describe('motore di messa in onda', () => {
     await run(5)
     expect(engine.snapshot().onAir[0].track.id).toBe(pool[0].id)
     expect(engine.snapshot().queue[0].track.id).toBe(jingle.id)
-    await run(16) // il brano arriva al punto di mix (20 s): parte l'evento anche se in manuale
+    await run(16) // il brano arriva al punto di mix (20 s): il jingle dell'evento aspetta la fine del brano
+    expect(backend.players.at(-1)!.track.id).toBe(pool[0].id)
+    await run(5) // il brano è finito (24 s): parte il jingle dell'evento anche se in manuale
     expect(backend.players.at(-1)!.track.id).toBe(jingle.id)
   })
 

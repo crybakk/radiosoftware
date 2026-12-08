@@ -23,6 +23,13 @@ const EV_ACTIONS = {
   djMix: 'Mix DJ',
   command: 'Comando esterno'
 }
+/** Livelli del Mix DJ (come DJ_LEVELS della regia). */
+const DJ_LIVELLI = [
+  ['conservativo', 'Conservativo'],
+  ['morbido', 'Morbido'],
+  ['dj', 'DJ'],
+  ['remix', 'Remix']
+]
 let evInfo = null
 let evDraft = null
 let evTracks = new Map()
@@ -132,7 +139,7 @@ function evActionText(a) {
     case 'voice':
       return `"${a.text.length > 80 ? `${a.text.slice(0, 77)}…` : a.text}"`
     case 'djMix':
-      return a.on ? 'acceso' : 'spento'
+      return a.on ? `acceso${a.level ? ` (${DJ_LIVELLI.find(([id]) => id === a.level)?.[1] ?? a.level})` : ''}` : 'spento'
     default:
       return ''
   }
@@ -479,7 +486,16 @@ function evActionFields(a) {
     case 'mode':
       return [evField('Modalità', evSelect([['auto', 'Automatico'], ['manual', 'Manuale']], a.mode), (i) => (a.mode = i.value))]
     case 'djMix':
-      return [evField('Mix DJ', evSelect([['1', 'Acceso'], ['0', 'Spento']], a.on ? '1' : '0'), (i) => (a.on = i.value === '1'))]
+      return [
+        evField('Mix DJ', evSelect([['1', 'Acceso'], ['0', 'Spento']], a.on ? '1' : '0'), (i) => {
+          a.on = i.value === '1'
+          if (!a.on) delete a.level
+        }),
+        evField('Livello (se acceso)', evSelect([['', 'Quello delle impostazioni della regia'], ...DJ_LIVELLI], a.level ?? ''), (i) => {
+          if (i.value && a.on) a.level = i.value
+          else delete a.level
+        })
+      ]
     case 'voice':
       return [evField('Testo ({ora}, {brano}, {artista}, {radio}…)', Object.assign(el('textarea'), { value: a.text, rows: 2, maxLength: 3000 }), (i) => (a.text = i.value))]
     case 'news': {

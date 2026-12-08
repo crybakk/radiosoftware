@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { DJ_ANALYSIS_VERSION, type DjAnalysis } from './djAnalysis'
+import { isDjLevel } from './djMix'
 import { CUE_ANALYSIS_VERSION } from './musicBounds'
 import { resolve } from 'node:path'
 import { chiaveDoppione, copiaDaTenere, motivoNonRadiofonico } from './pulizia'
@@ -540,6 +541,7 @@ export class RadioDb {
     out.ponte = { ...DEFAULT_PONTE, ...(out.ponte && typeof out.ponte === 'object' ? out.ponte : {}) }
     if (out.playoutMode !== 'auto') out.playoutMode = 'manual'
     if (!Array.isArray(out.djStyles)) out.djStyles = [...DEFAULT_SETTINGS.djStyles]
+    if (!isDjLevel(out.djLevel)) out.djLevel = DEFAULT_SETTINGS.djLevel
     return out
   }
 

@@ -236,8 +236,8 @@ describe('tipi di passaggio', () => {
     // forzato: vale anche se escluso, ma il mix a tempo resta impossibile con tempi lontani
     expect((planTransition(djTrack(), b, { force: 'spinback', allowed: [] }) as { plan: MixPlan }).plan.style).toBe('spinback')
     expect(planTransition(djTrack(), b, { force: 'filter' })).toMatchObject({ ok: false, reason: /Filtro non possibile/ })
-    // jingle e brani senza analisi: dissolvenza normale
-    expect(planTransition(djTrack(), djTrack({ t: { kind: 'jingle' } })).ok).toBe(false)
+    // jingle (quando non tocca a un effetto) e brani senza analisi: dissolvenza normale
+    expect(planTransition(djTrack(), djTrack({ t: { kind: 'jingle' } }), { sinceShowy: 0 }).ok).toBe(false)
     expect(planTransition(makeTrack(), djTrack()).ok).toBe(false)
   })
 })

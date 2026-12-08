@@ -34,8 +34,9 @@ export interface DjAnalysis {
  * Versione dell'analisi DJ: i brani analizzati con una versione precedente vengono rianalizzati in background.
  * 3: con la 2 nella regia installata il thread di analisi non partiva (file mancante) e ogni brano risultava
  * "senza ritmo regolare": si rifà tutto.
+ * 4: battiti e "uno" dalla piccola AI Beat This! (vedi beatThis.ts) al posto delle regole fisse.
  */
-export const DJ_ANALYSIS_VERSION = 3
+export const DJ_ANALYSIS_VERSION = 4
 
 /** Sotto questa affidabilità della griglia il brano non si mixa sul battito. */
 export const MIN_GRID_CONFIDENCE = 0.6
@@ -367,47 +368,76 @@ const CHROMA_HOP = 4096
  * Analizza l'audio (mono, float, `sampleRate` Hz) tra `cueIn` e `cueOut`.
  * Circa 2-3 secondi per un brano di 4 minuti.
  */
-export function analyzeDjSignal(e: EssentiaLike, signal: Float32Array, sampleRate: number, cueIn: number, cueOut: number): DjAnalysis {
+export function analyzeDjSignal(
+  e: EssentiaLike,
+  signal: Float32Array,
+  sampleRate: number,
+  cueIn: number,
+  cueOut: number,
+  /** Battiti e "uno" trovati dalla piccola AI (Beat This!): se ci sono valgono al posto di quelli di Essentia. */
+  ai?: { beats: number[]; downbeats: number[] } | null
+): DjAnalysis {
   const duration = signal.length / sampleRate
   const end = cueOut > cueIn ? Math.min(cueOut, duration) : duration
   const start = Math.max(0, Math.min(cueIn, end))
   const vec = e.arrayToVector(signal)
   freeLater(vec)
-  const rhythm = e.RhythmExtractor2013(vec, 208, 'degara', 40)
-  const ticks = Array.from(e.vectorToArray(rhythm.ticks))
-  freeLater(rhythm.ticks)
   const key = e.KeyExtractor(vec)
   const dance = e.Danceability(vec).danceability
 
-  const grid = fitGrid(ticks, start, end)
-  // a volte i battiti trovati cadono sui controtempi (charleston): la cassa sta sul battito vero
-  if (grid.bpm > 0) {
-    const half = 30 / grid.bpm
-    const on = sampleBeats(grid.firstBeat, 60 / grid.bpm, end)
-    const off = sampleBeats(grid.firstBeat + half, 60 / grid.bpm, end)
-    const bOn = mean(beatBass(signal, sampleRate, on, 60 / grid.bpm))
-    const bOff = mean(beatBass(signal, sampleRate, off, 60 / grid.bpm))
-    if (bOff > bOn * 1.25) {
-      const shifted = grid.firstBeat + half
-      grid.firstBeat = round(shifted - 2 * half >= start ? shifted - 2 * half : shifted, 3)
+  const fromAi = ai ? aiBeats(ai, start, end) : null
+  let bpm: number
+  let confidence: number
+  let follow: boolean
+  let beatSec: number
+  let beatTimes: number[]
+  let firstDownbeat: number
+  let downbeats: number[]
+  let usable: boolean
+  if (fromAi) {
+    bpm = fromAi.bpm
+    confidence = fromAi.confidence
+    usable = confidence >= MIN_GRID_CONFIDENCE
+    follow = true
+    beatSec = 60 / bpm
+    beatTimes = fromAi.beats
+    downbeats = fromAi.downbeats
+    firstDownbeat = downbeats[0]
+  } else {
+    const rhythm = e.RhythmExtractor2013(vec, 208, 'degara', 40)
+    const ticks = Array.from(e.vectorToArray(rhythm.ticks))
+    freeLater(rhythm.ticks)
+    const grid = fitGrid(ticks, start, end)
+    // a volte i battiti trovati cadono sui controtempi (charleston): la cassa sta sul battito vero
+    if (grid.bpm > 0) {
+      const half = 30 / grid.bpm
+      const on = sampleBeats(grid.firstBeat, 60 / grid.bpm, end)
+      const off = sampleBeats(grid.firstBeat + half, 60 / grid.bpm, end)
+      const bOn = mean(beatBass(signal, sampleRate, on, 60 / grid.bpm))
+      const bOff = mean(beatBass(signal, sampleRate, off, 60 / grid.bpm))
+      if (bOff > bOn * 1.25) {
+        const shifted = grid.firstBeat + half
+        grid.firstBeat = round(shifted - 2 * half >= start ? shifted - 2 * half : shifted, 3)
+      }
     }
-  }
-  // battiti seguiti uno a uno: la griglia fissa va bene solo per i brani fatti con il metronomo
-  const tracked = trackBeats(ticks, grid, start, end)
-  const follow = tracked.beats.length >= 16 && tracked.confidence >= grid.confidence - 0.05
-  const confidence = follow ? tracked.confidence : grid.confidence
-  const usable = grid.bpm > 0 && confidence >= MIN_GRID_CONFIDENCE
-  const beatSec = grid.bpm > 0 ? 60 / grid.bpm : 0.5
-  const beatTimes = follow ? tracked.beats.filter((t) => t < end) : sampleBeats(grid.firstBeat, beatSec, end)
+    // battiti seguiti uno a uno: la griglia fissa va bene solo per i brani fatti con il metronomo
+    const tracked = trackBeats(ticks, grid, start, end)
+    follow = tracked.beats.length >= 16 && tracked.confidence >= grid.confidence - 0.05
+    confidence = follow ? tracked.confidence : grid.confidence
+    usable = grid.bpm > 0 && confidence >= MIN_GRID_CONFIDENCE
+    bpm = grid.bpm
+    beatSec = grid.bpm > 0 ? 60 / grid.bpm : 0.5
+    beatTimes = follow ? tracked.beats.filter((t) => t < end) : sampleBeats(grid.firstBeat, beatSec, end)
 
-  // per ogni battito: novità armonica (cambio di accordo) e forza dei bassi
-  const chroma = beatChroma(e, signal, sampleRate, beatTimes)
-  const novelty = chroma.map((c, i) => (i === 0 ? 0 : 1 - cosine(c, chroma[i - 1])))
-  const bass = beatBass(signal, sampleRate, beatTimes, beatSec)
-  const phase = usable ? chooseDownbeat(novelty, bass) : 0
-  const firstDownbeat = beatTimes[phase] ?? start
-  const downbeats: number[] = []
-  for (let i = phase; i < beatTimes.length; i += 4) downbeats.push(round(beatTimes[i], 3))
+    // per ogni battito: novità armonica (cambio di accordo) e forza dei bassi
+    const chroma = beatChroma(e, signal, sampleRate, beatTimes)
+    const novelty = chroma.map((c, i) => (i === 0 ? 0 : 1 - cosine(c, chroma[i - 1])))
+    const bass = beatBass(signal, sampleRate, beatTimes, beatSec)
+    const phase = usable ? chooseDownbeat(novelty, bass) : 0
+    firstDownbeat = beatTimes[phase] ?? start
+    downbeats = []
+    for (let i = phase; i < beatTimes.length; i += 4) downbeats.push(round(beatTimes[i], 3))
+  }
 
   const barSec = beatSec * 4
   const barEnergy: number[] = []
@@ -422,15 +452,69 @@ export function analyzeDjSignal(e: EssentiaLike, signal: Float32Array, sampleRat
 
   freeAll()
   return {
-    bpm: usable ? grid.bpm : 0,
+    bpm: usable ? round(bpm, 2) : 0,
     firstDownbeat: round(firstDownbeat, 3),
     gridConfidence: confidence,
     key: key.strength > 0.3 ? camelot(key.key, key.scale) : '',
-    energy: energyScore(dance, grid.bpm, fullRatio),
+    energy: energyScore(dance, bpm, fullRatio),
     introEnd: usable ? sections.introEnd : round(start, 3),
     outroStart: usable ? sections.outroStart : round(end, 3),
     ...(usable && follow ? { downbeats } : {})
   }
+}
+
+/**
+ * Dai battiti e dagli "uno" della piccola AI alla griglia del brano:
+ * - BPM dalla distanza tipica tra i battiti, affidabilità = quanti battiti cadono dove ci si aspetta (±8%);
+ * - "uno" ripuliti: quelli a meno di 3 battiti dal precedente sono doppioni e si scartano; nei buchi lunghi
+ *   (8, 12… battiti) si aggiunge un "uno" ogni 4 battiti; le battute "storte" (2, 3, 5, 6 battiti) restano come sono,
+ *   così il mix segue il brano vero invece di una regola fissa.
+ * null se l'AI ha trovato troppo pochi battiti (si usa Essentia).
+ */
+export function aiBeats(
+  ai: { beats: number[]; downbeats: number[] },
+  start: number,
+  end: number
+): { bpm: number; confidence: number; beats: number[]; downbeats: number[] } | null {
+  const beats = ai.beats.filter((t) => t >= start - 0.02 && t <= end)
+  if (beats.length < 16) return null
+  const ibi = beats.slice(1).map((t, i) => t - beats[i])
+  const typical = median(ibi)
+  if (!(typical > 0.2 && typical < 2)) return null
+  let regular = 0
+  for (let i = 0; i < ibi.length; i++) {
+    const local = median(ibi.slice(Math.max(0, i - 4), i + 5))
+    if (Math.abs(ibi[i] - local) <= 0.08 * local) regular++
+  }
+  const confidence = round(regular / ibi.length, 3)
+  // indice del battito più vicino a ogni "uno"
+  const idx: number[] = []
+  let k = 0
+  for (const d of ai.downbeats) {
+    if (d < start - 0.02 || d > end) continue
+    while (k + 1 < beats.length && Math.abs(beats[k + 1] - d) <= Math.abs(beats[k] - d)) k++
+    if (Math.abs(beats[k] - d) > typical / 2) continue
+    if (!idx.length || k - idx[idx.length - 1] >= 3) idx.push(k)
+  }
+  let barIdx: number[]
+  if (idx.length >= 2) {
+    barIdx = []
+    // prima del primo "uno" trovato: si torna indietro di 4 in 4
+    for (let i = idx[0] % 4; i < idx[0]; i += 4) barIdx.push(i)
+    for (let j = 0; j < idx.length; j++) {
+      barIdx.push(idx[j])
+      const next = j + 1 < idx.length ? idx[j + 1] : beats.length
+      const gap = next - idx[j]
+      // buchi lunghi: un "uno" ogni 4 battiti (anche in fondo al brano)
+      if (gap >= 8 || j + 1 === idx.length) for (let i = idx[j] + 4; i + (j + 1 < idx.length ? 2 : 0) < next; i += 4) barIdx.push(i)
+    }
+  } else {
+    // l'AI non ha trovato gli "uno": uno ogni 4 battiti dal primo
+    barIdx = []
+    for (let i = 0; i < beats.length; i += 4) barIdx.push(i)
+  }
+  const downbeats = barIdx.filter((i, n) => i < beats.length && (n === 0 || i > barIdx[n - 1])).map((i) => round(beats[i], 3))
+  return { bpm: 60 / typical, confidence, beats: beats.map((t) => round(t, 3)), downbeats }
 }
 
 function beatChroma(e: EssentiaLike, signal: Float32Array, sr: number, beats: number[]): number[][] {

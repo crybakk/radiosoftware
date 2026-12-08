@@ -13,7 +13,32 @@
  * Qui c'è solo il piano (numeri): l'audio lo fa la regia.
  */
 import { foldBpm, keysCompatible, MIN_GRID_CONFIDENCE, PHRASE_BARS } from './djAnalysis'
+import { genresCompatible } from './genreFamily'
 import type { Track } from './types'
+
+/**
+ * Livello del Mix DJ, da scegliere in regia (anche per fascia negli eventi):
+ * - conservativo: mai a tempo, solo la sfumatura pulita;
+ * - morbido: mix a tempo di 8 battute (mix lungo o filtro), niente effetti;
+ * - dj: mix di 8 o 16 battute, loop, filtro e un effetto vistoso ogni 4 cambi;
+ * - remix: mix lunghi (16 o 32 battute), loop, effetti più spesso (uno ogni 2 cambi).
+ */
+export type DjLevel = 'conservativo' | 'morbido' | 'dj' | 'remix'
+export const DEFAULT_DJ_LEVEL: DjLevel = 'dj'
+export const DJ_LEVELS: { id: DjLevel; label: string; help: string }[] = [
+  { id: 'conservativo', label: 'Conservativo', help: 'sfumatura pulita tra fine e inizio, senza cambiare il tempo' },
+  { id: 'morbido', label: 'Morbido', help: 'mix a tempo di 8 battute con lo scambio dei bassi, niente effetti' },
+  { id: 'dj', label: 'DJ', help: 'mix di 8 o 16 battute, loop, filtro e ogni tanto un effetto' },
+  { id: 'remix', label: 'Remix', help: 'mix lunghi fino a 32 battute, loop ed effetti più spesso' }
+]
+export function isDjLevel(v: unknown): v is DjLevel {
+  return typeof v === 'string' && DJ_LEVELS.some((l) => l.id === v)
+}
+
+/** Jingle e spot non si mixano mai: entrano a brano finito (o dopo l'effetto d'uscita) e il brano dopo aspetta la loro fine. */
+export function isBreak(t: Pick<Track, 'kind'>): boolean {
+  return t.kind === 'jingle' || t.kind === 'spot'
+}
 
 /** Variazione massima di velocità del brano che entra (6% = circa un semitono se non si correggesse). */
 export const DEFAULT_MAX_STRETCH = 0.06
@@ -144,8 +169,9 @@ export function barGrid(d: NonNullable<Track['dj']>): BarGrid {
 }
 
 /** Il piano del mix da A a B, oppure il motivo per cui si usa la dissolvenza normale. */
-export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH): MixDecision {
+export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH, level: DjLevel = DEFAULT_DJ_LEVEL): MixDecision {
   if (a.kind !== 'music' || b.kind !== 'music') return { ok: false, reason: 'non è musica' }
+  if (!genresCompatible(a, b)) return { ok: false, reason: 'generi lontani, sfumatura pulita' }
   const da = a.dj
   const db = b.dj
   if (!da || !db) return { ok: false, reason: 'analisi DJ non ancora fatta' }
@@ -165,7 +191,8 @@ export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH): M
 
   // lunghezza del mix: l'intro di B se è lunga, altrimenti 8 battute (contate in battute di A)
   const introBarsB = gb.index(db.introEnd) / bPerA
-  const bars = introBarsB >= 16 ? 16 : PHRASE_BARS
+  const bars =
+    level === 'morbido' ? PHRASE_BARS : level === 'remix' ? (introBarsB >= 32 ? 32 : 16) : introBarsB >= 16 ? 16 : PHRASE_BARS
   if (gb.time(Math.ceil(bars * bPerA)) > endB) return { ok: false, reason: `"${b.title}" è troppo corto` }
 
   // l'outro di A comincia a inizio frase; le battute "sicure" sono quelle che finiscono prima della fine dell'audio
@@ -285,7 +312,7 @@ function introBars(b: Track): number | null {
 
 /** Piano di un passaggio che non mette i brani a tempo: conta solo la griglia di A. */
 export function planExit(a: Track, b: Track, style: Exclude<MixStyle, 'blend' | 'filter'>): MixDecision {
-  if (a.kind !== 'music' || b.kind !== 'music') return { ok: false, reason: 'non è musica' }
+  if (a.kind !== 'music' || (b.kind !== 'music' && !isBreak(b))) return { ok: false, reason: 'non è musica' }
   if (!gridOk(a)) return { ok: false, reason: a.dj ? `"${a.title}" non ha un ritmo regolare` : 'analisi DJ non ancora fatta' }
   const x = exitBar(a)
   if (!x) return { ok: false, reason: `"${a.title}" è troppo corto` }
@@ -321,6 +348,8 @@ export function planExit(a: Track, b: Track, style: Exclude<MixStyle, 'blend' | 
       seconds = SPINBACK_SECONDS + 0.1
       break
   }
+  // jingle e spot partono solo quando il brano è finito del tutto (niente sovrapposizione)
+  if (isBreak(b)) bIn = Math.max(bIn, seconds)
   return {
     ok: true,
     plan: {
@@ -352,6 +381,8 @@ export interface TransitionContext {
   sinceShowy?: number
   /** Ultimo passaggio fatto. */
   last?: MixStyle | null
+  /** Livello del Mix DJ (predefinito "dj"). */
+  level?: DjLevel
 }
 
 /** Se non si può fare un passaggio, si prova il successivo della lista. */
@@ -366,9 +397,9 @@ const FALLBACK: Record<MixStyle, MixStyle[]> = {
   reverb: ['reverb', 'echo', 'cut']
 }
 
-function planStyle(a: Track, b: Track, style: MixStyle, maxStretch: number): MixDecision {
+function planStyle(a: Track, b: Track, style: MixStyle, maxStretch: number, level: DjLevel = DEFAULT_DJ_LEVEL): MixDecision {
   if (!SYNCED.includes(style)) return planExit(a, b, style as Exclude<MixStyle, 'blend' | 'filter'>)
-  const d = planMix(a, b, maxStretch)
+  const d = planMix(a, b, maxStretch, level)
   return d.ok ? { ok: true, plan: { ...d.plan, style } } : d
 }
 
@@ -381,14 +412,32 @@ function planStyle(a: Track, b: Track, style: MixStyle, maxStretch: number): Mix
  */
 export function planTransition(a: Track, b: Track, ctx: TransitionContext = {}): MixDecision {
   const maxStretch = ctx.maxStretch ?? DEFAULT_MAX_STRETCH
-  const allowed = ctx.allowed ?? ALL_MIX_STYLES
+  const level = ctx.level ?? DEFAULT_DJ_LEVEL
+  const levelStyles: MixStyle[] = level === 'conservativo' ? [] : level === 'morbido' ? ['blend', 'filter'] : ALL_MIX_STYLES
+  const allowed = (ctx.allowed ?? ALL_MIX_STYLES).filter((s) => levelStyles.includes(s))
   if (ctx.force) {
-    const d = planStyle(a, b, ctx.force, maxStretch)
+    if (isBreak(b) && SYNCED.includes(ctx.force)) return { ok: false, reason: `${mixStyleLabel(ctx.force)} non possibile: jingle e spot non si mixano` }
+    const d = planStyle(a, b, ctx.force, maxStretch, level)
     return d.ok ? d : { ok: false, reason: `${mixStyleLabel(ctx.force)} non possibile: ${d.reason}` }
   }
+  if (level === 'conservativo') return { ok: false, reason: 'livello Conservativo, sfumatura pulita' }
   if (!allowed.length) return { ok: false, reason: 'nessun passaggio permesso nelle impostazioni' }
-  const synced = planMix(a, b, maxStretch)
-  const showyOk = (ctx.sinceShowy ?? SHOWY_EVERY) >= SHOWY_EVERY - 1
+  const every = level === 'remix' ? 2 : SHOWY_EVERY
+  const showyOk = (ctx.sinceShowy ?? every) >= every - 1
+  if (isBreak(b)) {
+    // jingle e spot: mai a tempo; ogni tanto il brano esce con un effetto e il jingle parte subito dopo
+    const kind = b.kind === 'spot' ? 'spot' : 'jingle'
+    if (!showyOk) return { ok: false, reason: `${kind}: parte a brano finito` }
+    const ea = a.dj?.energy || 0
+    const wanted: MixStyle[] = ea >= 7 ? ['echo', 'brake', 'reverb'] : ['reverb', 'echo', 'brake']
+    for (const s of ctx.last === wanted[0] ? [...wanted.slice(1), wanted[0]] : wanted) {
+      if (!allowed.includes(s)) continue
+      const d = planStyle(a, b, s, maxStretch, level)
+      if (d.ok) return d
+    }
+    return { ok: false, reason: `${kind}: parte a brano finito` }
+  }
+  const synced = planMix(a, b, maxStretch, level)
   const ea = a.dj?.energy || 0
   const eb = b.dj?.energy || 0
   const known = ea > 0 && eb > 0
@@ -396,12 +445,12 @@ export function planTransition(a: Track, b: Track, ctx: TransitionContext = {}):
   const down = known && eb <= ea - 2
   let wanted: MixStyle
   if (synced.ok) {
-    if (showyOk && up) wanted = 'roll'
+    if (showyOk && up && allowed.includes('roll')) wanted = 'roll'
     else if (!keysCompatible(a.dj!.key, b.dj!.key)) wanted = 'filter'
     else wanted = 'blend'
   } else {
-    // tempi lontani: di solito la sfumatura incrociata normale (decide il motore), ogni tanto un effetto
-    if (!showyOk) return { ok: false, reason: 'ritmi diversi, sfumatura incrociata' }
+    // tempi (o generi) lontani: di solito la sfumatura incrociata normale (decide il motore), ogni tanto un effetto
+    if (!showyOk || level === 'morbido') return { ok: false, reason: synced.reason.startsWith('generi') ? synced.reason : 'ritmi diversi, sfumatura incrociata' }
     const intro = introBars(b)
     if (intro !== null && intro < 2 && (!known || eb >= ea)) wanted = 'cut'
     else if (showyOk && down) wanted = ctx.last === 'brake' ? 'spinback' : 'brake'
@@ -411,14 +460,14 @@ export function planTransition(a: Track, b: Track, ctx: TransitionContext = {}):
   let first: MixDecision | null = null
   for (const s of FALLBACK[wanted]) {
     if (!allowed.includes(s) || (isShowy(s) && !showyOk)) continue
-    const d = planStyle(a, b, s, maxStretch)
+    const d = planStyle(a, b, s, maxStretch, level)
     if (d.ok) return d
     first ??= d
   }
   // nessun passaggio di quel tipo va bene: si prova il mix lungo e poi l'eco
   for (const s of ['blend', 'echo'] as MixStyle[]) {
     if (!allowed.includes(s) || FALLBACK[wanted].includes(s) || (isShowy(s) && !showyOk)) continue
-    const d = planStyle(a, b, s, maxStretch)
+    const d = planStyle(a, b, s, maxStretch, level)
     if (d.ok) return d
   }
   if (first) return first

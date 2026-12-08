@@ -188,6 +188,20 @@ Oltre al mix lungo, il Mix DJ conosce gli altri **passaggi** di un DJ:
 | Frenata ★ | il brano rallenta fino a fermarsi, come un giradischi spento |
 | Riavvolto ★ | il disco gira all'indietro (spinback) e parte il nuovo |
 
+Il **livello del Mix DJ** (in **Impostazioni**, oppure per fascia oraria con l'azione **Mix DJ** di un evento)
+decide quanto la regia "si diverte":
+
+| Livello | Come suona |
+|---|---|
+| Conservativo | mai a tempo: sfumatura pulita tra la fine di un brano e l'inizio dell'altro |
+| Morbido | mix a tempo di 8 battute con lo scambio dei bassi (o il filtro), niente effetti |
+| DJ (consigliato) | mix di 8 o 16 battute, loop quando servono, filtro e ogni tanto un effetto ★ (uno ogni 4 cambi) |
+| Remix | mix lunghi fino a 32 battute, loop ed effetti ★ più spesso (uno ogni 2 cambi) |
+
+Tra **generi lontani** (per esempio heavy metal e disco, o jazz e techno) la regia non mette mai i brani a tempo uno
+sopra l'altro, anche se i BPM coincidono: usa la sfumatura (o, ogni tanto, un effetto d'uscita). I generi vengono
+dalla Libreria (file, MusicBrainz, Discogs, Last.fm, etichette tue); un brano senza genere va bene con tutti.
+
 **La regia sceglie da sola** il passaggio adatto, come farebbe un DJ:
 
 - BPM vicini: **mix lungo**, oppure **filtro** se le tonalità stridono, oppure ogni tanto **rullo** se il nuovo
@@ -220,11 +234,15 @@ tanto, un effetto.
 
 Il Mix DJ funziona solo con la musica già analizzata (riga "Analisi per il Mix DJ" in Libreria). Il mix lungo e il
 filtro chiedono due brani con ritmo regolare e tempi vicini (entro il ±6%, si cambia in **Impostazioni**); gli altri
-passaggi solo che il brano che esce abbia un ritmo regolare. Con jingle, notiziari e brani parlati, o se il brano
+passaggi solo che il brano che esce abbia un ritmo regolare. Con notiziari e brani parlati, o se il brano
 che esce non ha un ritmo regolare, la regia usa la dissolvenza normale. **AVANTI** e **STOP** funzionano come sempre.
 
+**Jingle e spot non si mixano mai**: entrano quando il brano è finito del tutto (oppure subito dopo un effetto
+d'uscita come eco, riverbero o frenata, che con i livelli DJ e Remix la regia usa ogni tanto), e il brano dopo parte
+quando il jingle o lo spot è finito.
+
 In automatico due canzoni si sovrappongono **sempre almeno 4 secondi**, anche quelle che finiscono secche: la
-successiva parte e quella che esce sfuma fino alla sua fine. Jingle, annunci e notiziari invece si sentono interi.
+successiva parte e quella che esce sfuma fino alla sua fine. Jingle, spot, annunci e notiziari invece si sentono interi.
 
 ### Titolo quando si parla
 
@@ -585,7 +603,7 @@ Un evento fa una serie di cose, in ordine, a un orario. Il modo più semplice: s
 | Replica di un programma | l'ultima puntata pubblicata del programma ([sezione 13](#13-programmi-puntate-e-repliche)) |
 | Notiziario | l'ultima edizione di un notiziario scaricato da internet ([Notiziari](#notiziari)) |
 | Annuncio vocale | un testo letto dalla voce sintetica ([Voce sintetica](#voce-sintetica)) |
-| Mix DJ | accende o spegne i cambi a tempo in automatico ([Mix DJ](#mix-dj-cambi-a-tempo)); resta così fino a un evento che lo cambia |
+| Mix DJ | accende o spegne i cambi a tempo in automatico, anche con il livello per quella fascia (Conservativo, Morbido, DJ, Remix) ([Mix DJ](#mix-dj-cambi-a-tempo)); resta così fino a un evento che lo cambia |
 
 Con **▶ Prova** esegui subito un evento per vedere come va. **Duplica** crea una copia da modificare. In alto vedi
 i prossimi eventi e, se attivo, il profilo di rotazione in uso.
@@ -624,12 +642,13 @@ In sottofondo parte l'**analisi**: livella il volume di tutti i brani, trova dov
 dove far partire il brano successivo. Con 20.000 brani ci vuole un po', ma puoi andare in onda subito.
 
 Dopo le impronte audio parte l'**analisi per il Mix DJ** (riga "Analisi per il Mix DJ"): per ogni brano di musica
-trova i **BPM** e i battiti, il primo tempo della battuta, la **tonalità**, l'**energia** (da 1 a 10), dove finisce
+trova i **BPM** e i battiti, il primo tempo della battuta (con una piccola AI, **Beat This!**, addestrata su
+migliaia di brani segnati a mano da musicisti: 8 MB, gira sul PC della regia senza internet), la **tonalità**, l'**energia** (da 1 a 10), dove finisce
 l'**intro** e dove inizia l'**outro**. Ci vogliono alcuni secondi a brano: con 20.000 brani circa un giorno, in
 sottofondo e solo mentre la regia è aperta (riprende da dove era rimasta). Non esiste un archivio online con questi
 dati, per questo li calcola la regia. I risultati si vedono in fondo alla scheda del brano. Dopo l'aggiornamento
-del 25/11/2026 la regia rifà questa analisi su tutti i brani, per trovare l'inizio di ogni battuta: finché un brano
-non è rianalizzato il Mix DJ usa i dati di prima. Se un brano non ha un
+del 9/12/2026 la regia rifà questa analisi su tutti i brani con la piccola AI (circa 10 secondi a brano, quindi
+due o tre giorni di sottofondo per 20.000 brani): finché un brano non è rianalizzato il Mix DJ usa i dati di prima. Se un brano non ha un
 ritmo regolare (classica, live, tempi liberi) la scheda lo dice: in quel caso il cambio sarà la dissolvenza normale.
 
 Senza le cose avanzate tutto questo lavoro si vede come una sola riga: **La regia sta preparando i brani: 45%**. Le
@@ -1624,5 +1643,6 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 27/11/2026 | Parti che non sono musica (silenzio, parlato, applausi, rumore, tracce fantasma) tagliate da sole all'inizio e alla fine dei brani, in regia e sul server; durata minima di 2 minuti di musica per le scelte automatiche |
 | 06/12/2026 | Scelta dei brani in regia: filtri per artista e per cartella (con le sottocartelle); playlist tue (★ Preferiti e quelle che crei) accanto a tutti i brani, da mettere in coda con un clic; brani messi in una playlist anche dalla Libreria |
 | 06/12/2026 | Playlist tue negli eventi (azione **★ Playlist tua**) e nel pannello (riquadro **★ Le mie playlist**, ★ nella ricerca); la playlist da file M3U/PLS in regia è tra le cose avanzate |
+| 09/12/2026 | Mix DJ: battiti e "uno" della battuta trovati da una piccola AI (Beat This!), niente più brani che "galoppano"; livelli Conservativo, Morbido, DJ e Remix; generi lontani mai a tempo; jingle e spot mai mixati |
 | 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
 | 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |
