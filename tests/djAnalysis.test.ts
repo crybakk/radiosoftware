@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
 import {
   analyzeDjSignal,
+  findLoops,
   camelot,
   chooseDownbeat,
   energyScore,
@@ -238,5 +239,30 @@ describe('database', () => {
     expect(db.getTrack(id)!.dj?.bpm).toBe(0)
     expect(db.pendingDj()).toHaveLength(0)
     db.close()
+  })
+})
+
+describe('loop scelti ascoltando', () => {
+  // 40 battute da 2 s; croma: un "accordo" diverso ogni battuta tranne dove indicato
+  const downbeats = Array.from({ length: 41 }, (_, i) => i * 2)
+  const chord = (k: number): number[] => Array.from({ length: 12 }, (_, j) => (j === k % 12 ? 1 : 0.05))
+  it('sceglie le 4 battute che si ripetono senza salti, prima dell\'outro', () => {
+    const chroma = Array.from({ length: 40 }, (_, i) => chord(i))
+    const energy = Array.from({ length: 40 }, (_, i) => (i >= 36 ? 0.2 : 1))
+    // battute 24-27 seguite da una battuta (28) uguale alla 24: loop perfetto
+    chroma[28] = chord(24)
+    const r = findLoops(chroma, energy, downbeats, 72)
+    expect(r.loopStart).toBe(48)
+    // nessuna somiglianza: nessun loop "sentito"
+    const plain = findLoops(Array.from({ length: 40 }, (_, i) => chord(i)), energy, downbeats, 72)
+    expect(plain.loopStart).toBe(0)
+  })
+
+  it('intro ripetibile se la quinta battuta somiglia alla prima', () => {
+    const chroma = Array.from({ length: 40 }, (_, i) => chord(i % 4))
+    const energy = Array.from({ length: 40 }, () => 1)
+    expect(findLoops(chroma, energy, downbeats, 80).introLoop).toBe(true)
+    const other = Array.from({ length: 40 }, (_, i) => chord(i))
+    expect(findLoops(other, energy, downbeats, 80).introLoop).toBe(false)
   })
 })

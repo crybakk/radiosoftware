@@ -35,7 +35,7 @@ export const MIN_MUSIC_OVERLAP_SECONDS = 4
 
 /** Anticipo del Mix DJ per questo piano: in più il tratto di B prima del punto da cui entra (al massimo 20 s). */
 export function djLeadSeconds(plan: MixPlan): number {
-  return DJ_LEAD_SECONDS + Math.min(20, Math.max(0, plan.bStart - plan.bIn) / Math.max(0.5, plan.rate))
+  return DJ_LEAD_SECONDS + Math.min(60, Math.max(0, plan.bStart - plan.bIn) / Math.max(0.5, plan.rate))
 }
 
 /** Servizi esterni al motore: database, rotazione, registro. */

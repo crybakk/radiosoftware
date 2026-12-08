@@ -28,6 +28,14 @@ export interface DjAnalysis {
    * Assente nelle analisi fatte prima di questa versione (allora vale la griglia fissa).
    */
   downbeats?: number[]
+  /**
+   * Secondi: inizio del loop d'uscita migliore (4 battute piene, prima dell'outro, che ripetute non "saltano":
+   * la battuta dopo il loop somiglia alla prima del loop). 0 = nessuno adatto (vale la regola delle 4 battute prima
+   * dell'outro).
+   */
+  loopStart?: number
+  /** Le prime 4 battute (dal primo "uno") si possono ripetere in loop senza salti: serve ad allungare l'intro. */
+  introLoop?: boolean
 }
 
 /**
@@ -35,8 +43,9 @@ export interface DjAnalysis {
  * 3: con la 2 nella regia installata il thread di analisi non partiva (file mancante) e ogni brano risultava
  * "senza ritmo regolare": si rifà tutto.
  * 4: battiti e "uno" dalla piccola AI Beat This! (vedi beatThis.ts) al posto delle regole fisse.
+ * 5: loop d'uscita scelto dal suono (loopStart) e loop dell'intro (introLoop).
  */
-export const DJ_ANALYSIS_VERSION = 4
+export const DJ_ANALYSIS_VERSION = 5
 
 /** Sotto questa affidabilità della griglia il brano non si mixa sul battito. */
 export const MIN_GRID_CONFIDENCE = 0.6
@@ -447,6 +456,10 @@ export function analyzeDjSignal(
     for (let t = firstDownbeat; t + barSec <= end + 0.01; t += barSec) barEnergy.push(rms(signal, sampleRate, t, t + barSec))
   }
   const sections = findSections(barEnergy, firstDownbeat, barSec, end, follow ? downbeats : undefined)
+  const loops =
+    usable && follow && barEnergy.length >= 12
+      ? findLoops(beatChroma(e, signal, sampleRate, downbeats).slice(0, barEnergy.length), barEnergy, downbeats, sections.outroStart)
+      : { loopStart: 0, introLoop: false }
   const typical = percentile(barEnergy, 0.6)
   const fullRatio = barEnergy.length ? barEnergy.filter((x) => x >= typical * FULL_ENERGY).length / barEnergy.length : 0
 
@@ -459,8 +472,66 @@ export function analyzeDjSignal(
     energy: energyScore(dance, bpm, fullRatio),
     introEnd: usable ? sections.introEnd : round(start, 3),
     outroStart: usable ? sections.outroStart : round(end, 3),
-    ...(usable && follow ? { downbeats } : {})
+    ...(usable && follow ? { downbeats, loopStart: loops.loopStart, introLoop: loops.introLoop } : {})
   }
+}
+
+/** Somiglianza tra due battute (0..1): accordi (croma) e volume. */
+function barSimilarity(chroma: number[][], energy: number[], i: number, j: number): number {
+  const ea = energy[i]
+  const eb = energy[j]
+  if (!(ea > 0) || !(eb > 0)) return 0
+  return cosine(chroma[i], chroma[j]) * (Math.min(ea, eb) / Math.max(ea, eb))
+}
+
+/** Sotto questa somiglianza la ripetizione si sente come un salto. */
+export const LOOP_SIMILARITY = 0.9
+/** Battute di un loop. */
+const LOOP_LEN = 4
+/** Fin dove (battute prima dell'outro) si cerca il loop d'uscita. */
+const LOOP_SEARCH_BARS = 24
+
+/**
+ * Loop come li sceglierebbe un DJ, ascoltando:
+ * - d'uscita: 4 battute piene e regolari prima dell'outro (allineate alle frasi dell'outro) tali che la battuta dopo
+ *   il loop somigli alla prima del loop, così il salto indietro non si sente; a parità vince la più vicina all'outro;
+ * - dell'intro: le prime 4 battute si possono ripetere se la quinta somiglia alla prima.
+ * `chroma[i]` ed `energy[i]` sono della battuta i, che inizia a `downbeats[i]`.
+ */
+export function findLoops(
+  chroma: number[][],
+  energy: number[],
+  downbeats: number[],
+  outroStart: number
+): { loopStart: number; introLoop: boolean } {
+  const n = Math.min(chroma.length, energy.length, downbeats.length - 1)
+  const typical = percentile(energy.slice(0, n), 0.6)
+  const full = (i: number): boolean => energy[i] >= typical * FULL_ENERGY
+  const len = (i: number): number => downbeats[i + 1] - downbeats[i]
+  const regular = (s: number): boolean => {
+    const ref = len(s)
+    for (let i = s; i < s + LOOP_LEN; i++) if (!(i + 1 < downbeats.length) || Math.abs(len(i) - ref) > 0.04 * ref) return false
+    return true
+  }
+  // battuta in cui inizia l'outro (o la fine)
+  let outroBar = 0
+  while (outroBar < n && downbeats[outroBar] < outroStart - 0.05) outroBar++
+  let loopStart = 0
+  let best = LOOP_SIMILARITY
+  for (let s = outroBar - LOOP_LEN; s >= Math.max(0, outroBar - LOOP_SEARCH_BARS); s -= LOOP_LEN) {
+    if (s + LOOP_LEN >= n) continue
+    let ok = regular(s)
+    for (let i = s; ok && i < s + LOOP_LEN; i++) ok = full(i)
+    if (!ok) continue
+    // le battute più lontane dall'outro devono somigliare un po' di più per vincere
+    const score = barSimilarity(chroma, energy, s, s + LOOP_LEN) - 0.005 * ((outroBar - LOOP_LEN - s) / LOOP_LEN)
+    if (score > best) {
+      best = score
+      loopStart = downbeats[s]
+    }
+  }
+  const introLoop = n > LOOP_LEN && regular(0) && energy[0] > 0 && barSimilarity(chroma, energy, 0, LOOP_LEN) >= LOOP_SIMILARITY
+  return { loopStart: round(loopStart, 3), introLoop }
 }
 
 /**

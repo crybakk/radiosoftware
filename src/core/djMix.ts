@@ -44,6 +44,8 @@ export function isBreak(t: Pick<Track, 'kind'>): boolean {
 export const DEFAULT_MAX_STRETCH = 0.06
 /** Battute del loop. */
 export const LOOP_BARS = 4
+/** Variazione massima di velocità per il loop dell'intro di B (suona dalla memoria e l'intonazione cambia un poco). */
+export const B_LOOP_MAX_STRETCH = 0.015
 
 /** Tipi di passaggio. */
 export type MixStyle = 'blend' | 'filter' | 'echo' | 'reverb' | 'cut' | 'roll' | 'brake' | 'spinback'
@@ -96,6 +98,12 @@ export interface MixPlan {
   rate: number
   /** Loop sul finale di A (secondi in A), ripetuto finché serve. null = nessun loop. */
   loop: { start: number; end: number } | null
+  /**
+   * Loop dell'intro di B (secondi in B): dall'inizio del mix B ripete le sue prime battute dalla memoria fino a
+   * `until` (secondi dall'inizio del mix, nel tempo di A), poi prosegue dal file da `end`. Così l'intro di B copre
+   * tutto il mix e la sua parte cantata parte quando A è finito.
+   */
+  bLoop?: { start: number; end: number; until: number }
   /** Secondi dall'inizio del mix in cui i bassi passano da A a B. */
   bassSwapAt: number
   /**
@@ -208,8 +216,10 @@ export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH, le
     const slack = available - bars
     startBar = outroBar + Math.floor(slack / PHRASE_BARS) * PHRASE_BARS
   } else {
-    // outro corto: loop delle ultime 4 battute piene, quelle prima dell'outro (che si salta)
-    const loopEndBar = outroBar
+    // outro corto: loop di 4 battute piene prima dell'outro (che si salta): quelle scelte ascoltando il brano
+    // (si ripetono senza salti), altrimenti le ultime 4
+    const heard = da.loopStart && da.loopStart > 0 ? ga.nearest(da.loopStart) : -1
+    const loopEndBar = heard >= 0 && heard + LOOP_BARS <= outroBar ? heard + LOOP_BARS : outroBar
     const loopStartBar = loopEndBar - LOOP_BARS
     if (loopStartBar < 0) return { ok: false, reason: `"${a.title}" è troppo corto per il loop` }
     loop = { start: round(ga.time(loopStartBar)), end: round(ga.time(loopEndBar)) }
@@ -224,18 +234,33 @@ export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH, le
     const i = loop ? startBar + (j % LOOP_BARS) : startBar + j
     aOff.push(aOff[j] + ga.time(i + 1) - ga.time(i))
   }
+  // B parte da un punto migliore: con un'intro più lunga del mix salta le prime frasi, così la sua intro finisce
+  // insieme al mix e non resta da sola (solo livelli DJ e Remix)
+  const skip = level !== 'morbido' && introBarsB > bars ? Math.floor((introBarsB - bars) / PHRASE_BARS) * PHRASE_BARS : 0
   // punti di aggancio: ogni "uno" comune ai due brani (con metà/doppio uno ogni due)
-  const aBars: number[] = []
-  const bBars: number[] = []
   const stepA = Math.max(1, Math.round(1 / bPerA))
-  for (let j = 0; j <= bars; j += stepA) {
-    aBars.push(round(aOff[j]))
-    bBars.push(round(gb.time(Math.round(j * bPerA))))
+  const link = (shift: number): { aBars: number[]; bBars: number[] } => {
+    const aBars: number[] = []
+    const bBars: number[] = []
+    for (let j = 0; j <= bars; j += stepA) {
+      aBars.push(round(aOff[j]))
+      bBars.push(round(gb.time(Math.round(j * bPerA) + shift)))
+    }
+    return { aBars, bBars }
   }
+  let { aBars, bBars } = link(skip * bPerA)
   const seconds = aOff[bars]
   const rate = (bBars[bBars.length - 1] - bBars[0]) / (aBars[aBars.length - 1] - aBars[0])
   if (Math.abs(rate - 1) > maxStretch + 1e-9) {
     return { ok: false, reason: `tempi troppo diversi (${Math.round(foldBpm(da.bpm))} e ${Math.round(foldBpm(db.bpm))} BPM)` }
+  }
+  // intro di B corta e A senza loop: B ripete in loop le sue prime 4 battute per metà mix o tutto il mix, così non
+  // canta sopra A. Il loop suona dalla memoria senza correggere l'intonazione: solo con velocità quasi uguali.
+  let bLoop: MixPlan['bLoop']
+  if (level !== 'morbido' && !loop && db.introLoop && bPerA === 1 && introBarsB < bars / 2 && Math.abs(rate - 1) <= B_LOOP_MAX_STRETCH) {
+    const loopBars = Math.min(bars, 4 * LOOP_BARS)
+    ;({ aBars, bBars } = link(LOOP_BARS - loopBars))
+    bLoop = { start: round(gb.time(0)), end: round(gb.time(LOOP_BARS)), until: round(aOff[loopBars]) }
   }
   return {
     ok: true,
@@ -251,7 +276,8 @@ export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH, le
       loop,
       bassSwapAt: round(aOff[bars / 2]),
       aBars,
-      bBars
+      bBars,
+      ...(bLoop ? { bLoop } : {})
     }
   }
 }
@@ -480,7 +506,7 @@ export function isShowy(s: MixStyle): boolean {
 
 export function describePlan(p: MixPlan): string {
   if (p.style === 'blend' || p.style === 'filter') {
-    return `${mixStyleLabel(p.style)}: ${p.bars} battute${p.loop ? ' con loop' : ''}`
+    return `${mixStyleLabel(p.style)}: ${p.bars} battute${p.loop ? ' con loop' : ''}${p.bLoop ? " con loop dell'intro" : ''}`
   }
   return mixStyleLabel(p.style)
 }
