@@ -283,3 +283,33 @@ describe('annuncio nella diretta autonoma e nella riserva', () => {
     await p.run({ type: 'stop' })
   })
 })
+
+describe('annunci a orario: il ritardo HLS che salta non fa perdere annunci (audit 08/12/2026)', () => {
+  it('se il ritardo cresce di colpo si controllano anche i minuti saltati, una volta sola', async () => {
+    const store = new AnnounceStore(join(mkdtempSync(join(tmpdir(), 'ann-')), 'annunci.json'))
+    await store.save({ radio: '', items: [item({ id: 'fisso', text: 'Fisso.', time: '21:00' })] })
+    let now = new Date(2026, 11, 8, 20, 59, 20)
+    let ritardo = 1
+    const s = new AnnounceScheduler({
+      store,
+      speak: async () => ({ file: '/m/.annunci/annuncio-1.mp3', seconds: 2 }),
+      onAir: async () => true,
+      context: () => ({}),
+      stationName: 'R',
+      folder: '.annunci',
+      now: () => now,
+      log: () => {},
+      anticipoSecondi: () => ritardo
+    })
+    await s.tick() // per chi ascolta: 20:59:21
+    expect(s.waiting()).toBe(0)
+    ritardo = 180
+    now = new Date(2026, 11, 8, 20, 59, 35) // per chi ascolta: 21:02:35, le 21:00 sono saltate
+    await s.tick()
+    expect(s.waiting()).toBe(1)
+    ritardo = 1
+    now = new Date(2026, 11, 8, 20, 59, 59) // torna indietro: non si ripete
+    await s.tick()
+    expect(s.waiting()).toBe(1)
+  })
+})

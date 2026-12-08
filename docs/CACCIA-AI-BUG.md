@@ -290,3 +290,27 @@ Accesso al pannello con limite di tentativi e stesso tempo di risposta per nomi 
 - Gli aggiornamenti (regia, server, Radio Esterna) si fidano di ciò che è pubblicato sulle release di GitHub: proteggere l'account GitHub con la verifica in due passaggi è la difesa più importante.
 - tar 7.5 (solo dentro gli strumenti di compilazione di node-llama-cpp, non usato dalla regia mentre funziona) ha falle note senza versione corretta compatibile.
 - La cartella delle copertine cresce ancora senza limite.
+
+---
+
+# Sesto giro – 08/12/2026: audit completo con il metodo Cloudflare (security-audit-skill)
+
+Stesso codice del quinto giro, rifatto con il metodo in 6 fasi: mappa del sistema, 23 zone di controllo (copertura dichiarata completa da due controllori indipendenti), 14 cacciatori, ogni sospetto verificato da un agente diverso e poi ricontrollato a occhi nuovi. Prove solo in una gabbia chiusa sul codice (senza rete); nessuna prova contro il server in onda. Nessun problema critico, alto o medio.
+
+## Corretti
+
+| Gravità | Problema | Cosa fa adesso |
+|---|---|---|
+| Basso | Una sola persona che ascolta in HLS poteva mettere il ritardo di tutti a 180 secondi (salvato anche dopo un riavvio): annunci, ora detta dalla regia e titoli del player spostati di 3 minuti. | Con meno di 3 ascoltatori il valore resta entro 60 s; si muove al massimo di 10 s alla volta. |
+| Basso | Se il ritardo HLS saltava in avanti poco prima di un annuncio a orario, quell'annuncio non partiva (controllava un minuto solo). | Si controllano anche i minuti saltati (fino a 5), senza ripetere. |
+| Basso | Il limite di lettori HLS per indirizzo messo il 07/12 contava ogni indirizzo IPv6 a parte: una casa con una rete /64 gonfiava il conteggio senza fine. | Limite per rete /64 e tetto di 50.000. |
+| Basso | Una puntata caricata dal pannello (conduttore) poteva essere un file di testo "elenco" che ffmpeg trasformava in ore di audio dalle registrazioni vicine, fino a riempire il disco. | Solo formati audio, durata max 6 ore, 1 GB, conversione max 30 minuti, cartella di caricamento separata. |
+
+## Da verificare sul posto (corretti comunque per prudenza)
+
+- **Aggiornamento del server a una versione vecchia**: lo script di root installava qualsiasi versione scritta nella richiesta; solo il servizio di controllo pretendeva l'ultima. Serviva prima entrare nel servizio di controllo. Ora root rifiuta versioni più vecchie di quella installata (min. 0.1.58).
+- **Playlist su cartella di rete dal pannello**: un amministratore del pannello poteva far aprire alla regia `\\computer\cartella\x.m3u`; Windows si sarebbe collegato a quel computer mandando il nome utente (hash NTLM), se la rete lo permette. Ora dal pannello solo dischi del PC di regia.
+
+## Scartato
+
+- Il flusso "release" di GitHub avviabile da qualsiasi ramo: serve già il permesso di scrittura sul repository, che basta da solo per pubblicare una release. La difesa resta la verifica in due passaggi sull'account GitHub.

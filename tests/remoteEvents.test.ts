@@ -192,3 +192,14 @@ describe("rotazioni con l'AI da remoto", () => {
     await expect(execAny({ type: 'aiGenerate', description: 'x' }, deps, 'a', new RemoteAiJob())).rejects.toThrow('dalla regia')
   })
 })
+
+describe('playlist da remoto: solo dischi del PC di regia (audit 08/12/2026)', () => {
+  it('accetta C:\\... e /..., rifiuta cartelle di rete e percorsi speciali', async () => {
+    const { cleanAction, percorsoLocale } = await import('../src/core/remoteEvents')
+    for (const ok of ['C:\\Musica\\sigle.m3u', 'd:/Radio/playlist', '/Users/radio/sigle.m3u']) expect(percorsoLocale(ok)).toBe(true)
+    for (const no of ['\\\\pc\\cartella\\x.m3u', '//pc/cartella/x.m3u', '\\\\?\\C:\\x.m3u', '\\\\.\\pipe\\x', 'C:\\\\pc\\x', 'sigle.m3u', '', 'C:x.m3u'])
+      expect(percorsoLocale(no)).toBe(false)
+    expect(() => cleanAction({ type: 'playlist', path: '\\\\attaccante\\share\\x.m3u' })).toThrow('disco del PC di regia')
+    expect(cleanAction({ type: 'playlist', path: 'C:\\Musica\\sigle.m3u' })).toMatchObject({ type: 'playlist', path: 'C:\\Musica\\sigle.m3u' })
+  })
+})

@@ -34,8 +34,25 @@ async function readHead(file: string): Promise<Uint8Array> {
   }
 }
 
+/**
+ * Formati audio accettati in entrata. Niente elenchi di file (concat), playlist (HLS) o indirizzi di rete: un file
+ * di testo di 2 KB poteva diventare una puntata lunghissima fatta con le registrazioni vicine (audit 08/12/2026).
+ */
+export const FORMATI_AUDIO = 'mp3,wav,flac,ogg,mov,aac,matroska,webm,aiff,w64,asf'
+/** Puntata convertita al massimo così lunga (le puntate vere durano qualche ora). */
+export const MAX_DURATA_S = 6 * 3600
+/** e così grande (6 ore a 128 kbit/s sono circa 350 MB) */
+export const MAX_BYTE_MP3 = 1024 * 1024 * 1024
+/** Conversione ferma per forza dopo questo tempo. */
+export const MAX_CONVERSIONE_MS = 30 * 60_000
+
 export function toMp3Args(input: string, output: string): string[] {
-  return ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', input, '-vn', '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-f', 'mp3', output]
+  return [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+    '-protocol_whitelist', 'file', '-format_whitelist', FORMATI_AUDIO,
+    '-i', input, '-t', String(MAX_DURATA_S), '-fs', String(MAX_BYTE_MP3),
+    '-vn', '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-f', 'mp3', output
+  ]
 }
 
 const defaultSpawn: Spawn = (cmd, args) => {
@@ -53,13 +70,22 @@ const defaultSpawn: Spawn = (cmd, args) => {
 }
 
 /** Porta il file in MP3 (`dest`); il file di partenza si toglie. */
-export async function prepareMp3(src: string, dest: string, opts: { ffmpeg?: string; spawn?: Spawn } = {}): Promise<void> {
+export async function prepareMp3(src: string, dest: string, opts: { ffmpeg?: string; spawn?: Spawn; timeoutMs?: number } = {}): Promise<void> {
   try {
     if (looksLikeMp3(await readHead(src))) return await rename(src, dest)
     const proc = (opts.spawn ?? defaultSpawn)(opts.ffmpeg ?? 'ffmpeg', toMp3Args(src, `${dest}.tmp`))
     let err = ''
     proc.stderr?.on('data', (d: Buffer) => (err = (err + String(d)).slice(-500)))
-    const code = await new Promise<number | null>((r) => proc.on('exit', r))
+    let scaduto = false
+    const timer = setTimeout(() => {
+      scaduto = true
+      proc.kill('SIGKILL')
+    }, opts.timeoutMs ?? MAX_CONVERSIONE_MS)
+    const code = await new Promise<number | null>((r) => proc.on('exit', r)).finally(() => clearTimeout(timer))
+    if (scaduto) {
+      await rm(`${dest}.tmp`, { force: true })
+      throw new Error('la conversione del file è durata troppo')
+    }
     if (code !== 0) {
       await rm(`${dest}.tmp`, { force: true })
       throw new Error(`il file non è un audio leggibile${err.trim() ? ` (${err.trim().split('\n').pop()})` : ''}`)

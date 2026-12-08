@@ -353,7 +353,8 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
     const full = d.noSpace?.() ?? null
     if (full) return json(res, 507, { error: full }), true
     if (!d.saveUpload) return json(res, 503, { error: 'caricamento non disponibile' }), true
-    const received = join(P.dir, 'registrazioni', `${randomUUID()}.caricata`)
+    // cartella a parte: vicino al file caricato non ci sono registrazioni di altri programmi
+    const received = join(P.dir, 'caricamenti', `${randomUUID()}.caricata`)
     await d.saveUpload(req, received)
     const e = await addUploadedEpisode(P, received, {
       programId,
