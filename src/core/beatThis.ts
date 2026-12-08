@@ -306,8 +306,7 @@ export function framesToTimes(beatLogits: Float32Array, downbeatLogits: Float32A
 }
 
 /** Tutto il percorso: audio mono a 44,1 kHz -> battiti e "uno". */
-export async function beatThis(signal44: Float32Array, model: BeatModel): Promise<BeatThisResult> {
-  const spect = logMelSpectrogram(decimate2(signal44))
+export async function beatThis(signal44: Float32Array, model: BeatModel, spect = logMelSpectrogram(decimate2(signal44))): Promise<BeatThisResult> {
   const { beat, downbeat } = await predictFrames(spect, model)
   return framesToTimes(beat, downbeat)
 }

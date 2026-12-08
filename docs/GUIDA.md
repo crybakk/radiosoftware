@@ -172,7 +172,11 @@ Invece della solita dissolvenza, il **Mix DJ** passa al brano successivo come un
   somiglia alla prima del loop); se non ne trova usa le ultime 4 prima del finale;
 - anche il **brano che entra** si adatta (livelli DJ e Remix): se la sua intro è corta e si può ripetere, ripete in
   loop le sue prime 4 battute per tutto il mix, così non canta sopra il brano che esce; se invece la sua intro è più
-  lunga del mix, salta le prime frasi così l'intro finisce proprio quando il brano che esce è finito.
+  lunga del mix, salta le prime frasi così l'intro finisce proprio quando il brano che esce è finito;
+- **mai due voci insieme**: una seconda piccola AI sente dove si canta in ogni brano. Se durante il mix i due
+  cantanti si sovrapporrebbero, la regia prova il loop senza voce del brano che esce o un mix più corto; se non
+  basta, fa la dissolvenza normale (o un effetto). Al livello Remix tiene comunque il mix, con meno voce sovrapposta
+  possibile. Anche i loop (d'uscita e dell'intro) non cadono mai dove si canta.
 
 I due brani restano agganciati **battuta per battuta**: anche i brani suonati senza metronomo, che accelerano o
 rallentano un poco, restano a tempo per tutto il mix. Qualche secondo prima del mix la regia controlla dove si trova
@@ -647,8 +651,9 @@ dove far partire il brano successivo. Con 20.000 brani ci vuole un po', ma puoi 
 
 Dopo le impronte audio parte l'**analisi per il Mix DJ** (riga "Analisi per il Mix DJ"): per ogni brano di musica
 trova i **BPM** e i battiti, il primo tempo della battuta (con una piccola AI, **Beat This!**, addestrata su
-migliaia di brani segnati a mano da musicisti: 8 MB, gira sul PC della regia senza internet), la **tonalità**, l'**energia** (da 1 a 10), dove finisce
-l'**intro** e dove inizia l'**outro**. Ci vogliono alcuni secondi a brano: con 20.000 brani circa un giorno, in
+migliaia di brani segnati a mano da musicisti: 8 MB, gira sul PC della regia senza internet), dove si **canta**
+(con una seconda piccola AI nostra, addestrata solo su musica a licenza libera: meno di 1 MB), la **tonalità**,
+l'**energia** (da 1 a 10), dove finisce l'**intro** e dove inizia l'**outro**. Ci vogliono alcuni secondi a brano: con 20.000 brani circa un giorno, in
 sottofondo e solo mentre la regia è aperta (riprende da dove era rimasta). Non esiste un archivio online con questi
 dati, per questo li calcola la regia. I risultati si vedono in fondo alla scheda del brano. Dopo l'aggiornamento
 del 9/12/2026 la regia rifà questa analisi su tutti i brani con la piccola AI (circa 10 secondi a brano, quindi
@@ -1648,6 +1653,7 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 06/12/2026 | Scelta dei brani in regia: filtri per artista e per cartella (con le sottocartelle); playlist tue (★ Preferiti e quelle che crei) accanto a tutti i brani, da mettere in coda con un clic; brani messi in una playlist anche dalla Libreria |
 | 06/12/2026 | Playlist tue negli eventi (azione **★ Playlist tua**) e nel pannello (riquadro **★ Le mie playlist**, ★ nella ricerca); la playlist da file M3U/PLS in regia è tra le cose avanzate |
 | 09/12/2026 | Mix DJ: loop d'uscita scelto ascoltando il brano; il brano che entra ripete la sua intro in loop o salta le frasi di troppo |
+| 09/12/2026 | Mix DJ: una piccola AI sente dove si canta; mai due voci sovrapposte nei mix e loop senza cantato |
 | 09/12/2026 | Mix DJ: battiti e "uno" della battuta trovati da una piccola AI (Beat This!), niente più brani che "galoppano"; livelli Conservativo, Morbido, DJ e Remix; generi lontani mai a tempo; jingle e spot mai mixati |
 | 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
 | 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |

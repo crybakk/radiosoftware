@@ -202,7 +202,18 @@ function rowToDj(r: Row, beats: boolean): DjAnalysis {
     outroStart: Number(r.outro_start ?? 0),
     ...(Number(r.dj_loop ?? 0) > 0 ? { loopStart: Number(r.dj_loop) } : {}),
     ...(Number(r.dj_introloop ?? 0) ? { introLoop: true } : {}),
-    ...(beats ? parseDownbeats(r.dj_beats) : {})
+    ...(beats ? { ...parseDownbeats(r.dj_beats), ...parseVocals(r.dj_vocals) } : {})
+  }
+}
+
+function parseVocals(v: unknown): { vocals?: [number, number][] } {
+  if (typeof v !== 'string' || !v) return {}
+  try {
+    const a = JSON.parse(v) as unknown
+    if (!Array.isArray(a)) return {}
+    return { vocals: a.filter((s): s is [number, number] => Array.isArray(s) && s.length === 2 && s.every((x) => typeof x === 'number')) }
+  } catch {
+    return {}
   }
 }
 
@@ -441,6 +452,7 @@ export class RadioDb {
       // loop d'uscita scelto dal suono (secondi, 0 = nessuno) e intro ripetibile in loop (0/1)
       ['dj_loop', 'REAL NOT NULL DEFAULT 0'],
       ['dj_introloop', 'INTEGER NOT NULL DEFAULT 0'],
+      ['dj_vocals', "TEXT NOT NULL DEFAULT ''"],
       // versione del calcolo di inizio/fine: con la 2 si tolgono anche parlato, applausi e tracce fantasma
       ['cue_ver', 'INTEGER NOT NULL DEFAULT 0']
     ] as const) {
@@ -780,7 +792,7 @@ export class RadioDb {
     const d: DjAnalysis = a ?? { bpm: 0, firstDownbeat: 0, gridConfidence: 0, key: '', energy: 0, introEnd: 0, outroStart: 0 }
     this.db
       .prepare(
-        `UPDATE tracks SET bpm=?, dj_downbeat=?, dj_grid=?, music_key=?, energy=?, intro_end=?, outro_start=?, dj_beats=?, dj_loop=?, dj_introloop=?, dj_ver=?, dj_at=datetime('now') WHERE id=?`
+        `UPDATE tracks SET bpm=?, dj_downbeat=?, dj_grid=?, music_key=?, energy=?, intro_end=?, outro_start=?, dj_beats=?, dj_loop=?, dj_introloop=?, dj_vocals=?, dj_ver=?, dj_at=datetime('now') WHERE id=?`
       )
       .run(
         d.bpm,
@@ -793,6 +805,7 @@ export class RadioDb {
         d.downbeats?.length ? JSON.stringify(d.downbeats) : '',
         d.loopStart ?? 0,
         d.introLoop ? 1 : 0,
+        d.vocals ? JSON.stringify(d.vocals) : '',
         DJ_ANALYSIS_VERSION,
         id
       )

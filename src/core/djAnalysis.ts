@@ -6,6 +6,7 @@
  * Il calcolo dei battiti, della tonalità e della "ballabilità" lo fa Essentia (essentia.js, AGPL);
  * qui sopra ci sono solo regole semplici e verificabili con le prove.
  */
+import { voiceBetween } from './voce'
 
 export interface DjAnalysis {
   /** Battiti al minuto. 0 = griglia non affidabile (il brano non si mixa sul battito). */
@@ -36,6 +37,11 @@ export interface DjAnalysis {
   loopStart?: number
   /** Le prime 4 battute (dal primo "uno") si possono ripetere in loop senza salti: serve ad allungare l'intro. */
   introLoop?: boolean
+  /**
+   * Tratti in cui si canta [inizio, fine] in secondi, dalla piccola AI della voce (voce.ts). Vuoto = brano strumentale;
+   * assente = non si sa (analisi senza AI della voce).
+   */
+  vocals?: [number, number][]
 }
 
 /**
@@ -44,8 +50,9 @@ export interface DjAnalysis {
  * "senza ritmo regolare": si rifà tutto.
  * 4: battiti e "uno" dalla piccola AI Beat This! (vedi beatThis.ts) al posto delle regole fisse.
  * 5: loop d'uscita scelto dal suono (loopStart) e loop dell'intro (introLoop).
+ * 6: dove si canta (vocals), dalla piccola AI della voce; loop senza voce.
  */
-export const DJ_ANALYSIS_VERSION = 5
+export const DJ_ANALYSIS_VERSION = 6
 
 /** Sotto questa affidabilità della griglia il brano non si mixa sul battito. */
 export const MIN_GRID_CONFIDENCE = 0.6
@@ -384,7 +391,9 @@ export function analyzeDjSignal(
   cueIn: number,
   cueOut: number,
   /** Battiti e "uno" trovati dalla piccola AI (Beat This!): se ci sono valgono al posto di quelli di Essentia. */
-  ai?: { beats: number[]; downbeats: number[] } | null
+  ai?: { beats: number[]; downbeats: number[] } | null,
+  /** Tratti cantati trovati dalla piccola AI della voce (null = non disponibile). */
+  vocals?: [number, number][] | null
 ): DjAnalysis {
   const duration = signal.length / sampleRate
   const end = cueOut > cueIn ? Math.min(cueOut, duration) : duration
@@ -458,7 +467,7 @@ export function analyzeDjSignal(
   const sections = findSections(barEnergy, firstDownbeat, barSec, end, follow ? downbeats : undefined)
   const loops =
     usable && follow && barEnergy.length >= 12
-      ? findLoops(beatChroma(e, signal, sampleRate, downbeats).slice(0, barEnergy.length), barEnergy, downbeats, sections.outroStart)
+      ? findLoops(beatChroma(e, signal, sampleRate, downbeats).slice(0, barEnergy.length), barEnergy, downbeats, sections.outroStart, vocals ?? undefined)
       : { loopStart: 0, introLoop: false }
   const typical = percentile(barEnergy, 0.6)
   const fullRatio = barEnergy.length ? barEnergy.filter((x) => x >= typical * FULL_ENERGY).length / barEnergy.length : 0
@@ -472,7 +481,8 @@ export function analyzeDjSignal(
     energy: energyScore(dance, bpm, fullRatio),
     introEnd: usable ? sections.introEnd : round(start, 3),
     outroStart: usable ? sections.outroStart : round(end, 3),
-    ...(usable && follow ? { downbeats, loopStart: loops.loopStart, introLoop: loops.introLoop } : {})
+    ...(usable && follow ? { downbeats, loopStart: loops.loopStart, introLoop: loops.introLoop } : {}),
+    ...(vocals ? { vocals } : {})
   }
 }
 
@@ -502,7 +512,9 @@ export function findLoops(
   chroma: number[][],
   energy: number[],
   downbeats: number[],
-  outroStart: number
+  outroStart: number,
+  /** Tratti cantati: un loop con la voce dentro ripete la frase a metà e si sente subito. */
+  vocals?: [number, number][]
 ): { loopStart: number; introLoop: boolean } {
   const n = Math.min(chroma.length, energy.length, downbeats.length - 1)
   const typical = percentile(energy.slice(0, n), 0.6)
@@ -513,6 +525,8 @@ export function findLoops(
     for (let i = s; i < s + LOOP_LEN; i++) if (!(i + 1 < downbeats.length) || Math.abs(len(i) - ref) > 0.04 * ref) return false
     return true
   }
+  // più di mezzo secondo di voce nelle 4 battute
+  const sings = (s: number): boolean => voiceBetween(vocals, downbeats[s], downbeats[s + LOOP_LEN] ?? downbeats[s]) > 0.5
   // battuta in cui inizia l'outro (o la fine)
   let outroBar = 0
   while (outroBar < n && downbeats[outroBar] < outroStart - 0.05) outroBar++
@@ -520,7 +534,7 @@ export function findLoops(
   let best = LOOP_SIMILARITY
   for (let s = outroBar - LOOP_LEN; s >= Math.max(0, outroBar - LOOP_SEARCH_BARS); s -= LOOP_LEN) {
     if (s + LOOP_LEN >= n) continue
-    let ok = regular(s)
+    let ok = regular(s) && !sings(s)
     for (let i = s; ok && i < s + LOOP_LEN; i++) ok = full(i)
     if (!ok) continue
     // le battute più lontane dall'outro devono somigliare un po' di più per vincere
@@ -530,7 +544,7 @@ export function findLoops(
       loopStart = downbeats[s]
     }
   }
-  const introLoop = n > LOOP_LEN && regular(0) && energy[0] > 0 && barSimilarity(chroma, energy, 0, LOOP_LEN) >= LOOP_SIMILARITY
+  const introLoop = n > LOOP_LEN && regular(0) && !sings(0) && energy[0] > 0 && barSimilarity(chroma, energy, 0, LOOP_LEN) >= LOOP_SIMILARITY
   return { loopStart: round(loopStart, 3), introLoop }
 }
 

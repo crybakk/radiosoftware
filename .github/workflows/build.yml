@@ -114,6 +114,7 @@ jobs:
             if (Test-Path $src) { Copy-Item $src $dest.FullName; Write-Host "copiato $f" }
           }
           if (!(Test-Path modelli/beat-this-small.onnx)) { throw 'manca modelli/beat-this-small.onnx (workflow "Prepara il modello Beat This")' }
+          if (!(Test-Path modelli/voce.onnx)) { throw 'manca modelli/voce.onnx (workflow "Addestra l''AI della voce")' }
       - name: Versione della release
         if: inputs.versione != ''
         env:

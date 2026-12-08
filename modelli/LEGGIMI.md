@@ -25,3 +25,16 @@ Codice e pesi originali hanno licenza MIT:
 > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Pesi originali (`small0.ckpt`) SHA-256 6074be2c4d490c5f6101fcc374a1ec72ae93456e23bb6019783b849f5dc7d47b.
+
+## voce.onnx
+
+Dove si canta, 10 volte al secondo, per il Mix DJ (niente due voci sovrapposte, loop senza cantato). Modellino nostro
+(circa 65.000 pesi, 260 KB), addestrato dal workflow `.github/workflows/modello-voce.yml` (script in `tools/voce/`), con le
+misure di prova in `voce-metriche.json`.
+
+- **Musica usata**: solo brani del Free Music Archive (dataset FMA, M. Defferrard et al., "FMA: A Dataset for Music
+  Analysis", ISMIR 2017) con licenza che permette uso commerciale e opere derivate: CC BY, CC BY-SA, CC0 o pubblico
+  dominio. Autori, titoli e licenza di ogni brano sono in `voce-crediti.csv`. I brani non sono inclusi nella regia:
+  il modello ne ha imparato solo dove c'è la voce.
+- **Risposte giuste**: la voce separata da ogni brano con **Demucs** (htdemucs, Meta, licenza MIT,
+  https://github.com/facebookresearch/demucs), usato solo durante l'addestramento.
