@@ -34,6 +34,15 @@ PY
 fallito() { echo "ERRORE: $*" >&2; esito 0 "Aggiornamento non riuscito: $*"; exit 1; }
 
 [[ "$versione" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fallito "versione non valida"
+# mai tornare indietro (audit 08/12/2026): una versione vecchia riporterebbe problemi già corretti. La versione
+# installata si legge da VERSIONE (scritto da root con l'installazione, il servizio di controllo non lo tocca);
+# senza quel file vale almeno la versione con le ultime correzioni di sicurezza degli script di root.
+MINIMA="0.1.58"
+installata=$(tr -dc '0-9.' < VERSIONE 2>/dev/null)
+[[ "$installata" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || installata="$MINIMA"
+if [[ "$(printf '%s\n%s\n' "$installata" "$versione" | sort -V | head -n 1)" != "$installata" ]]; then
+  fallito "la versione $versione è più vecchia di quella installata ($installata)"
+fi
 echo "Aggiorno il server alla versione $versione"
 base="https://github.com/$REPO/releases/download/v$versione"
 zip="RadioPonte-server-$versione.zip"

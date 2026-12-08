@@ -2,7 +2,7 @@ import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { fraseRitardo, OreDeiPezzi, RITARDO_STIMATO, RitardoHls } from './ritardoHls.ts'
+import { fraseRitardo, MAX_S_POCHI, OreDeiPezzi, RITARDO_STIMATO, RitardoHls } from './ritardoHls.ts'
 
 const PLAYLIST = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', '#EXT-X-VERSION:3', '#EXT-X-MEDIA-SEQUENCE:10', '#EXTINF:6.000,', 'aac_lofi_10.ts', '#EXTINF:6.000,', 'aac_lofi_11.ts', ''].join('\n')
 
@@ -78,5 +78,29 @@ describe('ritardo di chi ascolta in HLS', () => {
     r.misura('a', 20)
     expect(r.stato(12)).toMatchObject({ secondi: 12, fonte: 'manuale' })
     expect(fraseRitardo(r.stato())).toBe('Chi ascolta in HLS sente la radio 20 secondi dopo (misurato adesso su 1 ascoltatore). Annunci e titoli ne tengono conto da soli.')
+  })
+})
+
+describe('ritardo HLS: una persona sola non lo sposta a piacere (audit 08/12/2026)', () => {
+  it('con meno di 3 ascoltatori resta entro 60 secondi e si muove a passi di 10', () => {
+    let t = 0
+    const r = new RitardoHls(null, () => t)
+    expect(r.misura('furbo', 180)).toBe(true)
+    expect(r.stato().secondi).toBe(RITARDO_STIMATO + 10)
+    for (let i = 1; i < 20; i++) {
+      t = i * 25_000
+      r.misura('furbo', 180)
+    }
+    expect(r.stato().secondi).toBe(MAX_S_POCHI)
+  })
+
+  it('con 3 o più ascoltatori segue la mediana, sempre a passi', () => {
+    let t = 0
+    const r = new RitardoHls(null, () => t)
+    for (let i = 0; i < 12; i++) {
+      t = i * 25_000
+      for (const chi of ['a', 'b', 'c']) r.misura(chi, 120)
+    }
+    expect(r.stato().secondi).toBe(120)
   })
 })

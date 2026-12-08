@@ -38,3 +38,14 @@ describe('flusso HLS', () => {
     expect(l.count()).toBe(0)
   })
 })
+
+describe('ascoltatori HLS: limite per rete (audit 08/12/2026)', () => {
+  it('tutti gli indirizzi IPv6 della stessa rete /64 contano insieme', async () => {
+    const { HlsListeners, MAX_LETTORI_PER_INDIRIZZO } = await import('./hls.ts')
+    const l = new HlsListeners(() => 0)
+    for (let i = 1; i <= 500; i++) l.hit(`2001:db8:1:2::${i.toString(16)}`, 'Mozilla/5.0 Firefox/140.0')
+    expect(l.count()).toBe(MAX_LETTORI_PER_INDIRIZZO)
+    l.hit('2001:db8:1:3::1', 'Mozilla/5.0 Firefox/140.0')
+    expect(l.count()).toBe(MAX_LETTORI_PER_INDIRIZZO + 1)
+  })
+})

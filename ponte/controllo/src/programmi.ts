@@ -178,7 +178,7 @@ export class Programs {
     this.dir = dir
     this.now = now
     this.file = join(dir, 'programmi.json')
-    for (const d of ['registrazioni', 'puntate', 'copertine', 'originali']) mkdirSync(join(dir, d), { recursive: true })
+    for (const d of ['registrazioni', 'puntate', 'copertine', 'originali', 'caricamenti']) mkdirSync(join(dir, d), { recursive: true })
     this.data = { settings: { station: 'radio', marginMinutes: 2 }, programs: [], episodes: [] }
     if (existsSync(this.file)) {
       try {

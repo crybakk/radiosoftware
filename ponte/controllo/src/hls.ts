@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { isBot } from './bot.ts'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { PerIndirizzo } from './limiti.ts'
+import { indirizzoLimite, PerIndirizzo } from './limiti.ts'
 
 /** Dopo quanto senza richieste un ascoltatore HLS non si conta più (la playlist si rilegge ogni ~6 s). */
 const ATTIVO_MS = 30_000
@@ -19,9 +19,12 @@ const ATTIVO_MS = 30_000
  */
 export const MAX_LETTORI_PER_INDIRIZZO = 10
 
+/** Tetto di ascoltatori HLS contati insieme: ben sopra i 1000 previsti, ma la memoria non cresce senza fine. */
+export const MAX_ASCOLTATORI_HLS = 50_000
+
 /** Ascoltatori HLS: uno per indirizzo e browser, finché richiedono la playlist. */
 export class HlsListeners {
-  private seen = new Map<string, { at: number; ip: string }>()
+  private seen = new Map<string, { at: number; rete: string }>()
   private readonly perIp = new PerIndirizzo(MAX_LETTORI_PER_INDIRIZZO)
   private readonly now: () => number
 
@@ -42,10 +45,12 @@ export class HlsListeners {
       o.at = this.now()
       return
     }
-    if (this.perIp.quante(ip) >= MAX_LETTORI_PER_INDIRIZZO) this.prune()
-    if (!this.perIp.prendi(ip)) return
-    this.seen.set(k, { at: this.now(), ip })
-    if (this.seen.size > 50_000) this.prune()
+    // IPv6: una casa ha miliardi di indirizzi nella stessa rete /64, quindi il limite vale per la rete (audit 08/12/2026)
+    const rete = indirizzoLimite(ip)
+    if (this.perIp.quante(rete) >= MAX_LETTORI_PER_INDIRIZZO || this.seen.size >= MAX_ASCOLTATORI_HLS) this.prune()
+    if (this.seen.size >= MAX_ASCOLTATORI_HLS) return
+    if (!this.perIp.prendi(rete)) return
+    this.seen.set(k, { at: this.now(), rete })
   }
 
   /** true se questo lettore ha chiesto la playlist negli ultimi 30 secondi (sta ascoltando in HLS). */
@@ -59,7 +64,7 @@ export class HlsListeners {
     for (const [k, o] of this.seen) {
       if (t - o.at <= ATTIVO_MS) continue
       this.seen.delete(k)
-      this.perIp.togli(o.ip)
+      this.perIp.togli(o.rete)
     }
   }
 

@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { addUploadedEpisode, dayToSeconds, importFromAzuracast, looksLikeMp3, normalizeBase, type ImportState } from './importaPuntate.ts'
+import { addUploadedEpisode, dayToSeconds, importFromAzuracast, looksLikeMp3, normalizeBase, prepareMp3, toMp3Args, type ImportState } from './importaPuntate.ts'
+import { execFileSync } from 'node:child_process'
 import { Programs } from './programmi.ts'
 import type { Proc, Spawn } from './puntate.ts'
 
@@ -105,5 +106,44 @@ describe('puntate caricate e importate', () => {
     const st = await importFromAzuracast(new Programs(tmp()), 'https://vecchio.test', { fetch: async () => new Response('x', { status: 502 }) })
     expect(st.progress).toBe('interrotta')
     expect(st.errors[0]).toContain('502')
+  })
+})
+
+describe('conversione delle puntate caricate: solo audio, con limiti (audit 08/12/2026)', () => {
+  it('ffmpeg accetta solo formati audio dal file stesso, con durata, grandezza e tempo massimi', () => {
+    const a = toMp3Args('in', 'out')
+    expect(a.slice(a.indexOf('-protocol_whitelist'), a.indexOf('-protocol_whitelist') + 2)).toEqual(['-protocol_whitelist', 'file'])
+    expect(a).toContain('-format_whitelist')
+    expect(a.indexOf('-format_whitelist')).toBeLessThan(a.indexOf('-i'))
+    expect(a).toContain('-t')
+    expect(a).toContain('-fs')
+  })
+
+  it('un elenco di file (concat) non diventa una puntata', async () => {
+    let ffmpeg = true
+    try {
+      execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' })
+    } catch {
+      ffmpeg = false
+    }
+    if (!ffmpeg) return
+    const dir = tmp()
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=2', join(dir, 'bozza.mp3')])
+    const lista = join(dir, 'lista.caricata')
+    writeFileSync(lista, `ffconcat version 1.0\n${'file bozza.mp3\n'.repeat(50)}`)
+    await expect(prepareMp3(lista, join(dir, 'uscita.mp3'))).rejects.toThrow('non è un audio leggibile')
+    expect(existsSync(join(dir, 'uscita.mp3'))).toBe(false)
+  })
+
+  it('una conversione che non finisce si ferma da sola', async () => {
+    const dir = tmp()
+    const src = join(dir, 'x.caricata')
+    writeFileSync(src, WAV)
+    let ucciso = false
+    const ev = new EventEmitter()
+    const lento: Spawn = () =>
+      ({ stdout: null, stderr: new EventEmitter() as unknown as NodeJS.ReadableStream, on: (_e, cb) => void ev.on('exit', cb), kill: () => { ucciso = true; ev.emit('exit', null) } }) as Proc
+    await expect(prepareMp3(src, join(dir, 'y.mp3'), { spawn: lento, timeoutMs: 20 })).rejects.toThrow('durata troppo')
+    expect(ucciso).toBe(true)
   })
 })

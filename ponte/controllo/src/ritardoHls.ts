@@ -25,6 +25,14 @@ const MIN_S = 1
 const MAX_S = 180
 /** Ascoltatori ricordati al massimo (memoria): oltre, le misure nuove si ignorano finché i vecchi scadono. */
 const MAX_ASCOLTATORI = 5000
+/**
+ * Difese contro chi manda misure finte (audit del 08/12/2026): con meno di 3 ascoltatori che misurano, il valore
+ * resta tra 1 e 60 secondi (il ritardo vero dell'HLS a pezzi da 6 s è sui 20-40); e il valore in uso si sposta al
+ * massimo di 10 secondi per volta, così una sola persona non lo fa saltare (e gli annunci non saltano un minuto).
+ */
+export const MIN_VOTANTI = 3
+export const MAX_S_POCHI = 60
+export const PASSO_MAX_S = 10
 
 export interface StatoRitardo {
   /** secondi in uso adesso (arrotondati) */
@@ -127,7 +135,9 @@ export class RitardoHls {
     this.pulisci()
     const m = this.mediana()
     if (m !== null) {
-      this.ultimo = { s: m, t }
+      const prima = this.ultimo?.s ?? RITARDO_STIMATO
+      const s = Math.min(prima + PASSO_MAX_S, Math.max(prima - PASSO_MAX_S, m))
+      this.ultimo = { s, t }
       this.salva()
     }
     return true
@@ -142,7 +152,9 @@ export class RitardoHls {
     const v = [...this.misure.values()].map((x) => x.s).sort((a, b) => a - b)
     if (!v.length) return null
     const h = Math.floor(v.length / 2)
-    return v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2
+    const m = v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2
+    // pochi ascoltatori: non ci si fida di valori fuori dal normale
+    return v.length < MIN_VOTANTI ? Math.min(m, MAX_S_POCHI) : m
   }
 
   private salva(): void {
@@ -161,8 +173,8 @@ export class RitardoHls {
     const ascoltatori = this.misure.size
     const ultimaMisura = this.ultimo ? new Date(this.ultimo.t).toISOString() : null
     if (manuale !== null) return { secondi: Math.round(manuale), fonte: 'manuale', ascoltatori, ultimaMisura }
-    const m = this.mediana()
-    if (m !== null) return { secondi: Math.round(m), fonte: 'misurato', ascoltatori, ultimaMisura }
+    // il valore in uso segue le misure a passi (vedi PASSO_MAX_S), non salta subito alla mediana
+    if (ascoltatori && this.ultimo) return { secondi: Math.round(this.ultimo.s), fonte: 'misurato', ascoltatori, ultimaMisura }
     if (this.ultimo) return { secondi: Math.round(this.ultimo.s), fonte: 'ultimo', ascoltatori, ultimaMisura }
     return { secondi: RITARDO_STIMATO, fonte: 'stimato', ascoltatori, ultimaMisura }
   }

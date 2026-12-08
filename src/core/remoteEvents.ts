@@ -198,6 +198,16 @@ export function cleanProfile(p: unknown): RotationProfile | null {
   }
 }
 
+/**
+ * Percorso su un disco del PC di regia (C:\... oppure /... su Mac e Linux). Niente cartelle di rete (\\pc\cartella)
+ * o percorsi speciali di Windows: da remoto Windows si collegherebbe a un altro computer mandandogli il proprio
+ * nome utente (audit 08/12/2026). Dalla regia stessa le cartelle di rete restano possibili.
+ */
+export function percorsoLocale(p: string): boolean {
+  if (/^[A-Za-z]:[\\/]/.test(p)) return !/[\\/][\\/]/.test(p.slice(2))
+  return p.startsWith('/') && !p.startsWith('//') && !p.includes('\\')
+}
+
 /** Un'azione arrivata da remoto; il comando esterno non è ammesso. */
 export function cleanAction(a: unknown): EventAction {
   if (!a || typeof a !== 'object') throw new Error('azione non valida')
@@ -211,7 +221,9 @@ export function cleanAction(a: unknown): EventAction {
     }
     case 'playlist': {
       const placement = x.placement === 'append' || x.placement === 'replace' ? x.placement : 'front'
-      return { type: 'playlist', path: str(x.path, 1000).trim(), placement }
+      const path = str(x.path, 1000).trim()
+      if (!percorsoLocale(path)) throw new Error('La playlist deve essere un file o una cartella su un disco del PC di regia (per esempio C:\\Musica\\sigle.m3u)')
+      return { type: 'playlist', path, placement }
     }
     case 'myPlaylist': {
       const placement = x.placement === 'append' || x.placement === 'replace' ? x.placement : 'front'

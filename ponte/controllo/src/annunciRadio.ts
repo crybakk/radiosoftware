@@ -156,16 +156,28 @@ export class AnnounceScheduler {
   /** Controlla se in questo minuto c'è un annuncio da fare (una volta sola per minuto). */
   async tick(): Promise<void> {
     // si ragiona sull'orario che sentiranno gli ascoltatori: adesso più l'anticipo
-    const now = new Date(this.now().getTime() + this.anticipo() * 1000)
+    const nowMs = this.now().getTime() + this.anticipo() * 1000
     // minuto vero (non l'ora del giorno): con il ritorno all'ora solare le 2:xx vengono due volte
-    const key = String(Math.floor(now.getTime() / 60_000))
+    const cur = Math.floor(nowMs / 60_000)
+    const key = String(cur)
     if (key === this.lastMinute) return
+    const last = this.lastMinute ? Number(this.lastMinute) : NaN
     this.lastMinute = key
+    // se l'anticipo cresce di colpo (ritardo HLS misurato) si controllano anche i minuti saltati, al massimo 5:
+    // prima un annuncio in quei minuti non partiva più (audit del 08/12/2026)
+    const from = Number.isFinite(last) && cur > last ? Math.max(last + 1, cur - 4) : cur
     const items = this.d.store.get().items
-    // "ogni ora" va ogni ora vera; un orario fisso una volta sola al giorno, anche se le 2:30 vengono due volte
-    const firedKey = (a: ScheduledAnnounce): string => (a.time.startsWith('*') ? key : `${now.toDateString()} ${a.time}`)
-    const due = dueAt(items, now).filter((a) => this.fired.get(a.id) !== firedKey(a))
-    for (const a of due) this.fired.set(a.id, firedKey(a))
+    const due: ScheduledAnnounce[] = []
+    for (let m = from; m <= cur; m++) {
+      const at = new Date(m * 60_000)
+      // "ogni ora" va ogni ora vera; un orario fisso una volta sola al giorno, anche se le 2:30 vengono due volte
+      const firedKey = (a: ScheduledAnnounce): string => (a.time.startsWith('*') ? String(m) : `${at.toDateString()} ${a.time}`)
+      for (const a of dueAt(items, at)) {
+        if (this.fired.get(a.id) === firedKey(a)) continue
+        this.fired.set(a.id, firedKey(a))
+        due.push(a)
+      }
+    }
     for (const id of this.fired.keys()) if (!items.some((a) => a.id === id)) this.fired.delete(id)
     if (!due.length) return
     if (!(await this.d.onAir().catch(() => false))) return
