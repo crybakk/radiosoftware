@@ -1,0 +1,44 @@
+name: Prepara il modello Beat This
+
+# Scarica i pesi originali di Beat This! (CPJKU, licenza MIT), li converte in ONNX per la regia,
+# li prova sul segnale di prova e salva modello e risultati di riferimento nel ramo.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['tools/beat-this/**', '.github/workflows/modello-beat-this.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  modello:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pacchetti Python (solo CPU)
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0
+          pip install beat-this==1.0 onnx==1.17.0 onnxruntime==1.20.1 soxr einops rotary-embedding-torch
+      - name: Scarica i pesi "small0"
+        run: |
+          curl -fL -o small0.ckpt "https://cloud.cp.jku.at/index.php/s/7ik4RrBKTS273gp/download?path=%2F&files=small0.ckpt"
+          sha256sum small0.ckpt
+      - name: Converte e prova
+        working-directory: tools/beat-this
+        run: |
+          python esporta_onnx.py ../../small0.ckpt ../../modelli/beat-this-small.onnx
+          python prova_modello.py ../../modelli/beat-this-small.onnx ../../tests/fixtures/beat-this-riferimento.json
+          sha256sum ../../modelli/beat-this-small.onnx
+          ls -la ../../modelli
+      - name: Salva nel ramo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add modelli/beat-this-small.onnx tests/fixtures/beat-this-riferimento.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Modello Beat This (small0) convertito in ONNX e risultati di riferimento"
+          git push
