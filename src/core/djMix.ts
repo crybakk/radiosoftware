@@ -177,7 +177,67 @@ export function barGrid(d: NonNullable<Track['dj']>): BarGrid {
 }
 
 /** Il piano del mix da A a B, oppure il motivo per cui si usa la dissolvenza normale. */
+/** Secondi in cui le due voci possono cantare insieme durante un mix a tempo (oltre si cerca un altro piano). */
+export const MAX_VOICE_CLASH = 2
+
+/**
+ * Mix a tempo. Se l'AI della voce ha sentito dove si canta, il piano evita che i due cantanti si sovrappongano:
+ * prima prova il loop senza voce del brano che esce, poi un mix più corto. Se non basta, niente mix a tempo
+ * (sfumatura o effetto), tranne al livello Remix che tiene il piano con meno sovrapposizione.
+ */
 export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH, level: DjLevel = DEFAULT_DJ_LEVEL): MixDecision {
+  const first = planBlend(a, b, maxStretch, level, {})
+  const va = a.dj?.vocals
+  const vb = b.dj?.vocals
+  if (!first.ok || !va || !vb) return first
+  let best = first
+  let bestClash = voiceClash(first.plan, va, vb)
+  if (bestClash <= MAX_VOICE_CLASH) return first
+  const tries: BlendOptions[] = [
+    { forceLoop: true, bars: first.plan.bars },
+    { bars: PHRASE_BARS },
+    { bars: PHRASE_BARS, forceLoop: true },
+    { bars: LOOP_BARS }
+  ]
+  for (const o of tries) {
+    if (o.bars! > first.plan.bars) continue
+    const d = planBlend(a, b, maxStretch, level, o)
+    if (!d.ok) continue
+    const c = voiceClash(d.plan, va, vb)
+    if (c <= MAX_VOICE_CLASH) return d
+    if (c < bestClash) {
+      best = d
+      bestClash = c
+    }
+  }
+  if (level === 'remix') return best
+  return { ok: false, reason: 'le voci dei due brani si sovrapporrebbero' }
+}
+
+/** Secondi del mix in cui cantano tutti e due i brani (ogni decimo di secondo, seguendo loop e aggancio di B). */
+export function voiceClash(plan: MixPlan, va: [number, number][], vb: [number, number][]): number {
+  if (!va.length || !vb.length) return 0
+  const sings = (segs: [number, number][], t: number): boolean => segs.some(([s, e]) => t >= s && t < e)
+  const wrap = (t: number, from: number, to: number): number => from + ((((t - from) % (to - from)) + (to - from)) % (to - from))
+  let n = 0
+  const step = 0.1
+  for (let x = 0; x < plan.seconds; x += step) {
+    const aPos = plan.loop ? wrap(plan.aStart + x, plan.loop.start, plan.loop.end) : plan.aStart + x
+    let bPos = mixTarget(plan, x).pos
+    if (plan.bLoop && x < plan.bLoop.until) bPos = wrap(bPos, plan.bLoop.start, plan.bLoop.end)
+    if (sings(va, aPos) && sings(vb, bPos)) n++
+  }
+  return Math.round(n * step * 10) / 10
+}
+
+interface BlendOptions {
+  /** Battute del mix (altrimenti decide il livello). */
+  bars?: number
+  /** Loop d'uscita di A (quello scelto ascoltando, senza voce) anche se l'outro basterebbe. */
+  forceLoop?: boolean
+}
+
+function planBlend(a: Track, b: Track, maxStretch: number, level: DjLevel, opt: BlendOptions): MixDecision {
   if (a.kind !== 'music' || b.kind !== 'music') return { ok: false, reason: 'non è musica' }
   if (!genresCompatible(a, b)) return { ok: false, reason: 'generi lontani, sfumatura pulita' }
   const da = a.dj
@@ -200,7 +260,7 @@ export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH, le
   // lunghezza del mix: l'intro di B se è lunga, altrimenti 8 battute (contate in battute di A)
   const introBarsB = gb.index(db.introEnd) / bPerA
   const bars =
-    level === 'morbido' ? PHRASE_BARS : level === 'remix' ? (introBarsB >= 32 ? 32 : 16) : introBarsB >= 16 ? 16 : PHRASE_BARS
+    opt.bars ?? (level === 'morbido' ? PHRASE_BARS : level === 'remix' ? (introBarsB >= 32 ? 32 : 16) : introBarsB >= 16 ? 16 : PHRASE_BARS)
   if (gb.time(Math.ceil(bars * bPerA)) > endB) return { ok: false, reason: `"${b.title}" è troppo corto` }
 
   // l'outro di A comincia a inizio frase; le battute "sicure" sono quelle che finiscono prima della fine dell'audio
@@ -211,7 +271,8 @@ export function planMix(a: Track, b: Track, maxStretch = DEFAULT_MAX_STRETCH, le
 
   let startBar: number
   let loop: MixPlan['loop'] = null
-  if (available >= bars) {
+  if (opt.forceLoop && !(da.loopStart && da.loopStart > 0)) return { ok: false, reason: `"${a.title}" non ha un loop adatto` }
+  if (available >= bars && !opt.forceLoop) {
     // l'outro basta: il mix finisce con la fine dell'outro, partendo a inizio frase
     const slack = available - bars
     startBar = outroBar + Math.floor(slack / PHRASE_BARS) * PHRASE_BARS

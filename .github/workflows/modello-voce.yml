@@ -1,0 +1,114 @@
+name: Addestra l'AI della voce
+
+# Addestra il modellino che riconosce dove si canta, solo su musica a licenza libera (Free Music Archive,
+# licenze CC BY / CC BY-SA / CC0 / pubblico dominio). Le risposte giuste vengono dalla voce separata con
+# Demucs (licenza MIT). Il modello finito, le misure e i crediti vengono salvati nel ramo.
+# Gli artefatti tra un passaggio e l'altro sono piccoli e durano 1 giorno (spazio Actions limitato).
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['tools/voce/**', '.github/workflows/modello-voce.yml']
+  workflow_dispatch:
+    inputs:
+      per_genere:
+        description: Brani per genere
+        default: '250'
+
+permissions:
+  contents: write
+
+env:
+  PARTI: 8
+  PER_GENERE: ${{ github.event.inputs.per_genere || '250' }}
+
+jobs:
+  scegli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Elenco dei brani con licenza adatta
+        run: |
+          pip install pandas==2.2.3
+          curl -fL --retry 3 -o meta.zip https://os.unil.cloud.switch.ch/fma/fma_metadata.zip
+          unzip -q -j meta.zip fma_metadata/tracks.csv
+          python tools/voce/scegli_brani.py tracks.csv "$PER_GENERE" lista.csv
+          wc -l lista.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voce-lista
+          path: lista.csv
+          retention-days: 1
+
+  etichette:
+    needs: scegli
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: voce-lista
+      - name: Pacchetti (solo CPU)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0
+          pip install --no-deps demucs==4.0.1 openunmix==1.3.0
+          pip install numpy julius dora-search lameenc einops pyyaml tqdm omegaconf
+      - name: Scarica i brani di questa parte
+        run: python tools/voce/prendi_audio.py lista.csv ${{ matrix.parte }} "$PARTI" audio
+      - name: Separa la voce e scrive le etichette
+        working-directory: tools/voce
+        run: python etichette.py ../../lista.csv ../../audio ${{ matrix.parte }} "$PARTI" ../../etichette-${{ matrix.parte }}.npz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voce-etichette-${{ matrix.parte }}
+          path: etichette-${{ matrix.parte }}.npz
+          retention-days: 1
+
+  addestra:
+    needs: etichette
+    if: always() && needs.etichette.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: voce-*
+          merge-multiple: true
+          path: dati
+      - name: Pacchetti (solo CPU)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0
+          pip install numpy onnx==1.17.0 onnxruntime==1.20.1
+      - name: Scarica tutti i brani
+        run: python tools/voce/prendi_audio.py dati/lista.csv 0 1 audio
+      - name: Addestra, prova e converte in ONNX
+        working-directory: tools/voce
+        run: |
+          ls ../../dati
+          python addestra.py ../../dati/lista.csv ../../audio ../../dati ../../modelli
+          ls -la ../../modelli
+      - name: Salva nel ramo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add modelli/voce.onnx modelli/voce-metriche.json modelli/voce-crediti.csv
+          git diff --cached --quiet && exit 0
+          git commit -m "AI della voce addestrata su musica a licenza libera"
+          git pull --rebase --autostash
+          git push

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { dirname, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { DjAnalysis } from '../core/djAnalysis'
 import type { DjJob, DjWorkerData } from './djWorker'
@@ -96,7 +97,8 @@ export class DjAnalyzer {
   private restart(): void {
     this.close()
     this.jobs = 0
-    const data: DjWorkerData = { modelPath: this.modelPath }
+    // il modello della voce sta nella stessa cartella di quello dei battiti
+    const data: DjWorkerData = { modelPath: this.modelPath, voiceModelPath: this.modelPath ? join(dirname(this.modelPath), 'voce.onnx') : '' }
     this.worker = new Worker(this.workerUrl, { workerData: data })
     // avvisi del thread (modello dei battiti mancante o non caricabile): una volta sola per testo
     this.worker.on('message', (m: { warning?: string }) => {
