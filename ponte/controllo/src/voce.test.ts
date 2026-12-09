@@ -200,7 +200,7 @@ describe('microfono dal pannello', () => {
     expect(ospite.last('mic')).toMatchObject({ t: 'mic', mic: { user: null, onAir: false } })
     og.message(JSON.stringify({ t: 'rtc-offer', id: '1', sdp: 'x' }))
     await flush()
-    expect(ospite.last('reply')).toMatchObject({ id: '1', ok: false, error: expect.stringMatching(/ruolo/) })
+    expect(ospite.last('reply')).toMatchObject({ id: '1', ok: false, error: expect.stringMatching(/microfono/) })
 
     const cond = new FakePeer()
     const ch = r.attachPanel(cond, { name: 'cristian', role: 'conduttore' })

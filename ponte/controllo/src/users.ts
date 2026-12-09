@@ -9,11 +9,67 @@ const scryptAsync = promisify(scrypt) as (password: string, salt: string, keylen
 export type Role = 'amministratore' | 'conduttore' | 'ospite'
 export const ROLES: Role[] = ['amministratore', 'conduttore', 'ospite']
 
+/**
+ * Funzioni del pannello che si possono accendere o spegnere per ogni persona (richiesta di cristian, 09/12/2026).
+ * Il ruolo dà quelle di partenza; l'amministratore fa eccezioni utente per utente.
+ * "utenti" (gestire utenti e funzioni) resta legata al ruolo amministratore: non si regala né si toglie.
+ */
+export type Funzione =
+  | 'regia'
+  | 'microfono'
+  | 'ospiti'
+  | 'autonoma'
+  | 'video'
+  | 'puntate'
+  | 'sconosciuti'
+  | 'ascoltatori'
+  | 'eventi'
+  | 'programmi'
+  | 'annunci'
+  | 'impostazioni'
+  | 'utenti'
+
+/** Elenco con le parole che vede l'amministratore, nell'ordine del pannello. */
+export const FUNZIONI: { id: Funzione; nome: string; spiega: string }[] = [
+  { id: 'regia', nome: 'Comandare la regia', spiega: 'play, avanti, stop, coda, brani, playlist, jingle e titolo quando si parla' },
+  { id: 'microfono', nome: 'Andare in onda col microfono', spiega: 'dal pannello e con l\'app Radio Esterna' },
+  { id: 'ospiti', nome: 'Ospiti in diretta', spiega: 'invitare ospiti con un link e mandarli in onda' },
+  { id: 'autonoma', nome: 'Diretta autonoma', spiega: 'avviarla, fermarla, scegliere e caricare i brani' },
+  { id: 'video', nome: 'Dirette video', spiega: 'avviare e fermare YouTube e Facebook, cambiare il logo' },
+  { id: 'puntate', nome: 'Puntate', spiega: 'caricare, pubblicare e mandare in replica le puntate' },
+  { id: 'sconosciuti', nome: 'Brani sconosciuti', spiega: 'dare titolo e artista ai brani non riconosciuti' },
+  { id: 'ascoltatori', nome: 'Vedere gli ascoltatori', spiega: 'numeri, grafici e resoconti' },
+  { id: 'eventi', nome: 'Modificare eventi e rotazioni', spiega: 'creare e cambiare eventi, regole e rotazioni AI' },
+  { id: 'programmi', nome: 'Creare e modificare programmi', spiega: 'nomi, orari e impostazioni dei programmi' },
+  { id: 'annunci', nome: 'Annunci vocali', spiega: 'testi e voce degli annunci automatici' },
+  { id: 'impostazioni', nome: 'Impostazioni del server', spiega: 'audio, aggiornamenti, chiavi delle dirette video' },
+  { id: 'utenti', nome: 'Gestire gli utenti', spiega: 'utenti, inviti e DJ delle dirette esterne: solo per gli amministratori, si ottiene cambiando il ruolo' }
+]
+export const FUNZIONI_ID: Funzione[] = FUNZIONI.map((f) => f.id)
+
+/** Funzioni di partenza di ogni ruolo (come prima che si potessero personalizzare). */
+export const FUNZIONI_RUOLO: Record<Role, Funzione[]> = {
+  amministratore: [...FUNZIONI_ID],
+  conduttore: ['regia', 'microfono', 'ospiti', 'autonoma', 'video', 'puntate', 'sconosciuti', 'ascoltatori'],
+  ospite: ['ascoltatori']
+}
+
+/** Funzioni effettive: quelle del ruolo con le eccezioni dell'amministratore ("utenti" segue sempre il ruolo). */
+export function funzioniDi(role: Role, eccezioni?: Partial<Record<Funzione, boolean>>): Funzione[] {
+  return FUNZIONI_ID.filter((f) => {
+    const base = FUNZIONI_RUOLO[role].includes(f)
+    if (f === 'utenti' || !eccezioni || typeof eccezioni[f] !== 'boolean') return base
+    return eccezioni[f]!
+  })
+}
+
 export interface User {
   name: string
   role: Role
   hash: string
   salt: string
+  /** eccezioni alle funzioni del ruolo (true = in più, false = tolta) */
+  funzioni?: Partial<Record<Funzione, boolean>>
   /** non ha ancora visto il benvenuto del pannello (solo utenti creati dopo il 19/11/2026) */
   nuovo?: boolean
 }
@@ -21,6 +77,28 @@ export interface User {
 export interface PublicUser {
   name: string
   role: Role
+  /** funzioni effettive (se manca valgono quelle del ruolo) */
+  funzioni?: Funzione[]
+  /** ha funzioni diverse da quelle del suo ruolo */
+  personalizzato?: boolean
+}
+
+function pub(u: User): PublicUser {
+  const funzioni = funzioniDi(u.role, u.funzioni)
+  const base = FUNZIONI_RUOLO[u.role]
+  const personalizzato = funzioni.length !== base.length || funzioni.some((f) => !base.includes(f))
+  return { name: u.name, role: u.role, funzioni, ...(personalizzato ? { personalizzato } : {}) }
+}
+
+/** Eccezioni lette dal file: solo funzioni conosciute con valori sì/no. */
+function cleanFeatures(v: unknown): Partial<Record<Funzione, boolean>> | undefined {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return undefined
+  const out: Partial<Record<Funzione, boolean>> = {}
+  for (const f of FUNZIONI_ID) {
+    const x = (v as Record<string, unknown>)[f]
+    if (f !== 'utenti' && typeof x === 'boolean') out[f] = x
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 interface Session {
@@ -78,7 +156,12 @@ function loadUsers(data: unknown): User[] {
       typeof u.hash === 'string' &&
       typeof u.salt === 'string' &&
       ROLES.includes(u.role as Role)
-  )
+  ).map((u) => {
+    const funzioni = cleanFeatures(u.funzioni)
+    if (funzioni) u.funzioni = funzioni
+    else delete u.funzioni
+    return u
+  })
 }
 
 /** Sessioni lette dal file, in una Map (niente sorprese con chiavi come "constructor"). */
@@ -121,12 +204,12 @@ export class Users {
   }
 
   list(): PublicUser[] {
-    return this.users.map((u) => ({ name: u.name, role: u.role })).sort((a, b) => a.name.localeCompare(b.name))
+    return this.users.map(pub).sort((a, b) => a.name.localeCompare(b.name))
   }
 
   get(name: string): PublicUser | null {
     const u = this.users.find((x) => x.name.toLowerCase() === name.toLowerCase())
-    return u ? { name: u.name, role: u.role } : null
+    return u ? pub(u) : null
   }
 
   /** Crea o aggiorna un utente. La password è obbligatoria solo per un utente nuovo. */
@@ -140,6 +223,8 @@ export class Users {
       throw new Error("Deve restare almeno un amministratore")
     }
     const user: User = existing ?? { name, role, hash: '', salt: '', nuovo: true }
+    // cambiando ruolo si riparte dalle funzioni del ruolo nuovo
+    if (user.role !== role) delete user.funzioni
     user.role = role
     if (password) {
       user.salt = randomBytes(16).toString('hex')
@@ -149,7 +234,28 @@ export class Users {
     }
     if (!existing) this.users.push(user)
     writeJson(this.usersFile, this.users)
-    return { name: user.name, role: user.role }
+    return pub(user)
+  }
+
+  /**
+   * Funzioni scelte dall'amministratore per un utente: si salvano solo le differenze dal ruolo,
+   * così un elenco uguale al ruolo torna "come il ruolo". "utenti" segue sempre il ruolo.
+   */
+  setFeatures(name: string, wanted: unknown): PublicUser {
+    const u = this.users.find((x) => x.name.toLowerCase() === name.toLowerCase())
+    if (!u) throw new Error('Utente non trovato')
+    if (!Array.isArray(wanted) || wanted.some((f) => !FUNZIONI_ID.includes(f as Funzione))) throw new Error('Funzioni non valide')
+    const base = FUNZIONI_RUOLO[u.role]
+    const diff: Partial<Record<Funzione, boolean>> = {}
+    for (const f of FUNZIONI_ID) {
+      if (f === 'utenti') continue
+      const on = wanted.includes(f)
+      if (on !== base.includes(f)) diff[f] = on
+    }
+    if (Object.keys(diff).length) u.funzioni = diff
+    else delete u.funzioni
+    writeJson(this.usersFile, this.users)
+    return pub(u)
   }
 
   remove(name: string): void {
@@ -201,7 +307,7 @@ export class Users {
     this.trim(u.name)
     this.sessions.set(token, { user: u.name, expires: this.now() + SESSION_DAYS * 86_400_000 })
     this.writeSessions()
-    return { token, user: { name: u.name, role: u.role } }
+    return { token, user: pub(u) }
   }
 
   logout(token: string): void {
@@ -249,9 +355,7 @@ export class Users {
   }
 }
 
-/** Cosa può fare ogni ruolo. */
-export function can(role: Role, action: 'vedere' | 'comandare' | 'utenti'): boolean {
-  if (action === 'vedere') return true
-  if (action === 'comandare') return role === 'amministratore' || role === 'conduttore'
-  return role === 'amministratore'
+/** Può usare questa funzione? Vale l'elenco dell'utente; senza elenco, quello del suo ruolo. */
+export function can(user: Pick<PublicUser, 'role' | 'funzioni'>, f: Funzione): boolean {
+  return (user.funzioni ?? FUNZIONI_RUOLO[user.role] ?? []).includes(f)
 }

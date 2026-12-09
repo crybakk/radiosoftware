@@ -26,6 +26,7 @@ function niceMax(v) {
 // ---------- ascoltatori adesso, in alto ----------
 
 async function loadListenersNow() {
+  if (!has('ascoltatori')) return null
   try {
     const r = await api(`/api/ascoltatori?periodo=giorno&data=${isoDay(new Date())}`)
     const n = r.now ? r.now.a + (r.now.b ?? 0) : null

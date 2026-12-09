@@ -315,6 +315,42 @@ describe('ruoli e sessioni del pannello', () => {
     expect(replies.find((m) => m.t === 'reply')).toMatchObject({ id: 'x', ok: false })
   })
 
+  it("un amministratore non può cambiare il proprio ruolo (la password sì)", async () => {
+    const { base, admin, post } = await setup()
+    expect((await post({ name: 'mario', role: 'amministratore' })).status).toBe(200)
+    const r = await post({ name: 'admin', role: 'conduttore' })
+    expect(r.status).toBe(400)
+    expect((await r.json()).error).toMatch(/tuo ruolo/)
+    const list = await (await fetch(`${base}/api/utenti`, { headers: { Cookie: admin.cookie! } })).json()
+    expect(list.users.find((u: any) => u.name === 'admin').role).toBe('amministratore')
+    expect((await post({ name: 'admin', role: 'amministratore', password: 'adminadmin2' })).status).toBe(200)
+  })
+
+  it("funzioni per utente: l'amministratore le cambia, il pannello si ricollega e il server le rispetta", async () => {
+    const { base, admin, mario, panel } = await setup()
+    const funz = (name: string, funzioni: string[]) =>
+      fetch(`${base}/api/utenti/funzioni`, {
+        method: 'POST',
+        headers: { Cookie: admin.cookie!, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, funzioni })
+      })
+    const list = await (await fetch(`${base}/api/utenti`, { headers: { Cookie: admin.cookie! } })).json()
+    expect(list.funzioni.map((f: any) => f.id)).toContain('regia')
+    expect(list.users.find((u: any) => u.name === 'mario').funzioni).toContain('ascoltatori')
+    const code = closed(panel)
+    const r = await funz('mario', ['regia', 'impostazioni'])
+    expect(r.status).toBe(200)
+    expect((await r.json()).user).toMatchObject({ funzioni: ['regia', 'impostazioni'], personalizzato: true })
+    expect(await code).toBe(4002)
+    // senza Ascoltatori: niente statistiche; con Impostazioni: le vede
+    expect((await fetch(`${base}/api/ascoltatori`, { headers: { Cookie: mario.cookie! } })).status).toBe(403)
+    expect((await fetch(`${base}/api/impostazioni`, { headers: { Cookie: mario.cookie! } })).status).not.toBe(403)
+    // ma non gestisce gli utenti, né le proprie funzioni
+    expect((await fetch(`${base}/api/utenti`, { headers: { Cookie: mario.cookie! } })).status).toBe(403)
+    expect((await funz('admin', ['regia'])).status).toBe(400)
+    expect((await funz('nessuno', ['regia'])).status).toBe(404)
+  })
+
   it('eliminando un utente il suo pannello viene chiuso', async () => {
     const { base, admin, panel } = await setup()
     const code = closed(panel)
@@ -359,7 +395,7 @@ describe('invito di un nuovo utente con un link', () => {
     expect(ok.status).toBe(200)
     const cookie = ok.headers.get('set-cookie')!.split(';')[0]
     const io = await (await fetch(`${base}/api/io`, { headers: { Cookie: cookie } })).json()
-    expect(io.user).toEqual({ name: 'giulia', role: 'conduttore' })
+    expect(io.user).toMatchObject({ name: 'giulia', role: 'conduttore' })
     // primo accesso: benvenuto; visto, non torna più
     expect(io.benvenuto).toBe(true)
     expect((await fetch(`${base}/api/io/benvenuto`, { method: 'POST', headers: { Cookie: cookie } })).status).toBe(200)

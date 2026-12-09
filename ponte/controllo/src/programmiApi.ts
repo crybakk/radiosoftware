@@ -282,7 +282,7 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
   if (path === '/api/programmi/esterna' || path.startsWith('/api/programmi/esterna/')) {
     const me = d.user(req)
     if (!me) return json(res, 401, { error: 'accesso richiesto' }), true
-    if (!can(me.role, 'comandare')) return json(res, 403, { error: 'il tuo ruolo non permette di andare in onda' }), true
+    if (!can(me, 'microfono')) return json(res, 403, { error: 'non hai la funzione Andare in onda col microfono' }), true
     if (req.method !== 'GET' && !d.sameOrigin(req)) return json(res, 403, { error: 'origine non valida' }), true
     if (req.method === 'GET' && path === '/api/programmi/esterna') {
       json(res, 200, P.list().map((p) => ({ id: p.id, title: p.title })), { 'Cache-Control': 'no-store' })
@@ -340,14 +340,14 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
   if (req.method === 'GET' && path === '/api/puntate/audio') {
     const e = P.episode(url.searchParams.get('id') ?? '')
     // bozze e registrazioni in corso: non per gli ospiti del pannello (solo lettura)
-    if (!e || (isDraft(e) && !can(me.role, 'comandare'))) return json(res, 404, { error: 'puntata non trovata' }), true
+    if (!e || (isDraft(e) && !can(me, 'puntate'))) return json(res, 404, { error: 'puntata non trovata' }), true
     const file = isDraft(e) ? P.rawFile(e.id) : P.episodeFile(e.id)
     sendFile(req, res, file, 'audio/mpeg', { 'Cache-Control': 'no-store', 'Content-Disposition': 'inline' })
     return true
   }
   if (path === '/api/puntate/carica') {
     if (req.method !== 'PUT') return json(res, 405, { error: 'metodo non valido' }), true
-    if (!can(me.role, 'comandare')) return json(res, 403, { error: 'il tuo ruolo non permette di gestire le puntate' }), true
+    if (!can(me, 'puntate')) return json(res, 403, { error: 'non hai la funzione Puntate' }), true
     const programId = url.searchParams.get('programma') ?? ''
     if (!P.get(programId)) return json(res, 404, { error: 'scegli il programma' }), true
     const full = d.noSpace?.() ?? null
@@ -367,7 +367,7 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
     return true
   }
   if (path === '/api/programmi' || path === '/api/programmi/copertina') {
-    if (!can(me.role, 'utenti')) return json(res, 403, { error: 'solo gli amministratori gestiscono i programmi' }), true
+    if (!can(me, 'programmi')) return json(res, 403, { error: 'non hai la funzione Creare e modificare programmi' }), true
     if (req.method === 'PUT' && path === '/api/programmi/copertina') {
       const p = P.setArt(url.searchParams.get('id') ?? '', await readBody(req, MAX_ART_BYTES))
       log(`${me.name} ha cambiato la copertina di ${p.title}`)
@@ -401,7 +401,7 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
   }
   // /api/puntate
   if (req.method !== 'POST') return json(res, 405, { error: 'metodo non valido' }), true
-  if (!can(me.role, 'comandare')) return json(res, 403, { error: 'il tuo ruolo non permette di gestire le puntate' }), true
+  if (!can(me, 'puntate')) return json(res, 403, { error: 'non hai la funzione Puntate' }), true
   const b = await readJson(req)
   const id = String(b.id ?? '')
   const e = P.episode(id)
@@ -459,15 +459,15 @@ const isDraft = (e: Episode): boolean => e.status === 'bozza' || e.status === 'r
 function panelState(d: ProgramApiDeps, me: PublicUser): Record<string, unknown> {
   const P = d.programs
   // gli ospiti del pannello (solo lettura) vedono solo le puntate pubblicate (anche quelle ritirate)
-  const all = can(me.role, 'comandare')
+  const all = can(me, 'puntate')
   return {
     settings: P.settings(),
     programs: P.list(),
     episodes: P.episodes().filter((e) => all || !isDraft(e)),
     recording: all ? (d.recorder?.recording() ?? []) : [],
-    importazione: can(me.role, 'utenti') ? importState : null,
+    importazione: can(me, 'programmi') ? importState : null,
     elaborazione: all ? (d.elaborazionePuntate?.() ?? null) : null,
-    canAdmin: can(me.role, 'utenti'),
-    canEdit: can(me.role, 'comandare')
+    canAdmin: can(me, 'programmi'),
+    canEdit: can(me, 'puntate')
   }
 }

@@ -35,7 +35,7 @@ let evDraft = null
 let evTracks = new Map()
 let evPrograms = []
 
-const evAdmin = () => me && me.role === 'amministratore'
+const evAdmin = () => has('eventi')
 
 $('eventi-btn').addEventListener('click', () => {
   $('menu').hidden = true

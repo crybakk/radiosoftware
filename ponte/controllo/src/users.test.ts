@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -17,7 +17,7 @@ describe('utenti del pannello', () => {
     expect(await users.login('cristian', 'sbagliata')).toBeNull()
     expect(await users.login('nessuno', 'password-lunga')).toBeNull()
     const s = (await users.login('Cristian', 'password-lunga'))!
-    expect(s.user).toEqual({ name: 'cristian', role: 'amministratore' })
+    expect(s.user).toMatchObject({ name: 'cristian', role: 'amministratore' })
     expect(users.session(s.token)?.name).toBe('cristian')
     users.logout(s.token)
     expect(users.session(s.token)).toBeNull()
@@ -70,11 +70,48 @@ describe('utenti del pannello', () => {
     expect(() => users.save('ospite1', 'ospite')).toThrow('Serve una password')
   })
 
-  it('permessi per ruolo', () => {
-    expect(can('ospite', 'comandare')).toBe(false)
-    expect(can('conduttore', 'comandare')).toBe(true)
-    expect(can('conduttore', 'utenti')).toBe(false)
-    expect(can('amministratore', 'utenti')).toBe(true)
+  it('permessi per ruolo (senza eccezioni valgono quelli di sempre)', () => {
+    expect(can({ role: 'ospite' }, 'regia')).toBe(false)
+    expect(can({ role: 'ospite' }, 'ascoltatori')).toBe(true)
+    expect(can({ role: 'conduttore' }, 'regia')).toBe(true)
+    expect(can({ role: 'conduttore' }, 'impostazioni')).toBe(false)
+    expect(can({ role: 'conduttore' }, 'utenti')).toBe(false)
+    expect(can({ role: 'amministratore' }, 'utenti')).toBe(true)
+  })
+
+  it('funzioni per utente: eccezioni al ruolo, salvate solo le differenze, azzerate cambiando ruolo', () => {
+    const d = mkdtempSync(join(tmpdir(), 'utenti-'))
+    const users = new Users(join(d, 'u.json'), join(d, 's.json'))
+    users.save('admin', 'amministratore', 'password-admin')
+    users.save('anna', 'ospite', 'password-anna')
+    expect(users.get('anna')).toEqual({ name: 'anna', role: 'ospite', funzioni: ['ascoltatori'] })
+    // a un'ospite si dà la regia e si tolgono gli ascoltatori; "utenti" non si regala
+    const u = users.setFeatures('anna', ['regia', 'utenti'])
+    expect(u).toEqual({ name: 'anna', role: 'ospite', funzioni: ['regia'], personalizzato: true })
+    expect(can(u, 'regia')).toBe(true)
+    expect(can(u, 'ascoltatori')).toBe(false)
+    expect(can(u, 'utenti')).toBe(false)
+    // resta dopo un riavvio, e la sessione ha le funzioni aggiornate
+    const again = new Users(join(d, 'u.json'), join(d, 's.json'))
+    expect(again.get('anna')?.funzioni).toEqual(['regia'])
+    const s = again.openSession('anna')!
+    expect(again.session(s.token)?.funzioni).toEqual(['regia'])
+    // un amministratore senza impostazioni resta amministratore e gestisce gli utenti
+    expect(users.setFeatures('admin', ['regia']).funzioni).toEqual(['regia', 'utenti'])
+    // lo stesso elenco del ruolo = nessuna eccezione
+    expect(users.setFeatures('anna', ['ascoltatori']).personalizzato).toBeUndefined()
+    expect(JSON.parse(readFileSync(join(d, 'u.json'), 'utf8')).find((x: any) => x.name === 'anna').funzioni).toBeUndefined()
+    // cambiando ruolo si riparte da quelle del ruolo nuovo
+    users.setFeatures('anna', ['regia', 'impostazioni'])
+    expect(users.save('anna', 'conduttore').personalizzato).toBeUndefined()
+    expect(() => users.setFeatures('anna', ['volare'])).toThrow('Funzioni non valide')
+    expect(() => users.setFeatures('nessuno', [])).toThrow('Utente non trovato')
+  })
+
+  it('funzioni rovinate nel file: si tengono solo quelle valide', () => {
+    const d = mkdtempSync(join(tmpdir(), 'utenti-'))
+    writeFileSync(join(d, 'u.json'), JSON.stringify([{ name: 'bea', role: 'ospite', hash: 'x', salt: 'y', funzioni: { regia: true, utenti: true, volare: true, video: 'si' } }]))
+    expect(new Users(join(d, 'u.json'), join(d, 's.json')).get('bea')?.funzioni).toEqual(['regia', 'ascoltatori'])
   })
 
   it('codici di sessione come "constructor" o "__proto__" non sono sessioni', () => {
@@ -91,7 +128,7 @@ describe('utenti del pannello', () => {
     expect(users.count()).toBe(0)
     for (const t of ['a', 'b', 'c', 'constructor']) expect(users.session(t)).toBeNull()
     writeFileSync(join(d, 'u.json'), JSON.stringify([null, 7, { name: 'x' }, { name: 'anna', role: 'conduttore', hash: 'h', salt: 's' }]))
-    expect(new Users(join(d, 'u.json'), join(d, 's.json')).list()).toEqual([{ name: 'anna', role: 'conduttore' }])
+    expect(new Users(join(d, 'u.json'), join(d, 's.json')).list()).toMatchObject([{ name: 'anna', role: 'conduttore' }])
   })
 
   it("le password salvate prima restano valide (stesso formato dell'hash)", async () => {

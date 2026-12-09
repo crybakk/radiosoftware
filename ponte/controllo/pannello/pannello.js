@@ -39,7 +39,14 @@ function notice(text) {
   n.hidden = !text
   if (text) setTimeout(() => { if (n.textContent === text) n.hidden = true }, 5000)
 }
-const canCommand = () => me && (me.role === 'amministratore' || me.role === 'conduttore')
+/** Funzioni accese per questo utente (scelte dall'amministratore; senza elenco, quelle del ruolo). */
+const ROLE_FEATURES = {
+  amministratore: ['regia', 'microfono', 'ospiti', 'autonoma', 'video', 'puntate', 'sconosciuti', 'ascoltatori', 'eventi', 'programmi', 'annunci', 'impostazioni', 'utenti'],
+  conduttore: ['regia', 'microfono', 'ospiti', 'autonoma', 'video', 'puntate', 'sconosciuti', 'ascoltatori'],
+  ospite: ['ascoltatori']
+}
+const has = (f) => !!me && (me.funzioni || ROLE_FEATURES[me.role] || []).includes(f)
+const canCommand = () => has('regia')
 
 // ---------- accesso ----------
 
@@ -100,15 +107,18 @@ function showApp() {
 /** Pulsanti e sezioni secondo il ruolo (anche quando l'amministratore lo cambia a pannello aperto). */
 function showRole() {
   $('who').textContent = `${me.name} · ${me.role}`
-  $('users-btn').hidden = me.role !== 'amministratore'
-  $('ann-btn').hidden = me.role !== 'amministratore'
-  $('imp-btn').hidden = me.role !== 'amministratore'
-  if (me.role !== 'amministratore' && (!$('users').hidden || !$('ann').hidden || !$('imp').hidden)) {
-    $('users').hidden = true
-    $('ann').hidden = true
-    $('imp').hidden = true
-    $('main').hidden = false
+  // ogni voce del menu c'è solo con la sua funzione; se la sezione aperta non è più permessa si torna alla panoramica
+  const sections = { users: 'utenti', ann: 'annunci', imp: 'impostazioni', stats: 'ascoltatori' }
+  let back = false
+  for (const [id, f] of Object.entries(sections)) {
+    $(`${id}-btn`).hidden = !has(f)
+    if (!has(f) && !$(id).hidden) {
+      $(id).hidden = true
+      back = true
+    }
   }
+  if (back) $('main').hidden = false
+  if (!has('ascoltatori')) $('listeners-pill').hidden = true
   $('readonly').hidden = canCommand()
 }
 
@@ -440,7 +450,7 @@ async function micLoadInputs(ask) {
 
 function renderMic() {
   const card = $('mic-card')
-  card.hidden = !me || !canCommand()
+  card.hidden = !me || !has('microfono')
   if (card.hidden) return
   const mine = !!pc
   const who = $('mic-who')
@@ -621,7 +631,7 @@ function renderGuests() {
   const card = $('guests-card')
   card.hidden = !me || guestList === null
   if (card.hidden) return
-  const ctl = canCommand()
+  const ctl = has('ospiti')
   $('guests-ctl').hidden = !ctl
   const live = guestList.filter((g) => g.onAir).length
   $('guests-count').textContent = guestList.length ? `${guestList.length} ${guestList.length === 1 ? 'collegato' : 'collegati'}${live ? ` · ${live} in onda` : ''}` : ''
@@ -715,7 +725,7 @@ function renderAuto() {
   const card = $('auto-card')
   card.hidden = !me || !auto
   if (card.hidden) return
-  const ctl = canCommand()
+  const ctl = has('autonoma')
   card.classList.toggle('live', auto.active)
   const badge = $('auto-badge')
   badge.textContent = auto.active ? 'IN ONDA' : ''
@@ -769,7 +779,7 @@ $('auto-search-form').addEventListener('submit', async (e) => {
     if (!tracks.length) ul.append(el('li', 'hint', 'Nessun brano trovato sul server'))
     for (const t of tracks) {
       const li = trackRow(t)
-      if (canCommand()) {
+      if (has('autonoma')) {
         const a = el('div', 't-actions')
         a.append(
           button('⤒', 'Metti come prossimo', () => autoCmd({ type: 'enqueue', id: t.id, where: 'next' }).then(() => notice(`"${t.title}" è il prossimo`), (e) => notice(e.message)), 'small'),
@@ -833,7 +843,7 @@ function renderVideo() {
   const card = $('video-card')
   card.hidden = !me || !video
   if (card.hidden) return
-  const ctl = canCommand()
+  const ctl = has('video')
   const on = video.state !== 'spenta' && video.state !== 'errore'
   card.classList.toggle('live', video.state === 'in_onda')
   const badge = $('video-badge')
@@ -866,7 +876,7 @@ function renderVideo() {
     ', chiave vuota. Uscita 1280×720, x264, intervallo fotogrammi chiave 2 s, 2500-4000 kbps. Prima avvia qui, poi "Avvia trasmissione" in OBS.'+
     (video.obsPassphrase ? '' : ' Attenzione: manca la frase segreta del video da OBS (Impostazioni del server): senza, la diretta da OBS non parte.')
   $('video-delay').value = video.delayMs
-  $('video-settings').hidden = me.role !== 'amministratore'
+  $('video-settings').hidden = !has('impostazioni')
   if (video.hasLogo && logoShown !== true) {
     $('video-logo').src = `/api/video/logo?${Date.now()}`
     logoShown = true
@@ -935,9 +945,46 @@ function drawUsers(list) {
   tb.replaceChildren()
   for (const u of list) {
     const tr = el('tr')
-    tr.append(el('td', null, u.name), el('td', null, u.role))
-    const td = el('td')
-    if (u.name !== me.name) {
+    const mine = u.name === me.name
+    const roleTd = el('td')
+    if (mine) {
+      // il proprio ruolo non si cambia da sé (si rischierebbe di restare fuori)
+      roleTd.append(el('span', null, `${ROLE_NAME[u.role] || u.role} (tu)`))
+    } else {
+      const sel = el('select', 'role-select')
+      sel.title = 'Cambia il ruolo'
+      for (const r of ['amministratore', 'conduttore', 'ospite']) {
+        const o = el('option', null, ROLE_NAME[r])
+        o.value = r
+        sel.append(o)
+      }
+      sel.value = u.role
+      sel.addEventListener('change', async () => {
+        const to = sel.value
+        const extra = u.personalizzato ? ' Le sue funzioni su misura tornano quelle del nuovo ruolo.' : ''
+        if (!confirm(`${u.name} diventa ${ROLE_NAME[to]}: ${ROLE_HINT[to]}.${extra} Confermi?`)) {
+          sel.value = u.role
+          return
+        }
+        try {
+          const r = await api('/api/utenti', { method: 'POST', body: JSON.stringify({ name: u.name, role: to }) })
+          drawUsers(r.users)
+          if (r.invites) drawUserInvites(r.invites)
+          $('user-msg').textContent = ''
+          notice(`${u.name} ora è ${ROLE_NAME[to]}`)
+        } catch (e) {
+          sel.value = u.role
+          $('user-msg').textContent = e.message
+        }
+      })
+      roleTd.append(sel)
+    }
+    if (u.personalizzato) roleTd.append(el('div', 'hint', 'funzioni su misura'))
+    tr.append(el('td', null, u.name), roleTd)
+    const td = el('td', 'user-actions')
+    if (!mine && featureList.length) td.append(button('Funzioni', 'Scegli cosa può fare questa persona', () => editFeatures(u, tr), 'small'))
+    td.append(button('Password', 'Scegli una nuova password per questo utente', () => askPassword(u, td), 'small'))
+    if (!mine) {
       td.append(
         button('Elimina', '', async () => {
           if (!confirm(`Eliminare l'utente ${u.name}?`)) return
@@ -956,7 +1003,82 @@ function drawUsers(list) {
   }
 }
 
+let featureList = []
+let roleFeatures = {}
+
+/** Funzioni di una persona: caselle sotto la sua riga, accese in partenza secondo il ruolo. */
+function editFeatures(u, tr) {
+  const open = tr.nextElementSibling
+  if (open && open.classList.contains('feat-row')) return open.remove()
+  const row = el('tr', 'feat-row')
+  const cell = el('td')
+  cell.colSpan = 3
+  cell.append(el('div', 'hint', `Cosa può fare ${u.name}. Partono da quelle di ${ROLE_NAME[u.role] || u.role}: accendi o spegni quelle che vuoi.`))
+  const boxes = {}
+  const grid = el('div', 'feat-grid')
+  for (const f of featureList) {
+    const lab = el('label', 'feat')
+    const cb = el('input')
+    cb.type = 'checkbox'
+    cb.checked = (u.funzioni || roleFeatures[u.role] || []).includes(f.id)
+    // gestire gli utenti va con il ruolo amministratore
+    if (f.id === 'utenti') cb.disabled = true
+    boxes[f.id] = cb
+    const txt = el('span')
+    txt.append(el('b', null, f.nome), el('span', 'hint', ` ${f.spiega}`))
+    lab.append(cb, txt)
+    grid.append(lab)
+  }
+  const msg = el('p', 'hint')
+  const save = button('Salva', '', async () => {
+    try {
+      const funzioni = featureList.map((f) => f.id).filter((id) => boxes[id].checked)
+      const r = await api('/api/utenti/funzioni', { method: 'POST', body: JSON.stringify({ name: u.name, funzioni }) })
+      drawUsers(r.users)
+      notice(`Funzioni di ${u.name} salvate`)
+    } catch (e) {
+      msg.textContent = e.message
+    }
+  }, 'small primary')
+  const reset = button('Come il ruolo', 'Rimetti le funzioni di partenza del ruolo', () => {
+    for (const f of featureList) boxes[f.id].checked = (roleFeatures[u.role] || []).includes(f.id)
+  }, 'small')
+  const actions = el('div', 'row')
+  actions.append(save, reset, button('Chiudi', '', () => row.remove(), 'small'))
+  cell.append(grid, actions, msg)
+  row.append(cell)
+  tr.after(row)
+}
+
+/** Nuova password per un utente, direttamente nella sua riga. */
+function askPassword(u, td) {
+  if (td.querySelector('.pass-row')) return
+  const row = el('div', 'pass-row')
+  const input = el('input')
+  input.type = 'password'
+  input.placeholder = 'Nuova password (almeno 8 caratteri)'
+  input.autocomplete = 'new-password'
+  const save = button('Salva', '', async () => {
+    try {
+      const r = await api('/api/utenti', { method: 'POST', body: JSON.stringify({ name: u.name, role: u.role, password: input.value }) })
+      row.remove()
+      drawUsers(r.users)
+      if (u.name === me.name) {
+        // cambiando la propria password si chiudono tutte le sessioni, anche questa
+        notice('Password cambiata: rientra con quella nuova')
+        setTimeout(() => location.reload(), 2500)
+      } else notice(`Password di ${u.name} cambiata: dovrà rientrare con quella nuova`)
+    } catch (e) {
+      $('user-msg').textContent = e.message
+    }
+  }, 'small primary')
+  row.append(input, save, button('Annulla', '', () => row.remove(), 'small'))
+  td.append(row)
+  input.focus()
+}
+
 const ROLE_NAME = { amministratore: 'Amministratore', conduttore: 'Conduttore', ospite: 'Ospite' }
+const ROLE_HINT = { amministratore: 'comanda e gestisce utenti e impostazioni', conduttore: 'comanda la regia', ospite: 'vede soltanto' }
 let userInviteDays = 7
 
 function userInviteUrl(inv) {
@@ -997,6 +1119,8 @@ async function loadUsers() {
   try {
     const r = await api('/api/utenti')
     if (r.inviteDays) userInviteDays = r.inviteDays
+    if (Array.isArray(r.funzioni)) featureList = r.funzioni
+    if (r.funzioniRuolo) roleFeatures = r.funzioniRuolo
     drawUsers(r.users)
     drawUserInvites(r.invites)
   } catch (e) {
@@ -1068,7 +1192,7 @@ function unkItem(u) {
   audio.preload = 'none'
   audio.src = `/api/sconosciuti/clip?id=${encodeURIComponent(u.id)}`
   li.append(head, audio)
-  if (!canCommand()) return li
+  if (!has('sconosciuti')) return li
   const form = el('form', 'unk-form')
   const field = (name, ph, value) => {
     const i = el('input')
