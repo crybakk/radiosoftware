@@ -647,8 +647,18 @@ Gli orari sono quelli del PC di regia.
 1. **+ Aggiungi cartella**: prima scegli il tipo (Musica, Jingle, Notiziario, Programma, Spot), poi la cartella.
    I collegamenti (scorciatoie, link simbolici, junction) dentro la cartella non vengono seguiti: aggiungi la
    cartella vera.
-2. **Aggiorna libreria**: legge i file nuovi o cambiati (titolo, interprete, autori, editore, ISRC). Premilo ogni
-   volta che aggiungi file nelle cartelle.
+2. **Aggiorna libreria**: legge i file nuovi o cambiati (titolo, interprete, autori, editore, ISRC). Di solito non
+   serve: la regia lo fa **da sola** (vedi sotto).
+
+**Cartella copiata all'ultimo momento.** Copia la cartella dentro una cartella della libreria (o aggiungila con
+**+ Aggiungi cartella**, anche se è su una chiavetta USB): pochi secondi dopo la fine della copia i brani compaiono in
+**In onda → 🔎 Tutti i brani** e la cartella nel filtro **📁 Cartella**. Si possono mettere in onda subito. Una riga
+"📥 brani nuovi" sopra la selezione dice quanti sono già pronti: la regia li prepara **prima di tutti gli altri**
+(volume, inizio e fine, impronta, Mix DJ) e cerca da sola i loro dati su MusicBrainz.
+
+**Chiavetta USB tolta dopo il programma.** Entro mezzo minuto i suoi brani si nascondono (la regia e le rotazioni
+non li scelgono più) e compare la riga "🔌 non è collegata". Quando la ricolleghi tornano da soli, con le analisi già
+fatte. Il server li tiene lo stesso. In più la regia ricontrolla tutta la libreria all'avvio e ogni 10 minuti.
 
 In sottofondo parte l'**analisi**: livella il volume di tutti i brani, trova dove inizia e finisce l'audio utile e
 dove far partire il brano successivo. Con 20.000 brani ci vuole un po', ma puoi andare in onda subito.

@@ -454,3 +454,6 @@ button.modello span { font-size: 13px; color: var(--muted); }
 .elenco-artisti li .quanti { color: var(--muted); font-size: 12px; }
 .elenco-artisti li.evid .quanti { color: white; }
 .elenco-artisti li.vuoto { color: var(--muted); cursor: default; }
+
+/* brani appena arrivati e chiavette staccate, sopra la selezione brani */
+.avviso-libreria { font-size: 13px; margin: 4px 0 8px; padding: 6px 10px; border-radius: 6px; background: rgba(120, 160, 255, 0.12); display: grid; gap: 4px; }

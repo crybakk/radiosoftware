@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
-import type { RadioDb, ScannedFile } from './db'
-import type { TrackKind } from './types'
+import { isUnder, type RadioDb, type ScannedFile } from './db'
+import type { LibraryFolder, TrackKind } from './types'
 import { CARTELLA_SCARTI } from './pulizia'
 
 export const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg', '.opus'])
@@ -14,6 +14,10 @@ export interface ScanProgress {
   errors: number
   disabled: number
   done: boolean
+  /** File che si stanno ancora copiando, letti al prossimo giro. */
+  recent?: number
+  /** Cartelle della libreria che adesso non si raggiungono (chiavetta tolta, disco spento): brani nascosti. */
+  offline?: number
 }
 
 /** Errore per i file con estensione audio che non contengono audio (vuoti, rovinati, rinominati). */
@@ -93,66 +97,163 @@ export async function readFileInfo(path: string, kind: TrackKind): Promise<Scann
   }
 }
 
+interface ScanCtx {
+  db: RadioDb
+  progress: ScanProgress
+  seenPaths: Set<string>
+  unreadable: string[]
+  /** Brani nuovi o cambiati (da preparare). */
+  ids: number[]
+  caseInsensitive: boolean
+  recentMs: number
+  onProgress?: (p: ScanProgress) => void
+}
+
+/** Legge i file sotto `start` (dentro la cartella della libreria `folder`). */
+async function scanTree(folder: LibraryFolder, start: string, c: ScanCtx): Promise<void> {
+  const { db, progress } = c
+  for await (const file of walk(start, c.unreadable)) {
+    c.seenPaths.add(file)
+    progress.seen++
+    try {
+      const st = await stat(file)
+      // file che si sta ancora copiando (o una registrazione in corso): si legge al prossimo giro
+      if (c.recentMs > 0 && Date.now() - st.mtimeMs < c.recentMs) {
+        progress.recent = (progress.recent ?? 0) + 1
+        continue
+      }
+      // file rinominato cambiando solo maiuscole/minuscole: resta lo stesso brano (correzioni, tipo, storico)
+      if (c.caseInsensitive && !db.fileState(file)) {
+        const old = db.findByPath(file, true)
+        if (old && old.path !== file) db.renameTrackPath(old.id, file)
+      }
+      const prev = db.fileState(file)
+      const unchanged = prev && prev.size === st.size && Math.abs(prev.mtime - st.mtimeMs) < 1
+      const info = unchanged ? null : await readFileInfo(file, folder.kind)
+      // cartella tolta dalla libreria durante la scansione: i suoi brani restano disabilitati
+      if (!db.listFolders().some((f) => f.id === folder.id)) break
+      if (!info) {
+        // non modificato: riabilitato se era sparito, tipo della cartella se non cambiato a mano
+        db.refreshUnchanged(file, folder.kind)
+      } else {
+        c.ids.push(db.upsertScanned(info))
+        if (prev) progress.updated++
+        else progress.added++
+      }
+    } catch (e) {
+      progress.errors++
+      // un file non audio non va in onda: se era in libreria viene disabilitato come se fosse sparito
+      if (e instanceof NotAudioError) c.seenPaths.delete(file)
+    }
+    if (progress.seen % 50 === 0) c.onProgress?.({ ...progress })
+  }
+}
+
+/** La cartella c'è e si legge (una chiavetta USB staccata o un disco spento no). */
+export async function raggiungibile(dir: string): Promise<boolean> {
+  try {
+    if (!(await stat(dir)).isDirectory()) return false
+    await readdir(dir)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export interface ScanOptions {
+  /** I file modificati da meno di così (ms) si saltano: si stanno ancora copiando. */
+  recentMs?: number
+  /** Su Windows "canzone.mp3" e "Canzone.mp3" sono lo stesso file. */
+  caseInsensitive?: boolean
+}
+
 /**
  * Scansiona tutte le cartelle della libreria. I file non modificati vengono saltati,
  * quelli spariti vengono disabilitati (non cancellati, per non perdere lo storico).
- * I brani dentro cartelle che non si riescono a leggere (per esempio un NAS spento) non vengono toccati:
- * ogni cartella illeggibile conta come un errore.
+ * Una cartella della libreria che non si raggiunge (chiavetta USB tolta, disco o NAS spento) è "staccata":
+ * i suoi brani si nascondono finché non torna, e quando torna riappaiono con le analisi che avevano.
+ * Le sottocartelle che non si riescono a leggere invece non toccano i loro brani: ognuna conta come un errore.
  */
 export async function scanLibrary(
   db: RadioDb,
   onProgress?: (p: ScanProgress) => void,
-  // su Windows "canzone.mp3" e "Canzone.mp3" sono lo stesso file
-  caseInsensitive = process.platform === 'win32'
-): Promise<ScanProgress> {
+  caseInsensitive = process.platform === 'win32',
+  opts: ScanOptions = {}
+): Promise<ScanProgress & { ids: number[] }> {
   const folders = db.listFolders()
-  const seenPaths = new Set<string>()
-  const unreadable: string[] = []
-  const progress: ScanProgress = { folder: '', seen: 0, added: 0, updated: 0, errors: 0, disabled: 0, done: false }
+  const c: ScanCtx = {
+    db,
+    progress: { folder: '', seen: 0, added: 0, updated: 0, errors: 0, disabled: 0, done: false, offline: 0 },
+    seenPaths: new Set<string>(),
+    unreadable: [],
+    ids: [],
+    caseInsensitive,
+    recentMs: opts.recentMs ?? 0,
+    onProgress
+  }
+  const { progress } = c
   // i brani aggiunti da altri durante la scansione (download dal server, playlist) non vanno disabilitati
   const lastId = db.lastTrackId()
   for (const folder of folders) {
     progress.folder = folder.path
-    const before = unreadable.length
-    for await (const file of walk(resolve(folder.path), unreadable)) {
-      seenPaths.add(file)
-      progress.seen++
-      try {
-        const st = await stat(file)
-        // file rinominato cambiando solo maiuscole/minuscole: resta lo stesso brano (correzioni, tipo, storico)
-        if (caseInsensitive && !db.fileState(file)) {
-          const old = db.findByPath(file, true)
-          if (old && old.path !== file) db.renameTrackPath(old.id, file)
-        }
-        const prev = db.fileState(file)
-        const unchanged = prev && prev.size === st.size && Math.abs(prev.mtime - st.mtimeMs) < 1
-        const info = unchanged ? null : await readFileInfo(file, folder.kind)
-        // cartella tolta dalla libreria durante la scansione: i suoi brani restano disabilitati
-        if (!db.listFolders().some((f) => f.id === folder.id)) break
-        if (!info) {
-          // non modificato: riabilitato se era sparito, tipo della cartella se non cambiato a mano
-          db.refreshUnchanged(file, folder.kind)
-        } else {
-          db.upsertScanned(info)
-          if (prev) progress.updated++
-          else progress.added++
-        }
-      } catch (e) {
-        progress.errors++
-        // un file non audio non va in onda: se era in libreria viene disabilitato come se fosse sparito
-        if (e instanceof NotAudioError) seenPaths.delete(file)
-      }
-      if (progress.seen % 50 === 0) onProgress?.({ ...progress })
+    if (!(await raggiungibile(resolve(folder.path)))) {
+      progress.offline = (progress.offline ?? 0) + 1
+      continue
     }
-    progress.errors += unreadable.length - before
+    const before = c.unreadable.length
+    await scanTree(folder, resolve(folder.path), c)
+    progress.errors += c.unreadable.length - before
   }
   progress.disabled = db.disableMissing(
-    seenPaths,
+    c.seenPaths,
     folders.map((f) => resolve(f.path)),
-    unreadable,
+    c.unreadable,
     lastId
   )
   progress.done = true
   onProgress?.({ ...progress })
-  return progress
+  return { ...progress, ids: c.ids }
+}
+
+/**
+ * Scansiona solo una cartella (e le sue sottocartelle) dentro la libreria: per i brani appena copiati,
+ * in pochi secondi invece di rileggere tutta la libreria. Se la cartella non c'è più (cancellata, rinominata,
+ * chiavetta tolta) i suoi brani si nascondono. null = la cartella non è dentro la libreria.
+ */
+export async function scanFolder(
+  db: RadioDb,
+  dir: string,
+  onProgress?: (p: ScanProgress) => void,
+  opts: ScanOptions = {}
+): Promise<(ScanProgress & { ids: number[] }) | null> {
+  const target = resolve(dir)
+  const caseInsensitive = opts.caseInsensitive ?? process.platform === 'win32'
+  const sotto = (p: string, d: string): boolean => (caseInsensitive ? isUnder(p.toLowerCase(), d.toLowerCase()) : isUnder(p, d))
+  // la cartella della libreria più "vicina" decide il tipo dei brani
+  const folder = db
+    .listFolders()
+    .filter((f) => sotto(target, resolve(f.path)))
+    .sort((a, b) => resolve(b.path).length - resolve(a.path).length)[0]
+  if (!folder) return null
+  // stesso modo di scrivere il percorso dei brani già in libreria (maiuscole della cartella della libreria)
+  const root = resolve(folder.path)
+  const start = root + target.slice(root.length)
+  const c: ScanCtx = {
+    db,
+    progress: { folder: start, seen: 0, added: 0, updated: 0, errors: 0, disabled: 0, done: false, offline: 0 },
+    seenPaths: new Set<string>(),
+    unreadable: [],
+    ids: [],
+    caseInsensitive,
+    recentMs: opts.recentMs ?? 0,
+    onProgress
+  }
+  const lastId = db.lastTrackId()
+  if (await raggiungibile(start)) await scanTree(folder, start, c)
+  else if (start === root) c.progress.offline = 1
+  c.progress.errors += c.unreadable.length
+  c.progress.disabled = db.disableMissing(c.seenPaths, [start], c.unreadable, lastId)
+  c.progress.done = true
+  onProgress?.({ ...c.progress })
+  return { ...c.progress, ids: c.ids }
 }
