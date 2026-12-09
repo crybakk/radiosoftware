@@ -1,5 +1,5 @@
 // Impostazioni del mixer: valori di partenza e pulizia (file rovinati, versioni vecchie).
-import type { Canale, ImpostazioniMixer } from './api'
+import type { Canale, ImpostazioniMixer, TipoUscita } from './api'
 
 export const MAX_CANALI = 4
 export const DB_MIN = -60
@@ -15,6 +15,7 @@ export function mixerPredefinito(): ImpostazioniMixer {
     pc: { attivo: false, volumeDb: -6, muto: false, inCuffia: false },
     cuffiaId: '',
     cuffiaVolume: 0.8,
+    tipiUscita: {},
     ritorno: true,
     ritornoVolume: 0.7,
     kbps: 160
@@ -47,6 +48,7 @@ export function pulisciMixer(m: unknown): ImpostazioniMixer {
     pc: { attivo: pc.attivo === true, volumeDb: num(pc.volumeDb, DB_MIN, DB_MAX, -6), muto: pc.muto === true, inCuffia: pc.inCuffia === true },
     cuffiaId: typeof x.cuffiaId === 'string' ? x.cuffiaId : '',
     cuffiaVolume: num(x.cuffiaVolume, 0, 1, 0.8),
+    tipiUscita: pulisciTipi(x.tipiUscita),
     ritorno: x.ritorno !== false,
     ritornoVolume: num(x.ritornoVolume, 0, 1, 0.7),
     kbps: ([96, 128, 160, 256] as const).find((k) => k === Number(x.kbps)) ?? 160
@@ -57,4 +59,38 @@ export function pulisciMixer(m: unknown): ImpostazioniMixer {
 export function guadagno(db: number, muto = false): number {
   if (muto || db <= DB_MIN) return 0
   return Math.pow(10, db / 20)
+}
+
+function pulisciTipi(v: unknown): Record<string, TipoUscita> {
+  const r: Record<string, TipoUscita> = {}
+  if (!v || typeof v !== 'object') return r
+  for (const [k, t] of Object.entries(v).slice(0, 50)) {
+    if (k && k.length <= 200 && (t === 'cuffia' || t === 'altoparlanti')) r[k] = t
+  }
+  return r
+}
+
+// parole nei nomi delle uscite (Windows e Mac, italiano e inglese)
+const PAROLE_CUFFIA = /cuffi|headphone|headset|auricolar|earphone|earbud|airpods|buds|hands-?free|vivavoce/i
+const PAROLE_ALTOPARLANTI = /altoparlant|speaker|casse|hdmi|displayport|\btv\b|monitor audio|soundbar|homepod/i
+
+/**
+ * Cuffia o altoparlanti, dal nome dell'uscita. null = non si capisce (schede audio, nomi ambigui come
+ * "Speakers/Headphones"): allora si chiede a chi usa l'app.
+ */
+export function indovinaUscita(nome: string): TipoUscita | null {
+  const c = PAROLE_CUFFIA.test(nome)
+  const a = PAROLE_ALTOPARLANTI.test(nome)
+  if (c === a) return null
+  return c ? 'cuffia' : 'altoparlanti'
+}
+
+/** Nome dell'uscita senza "Predefinito - " / "Default - " davanti (l'uscita predefinita del sistema). */
+export function nomeUscita(label: string, predefinita: boolean): string {
+  return predefinita ? label.replace(/^[^-]{1,20} - /, '').trim() : label.trim()
+}
+
+/** Si spengono studio e propria voce? Con gli altoparlanti (o se non si sa ancora) e un microfono aperto. */
+export function spegniAscolto(tipo: TipoUscita | null, canali: Pick<Canale, 'muto' | 'volumeDb'>[]): boolean {
+  return tipo !== 'cuffia' && canali.some((c) => guadagno(c.volumeDb, c.muto) > 0)
 }
