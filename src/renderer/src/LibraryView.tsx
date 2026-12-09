@@ -178,6 +178,7 @@ export function LibraryView({ radio }: { radio: Radio }) {
                 </div>
               </div>
             )}
+            {avanzate && status.voiceTuning && <div>{status.voiceTuning}</div>}
           </div>
         )}
       </section>

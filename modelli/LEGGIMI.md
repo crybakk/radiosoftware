@@ -38,3 +38,13 @@ misure di prova in `voce-metriche.json`.
   il modello ne ha imparato solo dove c'è la voce.
 - **Risposte giuste**: la voce separata da ogni brano con **Demucs** (htdemucs, Meta, licenza MIT,
   https://github.com/facebookresearch/demucs), usato solo durante l'addestramento.
+
+## demucs-voce.json (Demucs, scaricato a parte)
+
+Per l'**affinamento notturno** dell'AI della voce sulla libreria della radio la regia scarica una volta sola
+**htdemucs** (Demucs v4, Meta, licenza MIT, https://github.com/facebookresearch/demucs), convertito in ONNX solo
+per la voce dal workflow `.github/workflows/modello-demucs.yml` (script in `tools/demucs/`). Il file (174 MB) sta
+nella release v0.1.1 del repository; `demucs-voce.json` ne dice indirizzo, dimensione e impronta SHA-256, che la
+regia controlla dopo averlo scaricato.
+
+> Copyright (c) Meta Platforms, Inc. and affiliates. Licensed under the MIT License.
