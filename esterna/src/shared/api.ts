@@ -17,6 +17,8 @@ export interface Canale {
   muto: boolean
 }
 
+export type TipoUscita = 'cuffia' | 'altoparlanti'
+
 export interface ImpostazioniMixer {
   canali: Canale[]
   /** Audio del computer (tutto quello che suona sul PC). */
@@ -24,6 +26,11 @@ export interface ImpostazioniMixer {
   /** Uscita cuffia ('' = predefinita). */
   cuffiaId: string
   cuffiaVolume: number
+  /**
+   * Cosa c'è attaccato a ogni uscita, detto da chi usa l'app (per nome dell'uscita). Con gli altoparlanti,
+   * mentre un microfono è aperto, lo studio e la propria voce si spengono (niente eco o fischio in onda).
+   */
+  tipiUscita: Record<string, TipoUscita>
   /** Ritorno dello studio in cuffia. */
   ritorno: boolean
   ritornoVolume: number

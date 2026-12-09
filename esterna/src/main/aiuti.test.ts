@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { attesa, normalizzaServer, tokenDaCookie } from './collegamento'
 import { argomentiFfmpeg, nomeFile } from './registratore'
 import { dmgDaRelease } from './release'
-import { guadagno, MAX_CANALI, mixerPredefinito, pulisciMixer } from '../shared/mixer'
+import { guadagno, indovinaUscita, MAX_CANALI, mixerPredefinito, nomeUscita, pulisciMixer, spegniAscolto } from '../shared/mixer'
 
 describe('Radio Esterna: collegamento', () => {
   it('scrive bene l\'indirizzo del server e vuole HTTPS', () => {
@@ -61,6 +61,32 @@ describe('Radio Esterna: mixer', () => {
     expect(guadagno(-60)).toBe(0)
     expect(guadagno(6, true)).toBe(0)
     expect(guadagno(-6)).toBeCloseTo(0.501, 3)
+  })
+
+  it('capisce dal nome se è una cuffia o sono le casse', () => {
+    expect(indovinaUscita('Cuffie esterne')).toBe('cuffia')
+    expect(indovinaUscita('External Headphones')).toBe('cuffia')
+    expect(indovinaUscita('AirPods Pro di Cristian')).toBe('cuffia')
+    expect(indovinaUscita('Auricolare (Hands-Free AG Audio)')).toBe('cuffia')
+    expect(indovinaUscita('Altoparlanti MacBook Pro')).toBe('altoparlanti')
+    expect(indovinaUscita('Speakers (Realtek(R) Audio)')).toBe('altoparlanti')
+    expect(indovinaUscita('LG TV (HDMI)')).toBe('altoparlanti')
+    expect(indovinaUscita('Speakers/Headphones (Realtek Audio)')).toBeNull()
+    expect(indovinaUscita('Focusrite USB (Scarlett 2i2)')).toBeNull()
+    expect(nomeUscita('Predefinito - Altoparlanti (Realtek(R) Audio)', true)).toBe('Altoparlanti (Realtek(R) Audio)')
+    expect(nomeUscita('Default - External Headphones', true)).toBe('External Headphones')
+    expect(nomeUscita('Line 1-2 (Scarlett)', false)).toBe('Line 1-2 (Scarlett)')
+  })
+
+  it('con le casse spegne studio e voce solo a microfono aperto', () => {
+    const aperto = [{ muto: false, volumeDb: 0 }]
+    const chiuso = [{ muto: true, volumeDb: 0 }, { muto: false, volumeDb: -60 }]
+    expect(spegniAscolto('altoparlanti', aperto)).toBe(true)
+    expect(spegniAscolto('altoparlanti', chiuso)).toBe(false)
+    expect(spegniAscolto(null, aperto)).toBe(true)
+    expect(spegniAscolto('cuffia', aperto)).toBe(false)
+    expect(spegniAscolto('altoparlanti', [])).toBe(false)
+    expect(pulisciMixer({ tipiUscita: { 'Cuffie esterne': 'cuffia', x: 'boh' } }).tipiUscita).toEqual({ 'Cuffie esterne': 'cuffia' })
   })
 })
 

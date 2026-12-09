@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Canale, Impostazioni, ImpostazioniMixer, Programma, StatoRegistrazioneLocale, StatoRegistrazioneProgrammi, StatoServer, LineaStato } from '../../shared/api'
+import type { Canale, Impostazioni, ImpostazioniMixer, TipoUscita, Programma, StatoRegistrazioneLocale, StatoRegistrazioneProgrammi, StatoServer, LineaStato } from '../../shared/api'
 import { DB_MAX, DB_MIN, MAX_CANALI, nuovoCanale } from '../../shared/mixer'
 import { dispositivi, type Motore } from './motore'
 import { testoErrore } from './App'
@@ -180,6 +180,39 @@ function Mixer({ imp, cambiaMixer, motore }: { imp: Impostazioni; cambiaMixer: (
   )
 }
 
+/** Cuffia o altoparlanti: con gli altoparlanti, a microfono aperto, studio e propria voce si spengono (niente eco). */
+function TipoCuffia({ m, cambiaMixer, motore }: { m: ImpostazioniMixer; cambiaMixer: (m: ImpostazioniMixer) => void; motore: Motore }) {
+  const u = motore.uscitaCuffia()
+  const scegli = (tipo: TipoUscita): void => {
+    cambiaMixer({ ...m, tipiUscita: { ...m.tipiUscita, [u.nome]: tipo } })
+  }
+  if (!u.tipo) {
+    return (
+      <div className="domanda-cuffia">
+        <strong>Stai usando una cuffia?</strong>
+        <span className="nota">Se il suono esce dalle casse, mentre parli lo studio e la tua voce restano spenti, così non va in onda l'eco.</span>
+        <div className="bottoni">
+          <button className="primario" onClick={() => scegli('cuffia')}>
+            🎧 Sì, una cuffia
+          </button>
+          <button onClick={() => scegli('altoparlanti')}>
+            🔈 No, le casse
+          </button>
+        </div>
+      </div>
+    )
+  }
+  const altra: TipoUscita = u.tipo === 'cuffia' ? 'altoparlanti' : 'cuffia'
+  return (
+    <div className="nota">
+      {u.tipo === 'cuffia' ? '🎧 Stai usando una cuffia.' : motore.ascoltoSpento ? '🔈 Stai usando le casse: mentre il microfono è aperto lo studio e la tua voce sono spenti, così non va in onda l\'eco.' : '🔈 Stai usando le casse: quando apri il microfono lo studio e la tua voce si spengono, così non va in onda l\'eco.'}{' '}
+      <button className="piccolo" onClick={() => scegli(altra)}>
+        {altra === 'cuffia' ? 'No, è una cuffia' : 'No, sono le casse'}
+      </button>
+    </div>
+  )
+}
+
 function Cuffia({ imp, cambiaMixer, stato, motore }: { imp: Impostazioni; cambiaMixer: (m: ImpostazioniMixer) => void; stato: StatoServer | null; motore: Motore }) {
   const m = imp.mixer
   const [uscite, setUscite] = useState<MediaDeviceInfo[]>([])
@@ -203,6 +236,7 @@ function Cuffia({ imp, cambiaMixer, stato, motore }: { imp: Impostazioni; cambia
           ))}
         </select>
       </label>
+      <TipoCuffia m={m} cambiaMixer={cambiaMixer} motore={motore} />
       <label>
         Volume della tua voce in cuffia
         <input type="range" min={0} max={1} step={0.01} value={m.cuffiaVolume} onChange={(e) => cambiaMixer({ ...m, cuffiaVolume: Number(e.target.value) })} />
@@ -211,7 +245,7 @@ function Cuffia({ imp, cambiaMixer, stato, motore }: { imp: Impostazioni; cambia
         <input type="checkbox" checked={m.ritorno} onChange={(e) => cambiaMixer({ ...m, ritorno: e.target.checked })} /> Senti lo studio in cuffia
         {m.ritorno && (
           <span className="nota">
-            {!stato?.regia && !motore.ritornoVeloce() ? ' (lo studio è spento)' : motore.ritornoInAscolto() ? ' (lo senti)' : ' (sta arrivando…)'}
+            {motore.ascoltoSpento ? ' (in pausa mentre parli)' : !stato?.regia && !motore.ritornoVeloce() ? ' (lo studio è spento)' : motore.ritornoInAscolto() ? ' (lo senti)' : ' (sta arrivando…)'}
           </span>
         )}
       </label>

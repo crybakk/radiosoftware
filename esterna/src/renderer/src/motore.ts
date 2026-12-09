@@ -6,9 +6,9 @@
  * al registratore del computer (stesso audio, qualità più alta). La cuffia ha un mix a parte, più il ritorno
  * dello studio (in WebRTC, o un flusso MP3 dal server se si è in HTTPS, su un altro lettore, sulla stessa uscita).
  */
-import { guadagno } from '../../shared/mixer'
+import { guadagno, indovinaUscita, nomeUscita, spegniAscolto } from '../../shared/mixer'
 import { InvioRtc } from './rtc'
-import type { Canale, ImpostazioniMixer } from '../../shared/api'
+import type { Canale, ImpostazioniMixer, TipoUscita } from '../../shared/api'
 
 const api = window.esterna
 
@@ -77,6 +77,13 @@ export class Motore {
     kbps: () => this.kbps,
     onCambio: () => this.onCambio()
   })
+  /** Ultime impostazioni applicate. */
+  private mixer: ImpostazioniMixer | null = null
+  /** Uscita della cuffia: nome e cosa c'è attaccato (null = non si sa, si chiede). */
+  private infoUscita: { nome: string; tipo: TipoUscita | null; detto: boolean } = { nome: '', tipo: null, detto: false }
+  /** Studio e propria voce spenti perché si usano gli altoparlanti con un microfono aperto. */
+  ascoltoSpento = false
+  private dissolvenza: ReturnType<typeof setInterval> | null = null
   /** Errori degli ingressi, per la finestra. */
   errori = new Map<string, string>()
   onCambio: () => void = () => {}
@@ -104,6 +111,8 @@ export class Motore {
       void this.cuffia.play().catch(() => {})
     }
     this.ritorno.preload = 'none'
+    // cuffia attaccata o staccata (il Mac cambia da solo l'uscita predefinita): si ricontrolla
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => void this.controllaUscita())
   }
 
   // ---------- ingressi ----------
@@ -192,9 +201,9 @@ export class Motore {
       i.gain.connect(this.cuffiaBus)
     }
     await this.applicaPc(m)
-    this.cuffiaBus.gain.setTargetAtTime(m.cuffiaVolume, this.ctx.currentTime, 0.02)
+    this.mixer = m
     await this.setCuffia(m.cuffiaId)
-    this.ritorno.volume = Math.max(0, Math.min(1, m.ritornoVolume))
+    await this.controllaUscita(false)
     this.ritornoAcceso = m.ritorno
     this.aggiornaRitorno()
     if (m.kbps !== this.kbps) {
@@ -264,6 +273,60 @@ export class Motore {
     for (const a of this.cuffiaDiretta ? [this.ritorno] : [this.cuffia, this.ritorno]) {
       if (a.setSinkId) await a.setSinkId(id).catch(() => {})
     }
+  }
+
+  // ---------- altoparlanti: niente eco in onda ----------
+
+  /** Rilegge il nome dell'uscita e decide se spegnere lo studio e la propria voce. */
+  private async controllaUscita(avvisa = true): Promise<void> {
+    const m = this.mixer
+    if (!m) return
+    let nome = ''
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices()
+      const d = all.find((x) => x.kind === 'audiooutput' && x.deviceId === (m.cuffiaId || 'default'))
+      if (d) nome = nomeUscita(d.label, !m.cuffiaId)
+    } catch {
+      // nomi non leggibili: si chiede
+    }
+    if (!nome) nome = 'uscita senza nome'
+    const detto = m.tipiUscita[nome]
+    const tipo = detto ?? indovinaUscita(nome)
+    const cambiato = nome !== this.infoUscita.nome || tipo !== this.infoUscita.tipo || !!detto !== this.infoUscita.detto
+    this.infoUscita = { nome, tipo, detto: !!detto }
+    this.applicaAscolto()
+    if (avvisa && cambiato) this.onCambio()
+  }
+
+  /** Volume della propria voce e dello studio, a zero (con una breve dissolvenza) se si rischia l'eco. */
+  private applicaAscolto(): void {
+    const m = this.mixer
+    if (!m) return
+    const spento = spegniAscolto(this.infoUscita.tipo, this.ingressi.size ? m.canali.filter((c) => this.ingressi.has(c.id)) : [])
+    this.ascoltoSpento = spento
+    this.cuffiaBus.gain.setTargetAtTime(spento ? 0 : m.cuffiaVolume, this.ctx.currentTime, spento ? 0.03 : 0.1)
+    const voluto = spento ? 0 : Math.max(0, Math.min(1, m.ritornoVolume))
+    if (this.dissolvenza) clearInterval(this.dissolvenza)
+    this.dissolvenza = null
+    const passo = spento ? 0.25 : 0.08
+    if (Math.abs(this.ritorno.volume - voluto) <= passo) {
+      this.ritorno.volume = voluto
+      return
+    }
+    this.dissolvenza = setInterval(() => {
+      const v = this.ritorno.volume
+      const n = v < voluto ? Math.min(voluto, v + passo) : Math.max(voluto, v - passo)
+      this.ritorno.volume = n
+      if (n === voluto && this.dissolvenza) {
+        clearInterval(this.dissolvenza)
+        this.dissolvenza = null
+      }
+    }, 30)
+  }
+
+  /** Uscita usata ora e cosa c'è attaccato (per la finestra). */
+  uscitaCuffia(): { nome: string; tipo: TipoUscita | null; detto: boolean } {
+    return this.infoUscita
   }
 
   // ---------- ritorno dello studio ----------

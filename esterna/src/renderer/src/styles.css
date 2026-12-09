@@ -81,6 +81,8 @@ button.muto.acceso { background: var(--rosso); border-color: var(--rosso); color
 
 .cuffia label { display: flex; flex-direction: column; gap: 4px; }
 .cuffia label.interruttore { flex-direction: row; }
+.domanda-cuffia { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid #ca8a04; border-radius: 10px; background: #2a2410; }
+.domanda-cuffia .bottoni { display: flex; gap: 8px; flex-wrap: wrap; }
 .registrazione.rec { border-color: var(--rosso); }
 .punto-rec { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--rosso); animation: lampeggia 1s infinite; }
 @keyframes lampeggia { 50% { opacity: 0.2; } }
