@@ -22,6 +22,7 @@ import { AcoustId } from '../core/acoustid'
 import { AiService, previewCounts } from './ai'
 import { llamaEngine } from './llm'
 import { processEngine, type ChildLike } from './llmProcess'
+import { processTtsEngine, type TtsChild } from './ttsProcess'
 import { registro } from './registro'
 import { AiTitoliService } from './aiTitoli'
 import { exportTitoliPerClaude, leggiRispostaClaude, TITOLI_PER_FILE } from '../core/aiTitoli'
@@ -171,7 +172,23 @@ if (primary) app.whenReady().then(async () => {
   // voce sintetica: voci scaricate la prima volta, annunci prodotti al momento (gli ultimi restano pronti)
   const voicesDir = join(app.getPath('userData'), 'voci')
   const announceDir = join(app.getPath('userData'), 'annunci')
-  const synth = new Synth({ voicesDir, outDir: announceDir, ffmpeg: ffmpegPath() ?? 'ffmpeg' })
+  // il motore della voce gira in un processo a parte (vedi ttsProcess.ts): nello stesso processo dell'analisi
+  // del Mix DJ le due copie di ONNX Runtime si scontrano e la regia si chiudeva al primo annuncio
+  const ttsEngine = processTtsEngine({
+    spawn: () => {
+      const child = utilityProcess.fork(join(import.meta.dirname, 'ttsWorker.js'), [], { serviceName: 'Radio Regia voce', stdio: 'pipe' })
+      let tail = ''
+      const keep = (d: Buffer): void => {
+        tail = (tail + d.toString('utf8')).slice(-8000)
+      }
+      child.stdout?.on('data', keep)
+      child.stderr?.on('data', keep)
+      return Object.assign(child, { lastOutput: () => tail }) as unknown as TtsChild
+    },
+    log: (riga) => log(riga)
+  })
+  app.on('will-quit', () => ttsEngine.stop())
+  const synth = new Synth({ voicesDir, outDir: announceDir, ffmpeg: ffmpegPath() ?? 'ffmpeg', engine: ttsEngine })
   type Ctx = Pick<AnnounceContext, 'track' | 'nextTrack'> & { radio?: string; startAt?: string }
   /**
    * Annuncio pronto da mandare in onda: riempie le parti tra graffe e produce l'audio.
