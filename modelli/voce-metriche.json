@@ -1,0 +1,20 @@
+{
+ "precisione_complessiva": 0.8242,
+ "voce_trovata": 0.6919,
+ "voce_giusta": 0.7775,
+ "f1": 0.7322,
+ "per_genere": {
+  "Electronic": 0.7554,
+  "Experimental": 0.7199,
+  "Folk": 0.8603,
+  "Hip-Hop": 0.8376,
+  "Instrumental": 0.9142,
+  "International": 0.8591,
+  "Pop": 0.8712,
+  "Rock": 0.9016
+ },
+ "brani_addestramento": 1123,
+ "brani_prova": 196,
+ "voce_nel_tempo": 0.334,
+ "epoche": 40
+}
