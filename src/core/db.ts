@@ -772,27 +772,41 @@ export class RadioDb {
    * Brani da analizzare: mai analizzati, o musica analizzata con un calcolo di inizio/fine più vecchio
    * (si rifà in background). Conta solo la durata massima: quella minima dipende proprio dall'analisi.
    */
-  pendingAnalysis(limit = 50): Track[] {
+  pendingAnalysis(limit = 50, solo?: number[]): Track[] {
+    const [and, ids] = soloId(solo)
     return (
       this.db
         .prepare(
-          `SELECT * FROM tracks WHERE enabled = 1 AND ${this.notLong()} AND (analyzed_at IS NULL OR (kind = 'music' AND cue_ver < ?))
+          `SELECT * FROM tracks WHERE enabled = 1 AND ${this.notLong()} AND (analyzed_at IS NULL OR (kind = 'music' AND cue_ver < ?))${and}
            ORDER BY (analyzed_at IS NOT NULL), id LIMIT ?`
         )
-        .all(CUE_ANALYSIS_VERSION, limit) as Row[]
+        .all(CUE_ANALYSIS_VERSION, ...ids, limit) as Row[]
     ).map(rowToTrack)
   }
 
+  /** Quanti di questi brani ci sono e quanti sono già pronti: inizio/fine trovati e, per la musica, analisi da DJ. */
+  prontezza(ids: number[]): { brani: number; analizzati: number; mixDj: number; musica: number } {
+    const r = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n, SUM(analyzed_at IS NOT NULL) AS a, SUM(kind = 'music') AS m,
+           SUM(kind = 'music' AND dj_at IS NOT NULL AND dj_ver >= ?) AS d
+         FROM tracks WHERE enabled = 1 AND id IN (SELECT value FROM json_each(?))`
+      )
+      .get(DJ_ANALYSIS_VERSION, JSON.stringify(ids.filter(Number.isFinite))) as Row
+    return { brani: Number(r.n ?? 0), analizzati: Number(r.a ?? 0), mixDj: Number(r.d ?? 0), musica: Number(r.m ?? 0) }
+  }
+
   /** Musica analizzata (inizio/fine) ma non ancora con l'analisi "da DJ". */
-  pendingDj(limit = 20): Track[] {
+  pendingDj(limit = 20, solo?: number[]): Track[] {
+    const [and, ids] = soloId(solo)
     return (
       this.db
         .prepare(
           `SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND ${this.short()} AND analyzed_at IS NOT NULL
-             AND (dj_at IS NULL OR dj_ver < ?)
+             AND (dj_at IS NULL OR dj_ver < ?)${and}
            ORDER BY (dj_at IS NOT NULL), (bpm = 0), id LIMIT ?`
         )
-        .all(DJ_ANALYSIS_VERSION, limit) as Row[]
+        .all(DJ_ANALYSIS_VERSION, ...ids, limit) as Row[]
     ).map(rowToTrack)
   }
 
@@ -1173,11 +1187,12 @@ export class RadioDb {
   }
 
   /** Musica ancora da ascoltare per riconoscere i live dal suono. */
-  pendingLive(limit = 20): Track[] {
+  pendingLive(limit = 20, solo?: number[]): Track[] {
+    const [and, ids] = soloId(solo)
     return (
       this.db
-        .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()} AND (live_at IS NULL OR live_ver < ?) ORDER BY id LIMIT ?`)
-        .all(LIVE_VERSION, limit) as Row[]
+        .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()} AND (live_at IS NULL OR live_ver < ?)${and} ORDER BY id LIMIT ?`)
+        .all(LIVE_VERSION, ...ids, limit) as Row[]
     ).map(rowToTrack)
   }
 
@@ -1643,11 +1658,12 @@ export class RadioDb {
   // ---------- impronte audio ----------
 
   /** Musica senza impronta (da calcolare). */
-  pendingFingerprint(limit = 20): Track[] {
+  pendingFingerprint(limit = 20, solo?: number[]): Track[] {
+    const [and, ids] = soloId(solo)
     return (
       this.db
-        .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND ${this.short()} AND fp_at IS NULL ORDER BY id LIMIT ?`)
-        .all(limit) as Row[]
+        .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND ${this.short()} AND fp_at IS NULL${and} ORDER BY id LIMIT ?`)
+        .all(...ids, limit) as Row[]
     ).map(rowToTrack)
   }
 
@@ -1911,8 +1927,14 @@ function trimSep(p: string): string {
   return p.length > 1 ? p.replace(/[\\/]+$/, '') || p : p
 }
 
+/** Filtro facoltativo "solo questi brani" per le code di analisi (brani appena arrivati, da preparare per primi). */
+function soloId(solo?: number[]): [string, string[]] {
+  if (!solo) return ['', []]
+  return [' AND id IN (SELECT value FROM json_each(?))', [JSON.stringify(solo.filter(Number.isFinite))]]
+}
+
 /** `p` è dentro la cartella `dir` (confine di cartella vero: "/musica" non contiene "/musica2/x.mp3"). */
-function isUnder(p: string, dir: string): boolean {
+export function isUnder(p: string, dir: string): boolean {
   const d = trimSep(dir)
   if (!p.startsWith(d)) return false
   if (p.length === d.length) return true

@@ -285,6 +285,8 @@ if (primary) app.whenReady().then(async () => {
     busy: () => ai.status().busy,
     onStatus: (st) => win?.webContents.send('aiTitoliStatus', st)
   })
+  // cartella copiata all'ultimo momento: i suoi brani cercati anche su MusicBrainz, da soli
+  library.onNewTracks = (ids) => void mb.lookup(ids)
   // brani caricati dal pannello e scaricati in regia: analisi, impronta e MusicBrainz da soli
   serverSync.onCatalogued = (ids) => {
     void library.analyzeAll()
@@ -378,11 +380,17 @@ if (primary) app.whenReady().then(async () => {
       title: 'Scegli una cartella della libreria',
       properties: ['openDirectory', 'multiSelections']
     })
-    if (!res.canceled) for (const p of res.filePaths) db.addFolder(p, kind)
+    if (!res.canceled)
+      for (const p of res.filePaths) {
+        db.addFolder(p, kind)
+        // i brani della cartella nuova si leggono subito, senza aspettare "Aggiorna libreria"
+        library.folderAdded(p)
+      }
     return db.listFolders()
   })
   handle('removeFolder', (id: number) => {
     db.removeFolder(id)
+    library.foldersChanged()
     return db.listFolders()
   })
   handle('scan', () => {
@@ -788,6 +796,8 @@ if (primary) app.whenReady().then(async () => {
   createWindow()
   // riprende l'analisi lasciata a metà
   void library.analyzeAll()
+  // cartelle copiate, chiavette USB tolte o rimesse: la libreria si aggiorna da sola
+  library.avviaControlli()
 
   let recordingClosed = false
   app.on('before-quit', (ev) => {

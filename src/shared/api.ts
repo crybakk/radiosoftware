@@ -45,6 +45,12 @@ export interface LibraryStatus {
   djAnalyzing: boolean
   /** Affinamento notturno dell'AI della voce sulla libreria, in parole semplici. */
   voiceTuning?: string
+  /** Cresce quando entrano o escono brani (cartella nuova, chiavetta tolta): la selezione brani si ricarica. */
+  changes?: number
+  /** Cartelle della libreria che adesso non si raggiungono (chiavetta USB tolta, disco spento): brani nascosti. */
+  offline?: string[]
+  /** Brani appena arrivati che si stanno preparando prima del resto della libreria. */
+  nuovi?: { brani: number; analizzati: number; mixDj: number; musica: number; inCorso: boolean }
 }
 
 /** Funzioni che il processo principale offre all'interfaccia (window.radio). */

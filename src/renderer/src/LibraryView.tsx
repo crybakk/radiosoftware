@@ -12,6 +12,7 @@ import { describeParts } from '../../core/sezioni'
 import type { Radio } from './useRadio'
 import { Riquadri } from './Riquadri'
 import { useConferma } from './Conferma'
+import { AvvisoLibreria } from './AvvisoLibreria'
 
 export function LibraryView({ radio }: { radio: Radio }) {
   const avanzate = radio.settings.mostraAvanzate
@@ -121,6 +122,7 @@ export function LibraryView({ radio }: { radio: Radio }) {
                 .map(([k, n]) => `${KIND_LABEL[k] ?? k}: ${n}`)
                 .join(' · ')}
             </div>
+            <AvvisoLibreria lib={{ nuovi: status.nuovi, offline: status.offline ?? [] }} />
             {!avanzate && preparazione !== null && (
               <div>
                 La regia sta preparando i brani: {preparazione}% (puoi lavorare e andare in onda lo stesso)

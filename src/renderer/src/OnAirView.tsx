@@ -11,6 +11,7 @@ import { EsternaBox } from './EsternaBox'
 import { TitoloParlatoBox } from './TitoloParlatoBox'
 import { useConferma } from './Conferma'
 import { PlaylistBox, StellaPlaylist, usePlaylists } from './Playlists'
+import { AvvisoLibreria, useLibreriaViva } from './AvvisoLibreria'
 
 function Meter({ radio }: { radio: Radio }) {
   const [level, setLevel] = useState(0)
@@ -63,6 +64,7 @@ export function OnAirView({ radio }: { radio: Radio }) {
   const [djStyle, setDjStyle] = useState<MixStyle | ''>('')
   const conferma = useConferma()
   const pl = usePlaylists()
+  const lib = useLibreriaViva()
   // selettore brani: tutta la libreria o le tue playlist (come in RadioDJ), si ricorda l'ultima scelta
   const [scheda, setScheda] = useState<'cerca' | 'playlist'>(() => (localStorage.getItem('regia-selettore') === 'playlist' ? 'playlist' : 'cerca'))
   const cambiaScheda = (v: 'cerca' | 'playlist'): void => {
@@ -245,9 +247,11 @@ export function OnAirView({ radio }: { radio: Radio }) {
               ★ Le mie playlist{pl.current ? ` (${pl.current.count})` : ''}
             </button>
           </div>
+          <AvvisoLibreria lib={lib} />
           {scheda === 'cerca' ? (
             <TrackSearch
               sceltaRapida
+              refreshKey={lib.changes}
               actions={(t) => (
                 <>
                   <PreviewButton radio={radio} track={t} />

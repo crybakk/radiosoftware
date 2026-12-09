@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -111,17 +111,43 @@ describe('scansione della libreria', () => {
     db.close()
   })
 
-  it('una cartella che non si riesce a leggere (NAS spento) non disabilita i suoi brani e conta come errore', async () => {
+  it('una cartella della libreria staccata (chiavetta tolta, NAS spento) nasconde i suoi brani, che tornano con le analisi quando la si ricollega', async () => {
     const db = new RadioDb(':memory:')
     db.addFolder(join(dir, 'nas'), 'music')
     await scanLibrary(db)
     expect(db.libraryStats().total).toBe(2)
+    const id = db.searchTracks({ text: 'n1' }).tracks[0].id
+    db.saveAnalysis(id, { duration: 3, loudness: -9, cueIn: 0.5, cueOut: 2.5, mixPoint: 2.4 })
     renameSync(join(dir, 'nas'), join(dir, 'nas-spento'))
     let p
     try {
       p = await scanLibrary(db)
     } finally {
       renameSync(join(dir, 'nas-spento'), join(dir, 'nas'))
+    }
+    expect(p.disabled).toBe(2)
+    expect(p.offline).toBe(1)
+    expect(p.errors).toBe(0)
+    expect(db.libraryStats().total).toBe(0)
+    await scanLibrary(db)
+    expect(db.libraryStats().total).toBe(2)
+    // tornato com'era: niente da rifare
+    expect(db.getTrack(id)?.cueIn).toBe(0.5)
+    expect(db.countPendingAnalysis()).toBe(1)
+    db.close()
+  })
+
+  it('una sottocartella che non si riesce a leggere non disabilita i suoi brani e conta come errore', async () => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return // i permessi non si tolgono così
+    const db = new RadioDb(':memory:')
+    db.addFolder(join(dir, 'nas'), 'music')
+    await scanLibrary(db)
+    chmodSync(join(dir, 'nas', 'sotto'), 0)
+    let p
+    try {
+      p = await scanLibrary(db)
+    } finally {
+      chmodSync(join(dir, 'nas', 'sotto'), 0o755)
     }
     expect(p.disabled).toBe(0)
     expect(p.errors).toBe(1)
