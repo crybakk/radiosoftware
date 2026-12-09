@@ -6,6 +6,7 @@
  * Il calcolo dei battiti, della tonalità e della "ballabilità" lo fa Essentia (essentia.js, AGPL);
  * qui sopra ci sono solo regole semplici e verificabili con le prove.
  */
+import { findParts, type SongPart } from './sezioni'
 import { voiceBetween } from './voce'
 
 export interface DjAnalysis {
@@ -42,6 +43,8 @@ export interface DjAnalysis {
    * assente = non si sa (analisi senza AI della voce).
    */
   vocals?: [number, number][]
+  /** Sezioni del brano (intro, strofa, ritornello, pausa, finale), vedi sezioni.ts. */
+  parts?: SongPart[]
 }
 
 /**
@@ -51,8 +54,9 @@ export interface DjAnalysis {
  * 4: battiti e "uno" dalla piccola AI Beat This! (vedi beatThis.ts) al posto delle regole fisse.
  * 5: loop d'uscita scelto dal suono (loopStart) e loop dell'intro (introLoop).
  * 6: dove si canta (vocals), dalla piccola AI della voce; loop senza voce.
+ * 7: sezioni (parts); con la voce nota intro e finale seguono la voce.
  */
-export const DJ_ANALYSIS_VERSION = 6
+export const DJ_ANALYSIS_VERSION = 7
 
 /** Sotto questa affidabilità della griglia il brano non si mixa sul battito. */
 export const MIN_GRID_CONFIDENCE = 0.6
@@ -465,10 +469,17 @@ export function analyzeDjSignal(
     for (let t = firstDownbeat; t + barSec <= end + 0.01; t += barSec) barEnergy.push(rms(signal, sampleRate, t, t + barSec))
   }
   const sections = findSections(barEnergy, firstDownbeat, barSec, end, follow ? downbeats : undefined)
-  const loops =
-    usable && follow && barEnergy.length >= 12
-      ? findLoops(beatChroma(e, signal, sampleRate, downbeats).slice(0, barEnergy.length), barEnergy, downbeats, sections.outroStart, vocals ?? undefined)
-      : { loopStart: 0, introLoop: false }
+  const barChroma = usable && follow && barEnergy.length >= 12 ? beatChroma(e, signal, sampleRate, downbeats).slice(0, barEnergy.length) : null
+  // sezioni (intro, strofa, ritornello, pausa, finale): con la voce nota l'intro dura fino alla prima voce e il
+  // finale parte dopo l'ultima, anche se lì il brano suona pieno (è proprio dove un DJ mixa)
+  const parts = barChroma ? findParts(downbeats, barChroma, barEnergy, vocals ?? undefined) : []
+  if (vocals && parts.length) {
+    const intro = parts.find((p) => p.kind === 'intro')
+    const finale = parts.find((p) => p.kind === 'finale')
+    sections.introEnd = round(intro ? intro.end : firstDownbeat, 3)
+    sections.outroStart = round(finale ? finale.start : end, 3)
+  }
+  const loops = barChroma ? findLoops(barChroma, barEnergy, downbeats, sections.outroStart, vocals ?? undefined) : { loopStart: 0, introLoop: false }
   const typical = percentile(barEnergy, 0.6)
   const fullRatio = barEnergy.length ? barEnergy.filter((x) => x >= typical * FULL_ENERGY).length / barEnergy.length : 0
 
@@ -482,7 +493,8 @@ export function analyzeDjSignal(
     introEnd: usable ? sections.introEnd : round(start, 3),
     outroStart: usable ? sections.outroStart : round(end, 3),
     ...(usable && follow ? { downbeats, loopStart: loops.loopStart, introLoop: loops.introLoop } : {}),
-    ...(vocals ? { vocals } : {})
+    ...(vocals ? { vocals } : {}),
+    ...(parts.length ? { parts } : {})
   }
 }
 
