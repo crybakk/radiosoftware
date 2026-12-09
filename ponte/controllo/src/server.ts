@@ -1539,7 +1539,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       // audit del 07/12/2026: vale solo chi sta davvero ascoltando in HLS, e un voto per indirizzo (cambiando il
       // nome del lettore non si vota più volte, quindi una persona sola non sposta l'ora degli annunci)
       const chi = createHash('sha1').update(indirizzoLimite(clientIp(req))).digest('hex')
-      const ok = HLS_ATTIVO && !isBot(ua) && hlsListeners.ascolta(clientIp(req), ua) && ritardoHls.misura(chi, Number(body.secondi))
+      const ok = HLS_ATTIVO && !isBot(ua) && hlsListeners.ascolta(clientIp(req)) && ritardoHls.misura(chi, Number(body.secondi))
       return json(res, 200, { ok }, { 'Cache-Control': 'no-store' })
     }
     // flusso HLS (pubblico, come AzuraCast)
