@@ -373,6 +373,14 @@ export function Diretta({
   const [testo, setTesto] = useState(imp.testo)
   const [errore, setErrore] = useState<string | null>(null)
   const [conferma, setConferma] = useState(false)
+  /** Messa in onda con doppia conferma (9/12/2026): 0 = tasto, 1 = prima domanda, 2 = seconda domanda. */
+  const [entra, setEntra] = useState<0 | 1 | 2>(0)
+  useEffect(() => {
+    // domanda lasciata a metà: dopo 20 secondi torna il tasto, così non si va in onda per sbaglio più tardi
+    if (!entra) return
+    const t = setTimeout(() => setEntra(0), 20_000)
+    return () => clearTimeout(t)
+  }, [entra])
   const [now, setNow] = useState(Date.now())
   const collegato = stato?.collegamento === 'collegato'
   useEffect(() => {
@@ -392,6 +400,7 @@ export function Diretta({
   const onda = (on: boolean): void => {
     setErrore(null)
     setConferma(false)
+    setEntra(0)
     api.onda(on).catch((x: unknown) => setErrore(testoErrore(x)))
   }
   return (
@@ -411,7 +420,7 @@ export function Diretta({
           ) : (
             <>
               <div className="grande">FUORI ONDA</div>
-              <div>{collegato ? 'La radio non ti sente ancora. Prova il microfono qui sotto, poi premi IN ONDA.' : 'Aspetta il collegamento alla radio (in alto).'}</div>
+              <div>{collegato ? 'La radio non ti sente ancora. Prova il microfono qui sotto, poi premi IN ONDA e conferma due volte.' : 'Aspetta il collegamento alla radio (in alto).'}</div>
             </>
           )}
         </div>
@@ -430,9 +439,27 @@ export function Diretta({
             </button>
           )
         ) : (
-          <button className="enorme dentro" disabled={!collegato} onClick={() => onda(true)} title="Vai in onda al posto dello studio">
-            ▶ IN ONDA
-          </button>
+          entra === 1 && collegato ? (
+            <div className="riga">
+              <span className="domanda">Vuoi andare in onda al posto dello studio?</span>
+              <button className="enorme dentro" onClick={() => setEntra(2)}>
+                Sì
+              </button>
+              <button onClick={() => setEntra(0)}>No</button>
+            </div>
+          ) : entra === 2 && collegato ? (
+            <div className="riga">
+              <span className="domanda">Sei sicuro? Da adesso ti sentono tutti gli ascoltatori.</span>
+              <button className="enorme dentro" onClick={() => onda(true)}>
+                Sì, VAI IN ONDA
+              </button>
+              <button onClick={() => setEntra(0)}>No, aspetta</button>
+            </div>
+          ) : (
+            <button className="enorme dentro" disabled={!collegato} onClick={() => setEntra(1)} title="Vai in onda al posto dello studio">
+              ▶ IN ONDA
+            </button>
+          )
         )}
         {collegato && e && !e.audio && <div className="nota">La radio non riceve ancora la tua voce: aspetta qualche secondo.</div>}
         {collegato && e?.linea && <Linea linea={e.linea} via={e.via ?? null} avanzate={imp.mostraAvanzate} />}

@@ -311,7 +311,8 @@ acceso** o **spento**. Se internet cade, una striscia gialla dice cosa succede e
 2. **Cosa vedono gli ascoltatori:** scegli il **programma** e, se vuoi, scrivi una riga (es. "In diretta dalla
    piazza"), poi **Cambia il titolo**. Se fai sentire una canzone, la radio la riconosce e mostra il suo titolo
    finché dura.
-3. Premi il tasto verde **▶ IN ONDA**: la radio ti sente al posto dello studio. Non serve che lo studio accetti.
+3. Premi il tasto verde **▶ IN ONDA** e conferma due volte (**Sì**, poi **Sì, VAI IN ONDA**): la radio ti sente al
+   posto dello studio. Non serve che lo studio accetti. Se lasci le domande a metà, dopo 20 secondi torna il tasto.
 4. Quando hai finito premi **⏹ FUORI ONDA** e poi **Sì, FUORI ONDA** (con **No, resto in onda** torni indietro):
    la radio torna allo studio. L'app resta collegata, così puoi rientrare quando vuoi.
 
@@ -335,6 +336,11 @@ nuovo.
 in cuffia** senti lo studio e chi parla dal pannello, così potete parlarvi (quasi senza ritardo). Usa per la cuffia
 un'uscita diversa da quella del computer: se no, con l'audio del computer acceso va in onda anche quello che senti
 in cuffia.
+
+**Senza cuffia (con le casse):** l'app capisce dal nome dell'uscita se è una cuffia o sono le casse; se non lo
+capisce te lo chiede una volta (**Stai usando una cuffia?**). Con le casse, mentre un microfono è aperto lo studio e
+la tua voce si spengono da soli e tornano quando chiudi il microfono: così il microfono non li riprende e non va in
+onda l'eco. Se l'app ha capito male, premi **No, è una cuffia** o **No, sono le casse**.
 
 **Registrazione:**
 
@@ -1671,3 +1677,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 09/12/2026 | Mix DJ: battiti e "uno" della battuta trovati da una piccola AI (Beat This!), niente più brani che "galoppano"; livelli Conservativo, Morbido, DJ e Remix; generi lontani mai a tempo; jingle e spot mai mixati |
 | 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
 | 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |
+| 09/12/2026 | Radio Esterna: con le casse invece della cuffia, a microfono aperto lo studio e la tua voce si spengono (niente eco); IN ONDA chiede due conferme |
