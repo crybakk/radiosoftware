@@ -4,10 +4,11 @@
  */
 import { parentPort, workerData } from 'node:worker_threads'
 import { createRequire } from 'node:module'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { analyzeDjSignal, type EssentiaLike } from '../core/djAnalysis'
 import { beatThis, BT_CHUNK, BT_MELS, decimate2, logMelSpectrogram, type BeatModel } from '../core/beatThis'
 import { predictVoice, voiceSegments, type VoiceModel } from '../core/voce'
+import { applyHead, isVoiceHead, type VoiceHead } from '../core/voceTesta'
 
 const req = createRequire(import.meta.url)
 const { Essentia, EssentiaWASM } = req('essentia.js') as {
@@ -21,6 +22,8 @@ export interface DjWorkerData {
   modelPath?: string
   /** Percorso del modello ONNX della voce ('' o mancante = niente voce). */
   voiceModelPath?: string
+  /** Testa affinata sulla libreria (JSON, voceTesta.ts); mancante = modello di base. */
+  voiceHeadPath?: string
 }
 
 export interface DjJob {
@@ -69,13 +72,26 @@ function loadModel(): Promise<BeatModel | null> {
   )
   return model
 }
+/** Testa affinata sulla libreria, se c'è e si legge bene (altrimenti il modello di base). */
+function loadHead(): VoiceHead | null {
+  const path = (workerData as DjWorkerData | undefined)?.voiceHeadPath
+  if (!path || !existsSync(path)) return null
+  try {
+    const h = JSON.parse(readFileSync(path, 'utf8')) as unknown
+    return isVoiceHead(h) ? h : null
+  } catch {
+    return null
+  }
+}
+
 let voiceModel: Promise<VoiceModel | null> | null = null
 function loadVoiceModel(): Promise<VoiceModel | null> {
+  const head = loadHead()
   voiceModel ??= openSession((workerData as DjWorkerData | undefined)?.voiceModelPath, 'della voce').then((o) =>
     o
       ? async (spect: Float32Array, frames: number) => {
           const r = await o.session.run({ spect: new o.ort.Tensor('float32', spect, [1, frames, BT_MELS]) })
-          return r.voice.data
+          return head && r.features ? applyHead(head, r.features.data, r.voice.data) : r.voice.data
         }
       : null
   )

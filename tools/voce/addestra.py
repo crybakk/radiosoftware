@@ -152,6 +152,9 @@ def esporta(model, percorso):
     )
     import onnxruntime as ort
 
+    from aggiungi_caratteristiche import aggiungi
+
+    aggiungi(percorso)  # seconda uscita per l'affinamento in regia
     s = ort.InferenceSession(percorso, providers=["CPUExecutionProvider"])
     for n in (FINESTRA, 500):
         x = torch.rand(1, n, 128) * 5

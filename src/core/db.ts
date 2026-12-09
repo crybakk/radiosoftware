@@ -778,6 +778,30 @@ export class RadioDb {
     ).map(rowToTrack)
   }
 
+  /** Musica per l'affinamento notturno dell'AI della voce: brani di almeno 1 minuto e mezzo, in ordine casuale. */
+  voiceTuningCandidates(limit = 20000): { id: number; path: string; artist: string; genre: string; cueIn: number; cueOut: number; duration: number }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT id, path, artist, genre, cue_in, cue_out, duration FROM tracks WHERE kind = 'music' AND enabled = 1 AND ${this.short()} AND analyzed_at IS NOT NULL AND duration >= 90 ORDER BY RANDOM() LIMIT ?`
+        )
+        .all(limit) as Row[]
+    ).map((r) => ({
+      id: Number(r.id),
+      path: String(r.path),
+      artist: String(r.artist ?? ''),
+      genre: String(r.genre ?? ''),
+      cueIn: Number(r.cue_in ?? 0),
+      cueOut: Number(r.cue_out ?? 0),
+      duration: Number(r.duration ?? 0)
+    }))
+  }
+
+  /** Dopo l'affinamento della voce: la voce (e i loop che ne dipendono) si rifanno con l'analisi DJ in sottofondo. */
+  redoDjForVoice(): number {
+    return Number(this.db.prepare('UPDATE tracks SET dj_ver = ? WHERE dj_ver >= ?').run(DJ_ANALYSIS_VERSION - 1, DJ_ANALYSIS_VERSION).changes)
+  }
+
   djStats(): { done: number; total: number } {
     const r = this.db
       .prepare(

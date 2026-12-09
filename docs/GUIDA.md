@@ -653,7 +653,15 @@ Dopo le impronte audio parte l'**analisi per il Mix DJ** (riga "Analisi per il M
 trova i **BPM** e i battiti, il primo tempo della battuta (con una piccola AI, **Beat This!**, addestrata su
 migliaia di brani segnati a mano da musicisti: 8 MB, gira sul PC della regia senza internet), dove si **canta**
 (con una seconda piccola AI nostra, addestrata solo su musica a licenza libera: meno di 1 MB), la **tonalità**,
-l'**energia** (da 1 a 10), dove finisce l'**intro** e dove inizia l'**outro**. Ci vogliono alcuni secondi a brano: con 20.000 brani circa un giorno, in
+l'**energia** (da 1 a 10), dove finisce l'**intro** e dove inizia l'**outro**.
+
+L'AI della voce **impara anche dai tuoi brani**: di notte, **dalle 2 alle 6**, la regia prende 30 secondi da
+2.000 brani di tutti i generi, separa la voce con **Demucs** (scaricato da solo la prima notte, circa 170 MB) e
+corregge l'AI su quello che ha sentito. Lavora in un processo a parte, con 2 processori e priorità bassa, anche
+mentre la regia è in onda (al massimo circa 1,6 GB di memoria); niente esce dal PC. Dopo 3-4 notti addestra la
+correzione e la tiene solo se sbaglia meno di prima, poi rifà in sottofondo l'analisi dei brani e si ferma da
+sola. Lo stato si vede in **Libreria** (con **Mostra le cose avanzate**): "Affinamento dell'AI della voce sui tuoi
+brani: 750 di 2000 pezzi". Se la regia è chiusa di notte, riprende la notte dopo da dove era rimasta. Ci vogliono alcuni secondi a brano: con 20.000 brani circa un giorno, in
 sottofondo e solo mentre la regia è aperta (riprende da dove era rimasta). Non esiste un archivio online con questi
 dati, per questo li calcola la regia. I risultati si vedono in fondo alla scheda del brano. Dopo l'aggiornamento
 del 9/12/2026 la regia rifà questa analisi su tutti i brani con la piccola AI (circa 10 secondi a brano, quindi
@@ -1654,6 +1662,7 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 06/12/2026 | Playlist tue negli eventi (azione **★ Playlist tua**) e nel pannello (riquadro **★ Le mie playlist**, ★ nella ricerca); la playlist da file M3U/PLS in regia è tra le cose avanzate |
 | 09/12/2026 | Mix DJ: loop d'uscita scelto ascoltando il brano; il brano che entra ripete la sua intro in loop o salta le frasi di troppo |
 | 09/12/2026 | Mix DJ: una piccola AI sente dove si canta; mai due voci sovrapposte nei mix e loop senza cantato |
+| 09/12/2026 | AI della voce affinata sui brani della radio: di notte (2-6), sul PC della regia, a bassa priorità |
 | 09/12/2026 | Mix DJ: battiti e "uno" della battuta trovati da una piccola AI (Beat This!), niente più brani che "galoppano"; livelli Conservativo, Morbido, DJ e Remix; generi lontani mai a tempo; jingle e spot mai mixati |
 | 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
 | 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |

@@ -4,10 +4,9 @@ name: Addestra l'AI della voce
 # licenze CC BY / CC BY-SA / CC0 / pubblico dominio). Le risposte giuste vengono dalla voce separata con
 # Demucs (licenza MIT). Il modello finito, le misure e i crediti vengono salvati nel ramo.
 # Gli artefatti tra un passaggio e l'altro sono piccoli e durano 1 giorno (spazio Actions limitato).
+# Si lancia solo a mano (Actions -> "Addestra l'AI della voce" -> Run workflow): ci mette circa 3 ore e sostituisce
+# il modello della regia.
 on:
-  push:
-    branches-ignore: [main]
-    paths: ['tools/voce/**', '.github/workflows/modello-voce.yml']
   workflow_dispatch:
     inputs:
       per_genere:

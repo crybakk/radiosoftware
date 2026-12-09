@@ -28,9 +28,28 @@ export class LibraryService {
     /** Errori gravi (registro della regia). */
     private log: (riga: string) => void = () => {},
     /** Modello ONNX della piccola AI dei battiti (Beat This!). */
-    beatModelPath = ''
+    beatModelPath = '',
+    /** Testa dell'AI della voce affinata sulla libreria (se c'è). */
+    voiceHeadPath = ''
   ) {
-    this.dj = djWorkerUrl ? new DjAnalyzer(djWorkerUrl, beatModelPath, (w) => this.log(`analisi per il Mix DJ: ${w}`)) : null
+    this.dj = djWorkerUrl ? new DjAnalyzer(djWorkerUrl, beatModelPath, (w) => this.log(`analisi per il Mix DJ: ${w}`), voiceHeadPath) : null
+  }
+
+  private voiceTuning = ''
+
+  /** Stato dell'affinamento notturno dell'AI della voce, per la Libreria. */
+  setVoiceTuning(text: string): void {
+    this.voiceTuning = text
+    this.emit()
+  }
+
+  /** L'AI della voce è stata affinata: si rifà la voce dei brani con l'analisi DJ, in sottofondo. */
+  voiceHeadChanged(): void {
+    this.dj?.reload()
+    const n = this.db.redoDjForVoice()
+    this.log(`AI della voce affinata: ${n} brani da rianalizzare in sottofondo`)
+    this.emit()
+    void this.djAll()
   }
 
   onStatus(cb: (s: LibraryStatus) => void): void {
@@ -50,7 +69,8 @@ export class LibraryService {
         const l = this.db.liveStats()
         return { liveChecked: l.done, liveTotal: l.total, liveChecking: this.liveChecking }
       })(),
-      ...this.djStatus()
+      ...this.djStatus(),
+      ...(this.voiceTuning ? { voiceTuning: this.voiceTuning } : {})
     }
   }
 

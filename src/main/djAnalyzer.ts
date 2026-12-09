@@ -52,8 +52,15 @@ export class DjAnalyzer {
   constructor(
     private workerUrl: URL,
     private modelPath = '',
-    private onWarning: (text: string) => void = () => {}
+    private onWarning: (text: string) => void = () => {},
+    /** Testa dell'AI della voce affinata sulla libreria (voceTesta.ts), se c'è. */
+    private voiceHeadPath = ''
   ) {}
+
+  /** Al prossimo brano il thread riparte e rilegge i modelli (dopo l'affinamento della voce). */
+  reload(): void {
+    this.jobs = Number.MAX_SAFE_INTEGER
+  }
 
   async analyze(signal: Float32Array, cueIn: number, cueOut: number, timeoutMs = 120_000): Promise<DjAnalysis> {
     if (!this.worker || this.jobs >= RESTART_EVERY) this.restart()
@@ -98,7 +105,7 @@ export class DjAnalyzer {
     this.close()
     this.jobs = 0
     // il modello della voce sta nella stessa cartella di quello dei battiti
-    const data: DjWorkerData = { modelPath: this.modelPath, voiceModelPath: this.modelPath ? join(dirname(this.modelPath), 'voce.onnx') : '' }
+    const data: DjWorkerData = { modelPath: this.modelPath, voiceModelPath: this.modelPath ? join(dirname(this.modelPath), 'voce.onnx') : '', voiceHeadPath: this.voiceHeadPath }
     this.worker = new Worker(this.workerUrl, { workerData: data })
     // avvisi del thread (modello dei battiti mancante o non caricabile): una volta sola per testo
     this.worker.on('message', (m: { warning?: string }) => {

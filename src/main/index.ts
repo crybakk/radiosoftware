@@ -6,7 +6,7 @@ import { expandEvent, newsTrack, voiceTrack } from '../core/eventActions'
 import { fillTemplate, programContext, Synth, type AnnounceContext, type VoiceSettings } from '../../ponte/controllo/src/sintesi.ts'
 import { NewsFetcher, type NewsSource } from '../core/news'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
 import { StudioRecorder } from '../core/registratore'
 import { cartellaInUso, provaCartella } from '../core/cartellaRegistrazioni'
@@ -31,6 +31,7 @@ import { RadioDb, type TrackEdit, type TrackSearch } from '../core/db'
 import { RotationService } from '../core/rotationService'
 import type { ScheduledEvent, Settings, Track, TrackKind } from '../core/types'
 import { LibraryService } from './library'
+import { VoiceTuning, type NightChild } from './voceAffina'
 import { serveFile } from './media'
 import { dentroCartella, paginaRegia } from '../core/finestraSicura'
 import { applyPendingRestore, PonteService, type StudioReport } from './ponte'
@@ -141,7 +142,22 @@ if (primary) app.whenReady().then(async () => {
     return
   }
   db.closeDanglingLog(new Date())
-  const library = new LibraryService(db, ffmpegPath(), djWorkerUrl(), (riga) => log(riga), beatModelPath())
+  const voiceTuningDir = join(app.getPath('userData'), 'voce-affina')
+  const library = new LibraryService(db, ffmpegPath(), djWorkerUrl(), (riga) => log(riga), beatModelPath(), join(voiceTuningDir, 'voce-testa.json'))
+  // affinamento dell'AI della voce sui brani della radio: di notte (2-6), in un processo a parte a priorità bassa
+  const voiceTuning = new VoiceTuning({
+    db,
+    dir: voiceTuningDir,
+    modelsDir: dirname(beatModelPath()),
+    ffmpeg: ffmpegPath(),
+    spawn: () => utilityProcess.fork(join(import.meta.dirname, 'voceNotte.js'), [], { serviceName: 'Radio Regia affinamento voce' }) as unknown as NightChild,
+    onHead: () => library.voiceHeadChanged(),
+    onChange: (text) => library.setVoiceTuning(text),
+    log: (riga) => log(riga)
+  })
+  library.setVoiceTuning(voiceTuning.text())
+  voiceTuning.start()
+  app.on('will-quit', () => voiceTuning.stop())
   const rotation = new RotationService(db)
   const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath())
   // registrazione in regia dei programmi fatti dallo studio (stesso audio che va al ponte)

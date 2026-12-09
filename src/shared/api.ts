@@ -43,6 +43,8 @@ export interface LibraryStatus {
   djDone: number
   djTotal: number
   djAnalyzing: boolean
+  /** Affinamento notturno dell'AI della voce sulla libreria, in parole semplici. */
+  voiceTuning?: string
 }
 
 /** Funzioni che il processo principale offre all'interfaccia (window.radio). */
