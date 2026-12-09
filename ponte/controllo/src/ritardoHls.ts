@@ -50,6 +50,19 @@ export interface StatoRitardo {
  * Liquidsoap lo finisce di scrivere quando il pezzo è completo, quindi partenza = fine - durata. Le ore già
  * calcolate restano uguali a ogni lettura (il player le confronta tra una lettura e l'altra).
  */
+/**
+ * Dice ai lettori a quanti secondi dalla diretta stare (09/12/2026: l'app della radio sullo store, che non manda
+ * misure, era a 50 secondi contro i 20 del player). EXT-X-START = da dove partire, HOLD-BACK = distanza da tenere:
+ * tre pezzi, come fa il player della radio (hls.js). I lettori Android (ExoPlayer) la tengono anche accelerando un
+ * poco l'audio; su iPhone dipende da come è fatta l'app.
+ */
+export function distanzaDallaDiretta(playlist: string): string {
+  const m = /^#EXT-X-TARGETDURATION:(\d+(?:\.\d+)?)\s*$/m.exec(playlist)
+  if (!m || playlist.includes('#EXT-X-START') || playlist.includes('#EXT-X-SERVER-CONTROL')) return playlist
+  const s = (Number(m[1]) * 3).toFixed(1)
+  return playlist.replace(m[0], `${m[0]}\n#EXT-X-START:TIME-OFFSET=-${s}\n#EXT-X-SERVER-CONTROL:HOLD-BACK=${s}`)
+}
+
 export class OreDeiPezzi {
   private ore = new Map<string, number>()
   private readonly dir: string

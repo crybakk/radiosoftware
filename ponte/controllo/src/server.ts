@@ -104,7 +104,7 @@ import { Impostazioni, NOMI_PARTI } from './impostazioni.ts'
 import { Attivazione, PAGINA_ATTIVAZIONE } from './attivazione.ts'
 import { AggiornamentoServer } from './aggiornamentoServer.ts'
 import { IconeApp, manifest, nomeIcona } from './installabile.ts'
-import { fraseRitardo, OreDeiPezzi, RitardoHls } from './ritardoHls.ts'
+import { distanzaDallaDiretta, fraseRitardo, OreDeiPezzi, RitardoHls } from './ritardoHls.ts'
 
 const env = (k: string, d = ''): string => process.env[k] ?? d
 const num = (k: string, d: number): number => {
@@ -798,7 +798,7 @@ async function handleHls(req: IncomingMessage, res: ServerResponse, url: URL): P
   const letta = name ? await readHlsPlaylist(HLS_DIR, name) : null
   if (!name || letta === null) return json(res, 404, { error: 'flusso HLS non disponibile' }, cors), true
   // l'ora di ogni pezzo: così il player sa quanto è indietro (ritardoHls.ts)
-  const body = isVariantPlaylist(name) ? oreHls.aggiungi(letta) : letta
+  const body = isVariantPlaylist(name) ? distanzaDallaDiretta(oreHls.aggiungi(letta)) : letta
   if (isVariantPlaylist(name)) {
     hlsListeners.hit(clientIp(req), String(req.headers['user-agent'] ?? ''))
     hlsSessions.hit(clientIp(req), String(req.headers['user-agent'] ?? ''), Date.now(), hlsQuality(name))
