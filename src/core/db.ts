@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { DJ_ANALYSIS_VERSION, type DjAnalysis } from './djAnalysis'
+import type { SongPart } from './sezioni'
 import { isDjLevel } from './djMix'
 import { CUE_ANALYSIS_VERSION } from './musicBounds'
 import { resolve } from 'node:path'
@@ -202,7 +203,23 @@ function rowToDj(r: Row, beats: boolean): DjAnalysis {
     outroStart: Number(r.outro_start ?? 0),
     ...(Number(r.dj_loop ?? 0) > 0 ? { loopStart: Number(r.dj_loop) } : {}),
     ...(Number(r.dj_introloop ?? 0) ? { introLoop: true } : {}),
-    ...(beats ? { ...parseDownbeats(r.dj_beats), ...parseVocals(r.dj_vocals) } : {})
+    ...(beats ? { ...parseDownbeats(r.dj_beats), ...parseVocals(r.dj_vocals), ...parseParts(r.dj_parts) } : {})
+  }
+}
+
+const PART_KINDS = ['intro', 'strofa', 'ritornello', 'pausa', 'finale']
+function parseParts(v: unknown): { parts?: SongPart[] } {
+  if (typeof v !== 'string' || !v) return {}
+  try {
+    const a = JSON.parse(v) as unknown
+    if (!Array.isArray(a)) return {}
+    return {
+      parts: a.filter(
+        (p): p is SongPart => !!p && PART_KINDS.includes((p as SongPart).kind) && typeof (p as SongPart).start === 'number' && typeof (p as SongPart).end === 'number'
+      )
+    }
+  } catch {
+    return {}
   }
 }
 
@@ -453,6 +470,7 @@ export class RadioDb {
       ['dj_loop', 'REAL NOT NULL DEFAULT 0'],
       ['dj_introloop', 'INTEGER NOT NULL DEFAULT 0'],
       ['dj_vocals', "TEXT NOT NULL DEFAULT ''"],
+      ['dj_parts', "TEXT NOT NULL DEFAULT ''"],
       // versione del calcolo di inizio/fine: con la 2 si tolgono anche parlato, applausi e tracce fantasma
       ['cue_ver', 'INTEGER NOT NULL DEFAULT 0']
     ] as const) {
@@ -816,7 +834,7 @@ export class RadioDb {
     const d: DjAnalysis = a ?? { bpm: 0, firstDownbeat: 0, gridConfidence: 0, key: '', energy: 0, introEnd: 0, outroStart: 0 }
     this.db
       .prepare(
-        `UPDATE tracks SET bpm=?, dj_downbeat=?, dj_grid=?, music_key=?, energy=?, intro_end=?, outro_start=?, dj_beats=?, dj_loop=?, dj_introloop=?, dj_vocals=?, dj_ver=?, dj_at=datetime('now') WHERE id=?`
+        `UPDATE tracks SET bpm=?, dj_downbeat=?, dj_grid=?, music_key=?, energy=?, intro_end=?, outro_start=?, dj_beats=?, dj_loop=?, dj_introloop=?, dj_vocals=?, dj_parts=?, dj_ver=?, dj_at=datetime('now') WHERE id=?`
       )
       .run(
         d.bpm,
@@ -830,6 +848,7 @@ export class RadioDb {
         d.loopStart ?? 0,
         d.introLoop ? 1 : 0,
         d.vocals ? JSON.stringify(d.vocals) : '',
+        d.parts?.length ? JSON.stringify(d.parts) : '',
         DJ_ANALYSIS_VERSION,
         id
       )

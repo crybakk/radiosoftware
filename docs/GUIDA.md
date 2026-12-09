@@ -177,6 +177,10 @@ Invece della solita dissolvenza, il **Mix DJ** passa al brano successivo come un
   cantanti si sovrapporrebbero, la regia prova il loop senza voce del brano che esce o un mix più corto; se non
   basta, fa la dissolvenza normale (o un effetto). Al livello Remix tiene comunque il mix, con meno voce sovrapposta
   possibile. Anche i loop (d'uscita e dell'intro) non cadono mai dove si canta.
+- **sezioni del brano**: la regia divide ogni brano in **intro, strofa, ritornello, pausa e finale** (dagli
+  accordi, dal volume e da dove si canta) e le mostra nella scheda del brano. Per il mix l'intro dura fino alla
+  prima voce e il finale comincia dopo l'ultima, anche se lì il brano suona pieno: è proprio la parte che un DJ
+  usa per mixare.
 
 I due brani restano agganciati **battuta per battuta**: anche i brani suonati senza metronomo, che accelerano o
 rallentano un poco, restano a tempo per tutto il mix. Qualche secondo prima del mix la regia controlla dove si trova
@@ -1663,6 +1667,7 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 09/12/2026 | Mix DJ: loop d'uscita scelto ascoltando il brano; il brano che entra ripete la sua intro in loop o salta le frasi di troppo |
 | 09/12/2026 | Mix DJ: una piccola AI sente dove si canta; mai due voci sovrapposte nei mix e loop senza cantato |
 | 09/12/2026 | AI della voce affinata sui brani della radio: di notte (2-6), sul PC della regia, a bassa priorità |
+| 09/12/2026 | Mix DJ: sezioni dei brani (intro, strofa, ritornello, pausa, finale); intro e finale seguono la voce |
 | 09/12/2026 | Mix DJ: battiti e "uno" della battuta trovati da una piccola AI (Beat This!), niente più brani che "galoppano"; livelli Conservativo, Morbido, DJ e Remix; generi lontani mai a tempo; jingle e spot mai mixati |
 | 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
 | 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |

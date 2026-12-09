@@ -8,6 +8,7 @@ import { CategoriesSection } from './CategoriesSection'
 import { TrackSearch } from './TrackSearch'
 import { AggiungiAPlaylist } from './Playlists'
 import { PuliziaSection } from './PuliziaSection'
+import { describeParts } from '../../core/sezioni'
 import type { Radio } from './useRadio'
 import { Riquadri } from './Riquadri'
 import { useConferma } from './Conferma'
@@ -453,7 +454,9 @@ function djLine(t: Track): string {
     d.key ? `tonalità ${d.key}` : '',
     d.energy ? `energia ${d.energy}/10` : '',
     `intro ${Math.round(intro)} s`,
-    `outro ${Math.round(outro)} s`
+    `outro ${Math.round(outro)} s`,
+    d.vocals ? (d.vocals.length ? 'cantato' : 'strumentale') : '',
+    d.parts?.length ? `sezioni: ${describeParts(d.parts)}` : ''
   ]
     .filter(Boolean)
     .join(' · ')
