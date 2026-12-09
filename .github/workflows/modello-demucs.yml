@@ -1,0 +1,60 @@
+name: Prepara Demucs per la regia
+
+# Converte htdemucs (Meta, licenza MIT) in ONNX, solo per separare la voce, e lo mette come file scaricabile nella
+# release v0.1.1 (la più vecchia: così non disturba gli aggiornamenti). La regia lo scarica una volta sola per
+# l'affinamento notturno dell'AI della voce. Nel ramo si salvano indirizzo, dimensione e impronta SHA-256.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['tools/demucs/**', '.github/workflows/modello-demucs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  RELEASE: v0.1.1
+  NOME: demucs-voce-1.onnx
+
+jobs:
+  modello:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pacchetti (solo CPU)
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchaudio==2.6.0
+          pip install --no-deps demucs==4.0.1 openunmix==1.3.0
+          pip install numpy julius dora-search lameenc einops pyyaml tqdm omegaconf onnx==1.17.0 onnxruntime==1.20.1
+      - name: Converte e prova
+        working-directory: tools/demucs
+        run: |
+          python esporta_onnx.py "../../$NOME"
+          ls -la ../../
+      - name: Carica nella release e salva i dati nel ramo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$RELEASE" "$NOME" --clobber
+          SHA=$(sha256sum "$NOME" | cut -d' ' -f1)
+          SIZE=$(stat -c %s "$NOME")
+          printf '{\n  "url": "https://github.com/%s/releases/download/%s/%s",\n  "sha256": "%s",\n  "bytes": %s\n}\n' "$GITHUB_REPOSITORY" "$RELEASE" "$NOME" "$SHA" "$SIZE" > modelli/demucs-voce.json
+          cp "$NOME.prova.npz" /tmp/
+          python - <<'PY'
+          import numpy as np, json
+          z = np.load("/tmp/demucs-voce-1.onnx.prova.npz")
+          mix, mag, voce = z["mix"], z["mag"], z["voce"]
+          # prova della regia: STFT (prime 64 frequenze) e voce, ogni 97 campioni per restare piccola
+          json.dump({"step": 97, "mag_bins": 64, "mag_frame_step": 8, "mag": mag[:, :, ::8].round(5).tolist(), "voce": voce[:, ::97].round(6).tolist()}, open("tests/fixtures/demucs-riferimento.json", "w"))
+          PY
+          cat modelli/demucs-voce.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
+          git add modelli/demucs-voce.json tests/fixtures/demucs-riferimento.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Demucs per la voce: indirizzo e impronta del modello"
+          git pull --rebase --autostash
+          git push
