@@ -31,7 +31,7 @@ function welcomeContent(user, station) {
     steps.push({
       icon: '🔎',
       title: 'Cercare i brani',
-      text: 'In <b>Cerca nella libreria</b> trovi i brani della radio. Se ti serve comandare la regia, chiedi a un amministratore di cambiarti il ruolo.'
+      text: 'In <b>Cerca nella libreria</b> trovi i brani della radio. Se ti serve comandare la regia, chiedi a un amministratore di cambiarti il ruolo o le funzioni.'
     })
   }
   if (boss) {

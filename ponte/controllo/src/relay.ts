@@ -220,7 +220,7 @@ export class Relay {
         const now = current ? current() : user
         if (!now) return peer.close(4003, 'sessione chiusa')
         if (msg.t === 'rtc-offer' || msg.t === 'mic') {
-          if (!can(now.role, 'comandare')) return reply(false, 'il tuo ruolo non permette di andare in onda')
+          if (!can(now, 'microfono')) return reply(false, 'non hai la funzione Andare in onda col microfono')
           const voice = this.voice
           if (!voice) return reply(false, 'microfono remoto non attivo sul ponte')
           const done = msg.t === 'rtc-offer'
@@ -232,7 +232,7 @@ export class Relay {
         if (msg.t === 'guest') {
           const guests = this.guests
           if (!guests || typeof msg.cmd !== 'object' || msg.cmd === null) return reply(false, 'ospiti non attivi sul ponte')
-          if (!can(now.role, 'comandare')) return reply(false, 'il tuo ruolo non permette di gestire gli ospiti')
+          if (!can(now, 'ospiti')) return reply(false, 'non hai la funzione Ospiti in diretta')
           guests
             .command(msg.cmd, now.name)
             .then((data) => reply(true, undefined, data))
@@ -242,8 +242,8 @@ export class Relay {
         if (msg.t === 'video') {
           const video = this.video
           if (!video || typeof msg.cmd !== 'object' || msg.cmd === null) return reply(false, 'dirette video non attive sul ponte')
-          if (msg.cmd.type === 'config' && !can(now.role, 'utenti')) return reply(false, 'solo gli amministratori cambiano le chiavi delle dirette')
-          if (!can(now.role, 'comandare')) return reply(false, 'il tuo ruolo non permette di comandare le dirette video')
+          if (msg.cmd.type === 'config' && !can(now, 'impostazioni')) return reply(false, 'non hai la funzione Impostazioni del server')
+          if (msg.cmd.type !== 'config' && !can(now, 'video')) return reply(false, 'non hai la funzione Dirette video')
           try {
             reply(true, undefined, video.run(msg.cmd, now.name))
           } catch (e) {
@@ -254,7 +254,7 @@ export class Relay {
         if (msg.t === 'auto') {
           const auto = this.auto
           if (!auto || typeof msg.cmd !== 'object' || msg.cmd === null) return reply(false, 'diretta autonoma non attiva sul ponte')
-          if (msg.cmd.type !== 'search' && !can(now.role, 'comandare')) return reply(false, 'il tuo ruolo non permette di comandare la diretta autonoma')
+          if (msg.cmd.type !== 'search' && !can(now, 'autonoma')) return reply(false, 'non hai la funzione Diretta autonoma')
           auto
             .run(msg.cmd, now.name)
             .then((data) => reply(true, undefined, data))
@@ -264,9 +264,8 @@ export class Relay {
         if (msg.t !== 'cmd' || typeof msg.cmd !== 'object' || msg.cmd === null) return
         // la ricerca e l'elenco degli eventi sono letture: le può fare anche chi non comanda
         const need = msg.cmd.type === 'search' ? 'vedere' : (EVENT_COMMANDS[msg.cmd.type] ?? 'comandare')
-        if (!can(now.role, need)) {
-          return reply(false, need === 'utenti' ? 'solo gli amministratori possono modificare eventi e regole di rotazione' : 'il tuo ruolo non permette di comandare la regia')
-        }
+        if (need === 'utenti' && !can(now, 'eventi')) return reply(false, 'non hai la funzione Modificare eventi e rotazioni')
+        if (need === 'comandare' && !can(now, 'regia')) return reply(false, 'non hai la funzione Comandare la regia')
         if (!this.studio) return reply(false, 'regia scollegata')
         // limiti per non sommergere la regia in onda: una ricerca alla volta e pochi comandi in attesa per pannello
         const search = msg.cmd.type === 'search'

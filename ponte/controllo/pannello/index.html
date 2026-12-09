@@ -45,7 +45,7 @@
 
       <div id="alarms" class="banner error" hidden></div>
       <div id="notice" class="banner warn" hidden></div>
-      <div id="readonly" class="banner info" hidden>Con il tuo ruolo puoi vedere la regia ma non comandarla.</div>
+      <div id="readonly" class="banner info" hidden>Puoi vedere la regia ma non comandarla: se ti serve, chiedi a un amministratore.</div>
 
       <main id="main">
         <section class="card now" id="now" data-sezione="now" data-titolo="Brano in onda">
@@ -563,6 +563,7 @@
 
       <section id="users" class="card users" hidden>
         <div class="section-title">Utenti del pannello <button class="small" id="users-close" title="Torna alla panoramica">← Panoramica</button></div>
+        <p class="hint">Per cambiare il ruolo di una persona sceglilo dal menu nella sua riga.</p>
         <table class="table">
           <thead><tr><th>Nome</th><th>Ruolo</th><th></th></tr></thead>
           <tbody id="users-list"></tbody>
@@ -588,7 +589,8 @@
           <ul class="list" id="uinv-list"></ul>
         </div>
         <form id="user-form" class="user-form">
-          <div class="section-title">Nuovo utente con password o cambio password</div>
+          <div class="section-title">Nuovo utente con password</div>
+          <p class="hint">Per cambiare ruolo o password di chi c'è già usa l'elenco qui sopra.</p>
           <input id="u-name" placeholder="Nome" required />
           <select id="u-role">
             <option value="conduttore">Conduttore: comanda la regia</option>
@@ -597,8 +599,7 @@
           </select>
           <input id="u-pass" type="password" placeholder="Password (almeno 8 caratteri)" autocomplete="new-password" />
           <button class="primary" type="submit">Salva</button>
-          <p class="hint">Per cambiare solo il ruolo di un utente esistente lascia vuota la password.</p>
-          <p id="user-msg" class="hint"></p>
+                    <p id="user-msg" class="hint"></p>
         </form>
         <div class="user-form" id="dj-box">
           <div class="section-title">DJ delle dirette esterne</div>

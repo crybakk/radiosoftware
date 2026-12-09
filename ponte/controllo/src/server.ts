@@ -19,7 +19,7 @@
  *   GET  /                pagine del pannello
  *   GET  /guida, /guida/immagini/<nome>   guida d'uso con gli screenshot (dopo l'accesso)
  *   POST /api/login, POST /api/logout, GET /api/io, POST /api/io/benvenuto (benvenuto del primo accesso visto)
- *   GET/POST /api/utenti, DELETE /api/utenti/<nome>   (solo amministratori)
+ *   GET/POST /api/utenti, DELETE /api/utenti/<nome>, POST /api/utenti/funzioni   (solo amministratori)
  *   POST /api/utenti/inviti, DELETE /api/utenti/inviti/<link>   inviti per nuovi utenti (solo amministratori)
  *   GET /invito.html#t=<link>, GET/POST /api/invito   chi è invitato sceglie la sua password
  *   WS   /ws/pannello     stato della regia e comandi, microfono, diretta autonoma, ospiti
@@ -65,7 +65,7 @@ import { Alarms, DEFAULT_ALARM_CONFIG, type AlarmKey } from './alarms.ts'
 import { Notifier } from './notifier.ts'
 import { Relay } from './relay.ts'
 import { eventSections } from './eventiBot.ts'
-import { can, ROLES, sameSecret, Users, type PublicUser, type Role } from './users.ts'
+import { can, FUNZIONI, FUNZIONI_RUOLO, ROLES, sameSecret, Users, type PublicUser, type Role } from './users.ts'
 import { INVITE_DAYS, UserInvites } from './invitiUtenti.ts'
 import { OPUS_APP, VoiceHub, voiceSockets, weriftFactory } from './voce.ts'
 import { loadOpus } from './opus.ts'
@@ -1559,13 +1559,20 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     }
     if (!url.pathname.startsWith('/api/')) return json(res, 404, { error: 'non trovato' })
 
-    // --- statistiche degli ascoltatori (pannello con accesso, regia con il token) ---
+    // --- statistiche degli ascoltatori (pannello con la funzione Ascoltatori, regia con il token) ---
+    const listenerDenied = (r: IncomingMessage): { status: number; error: string } | null => {
+      const me = sessionUser(r)
+      if (me) return can(me, 'ascoltatori') ? null : { status: 403, error: 'non hai la funzione Vedere gli ascoltatori: chiedila a un amministratore' }
+      return authorized(r) ? null : { status: 401, error: 'accesso richiesto' }
+    }
     if (req.method === 'GET' && url.pathname === '/api/ascoltatori') {
-      if (!sessionUser(req) && !authorized(req)) return json(res, 401, { error: 'accesso richiesto' })
+      const denied = listenerDenied(req)
+      if (denied) return json(res, denied.status, { error: denied.error })
       return json(res, 200, await listenerReport(url))
     }
     if (req.method === 'GET' && url.pathname === '/api/ascoltatori/esporta') {
-      if (!sessionUser(req) && !authorized(req)) return json(res, 401, { error: 'accesso richiesto' })
+      const denied = listenerDenied(req)
+      if (denied) return json(res, denied.status, { error: denied.error })
       return await sendListenerExport(res, url)
     }
 
@@ -1639,7 +1646,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': String((await stat(file)).size), 'Cache-Control': 'no-store' })
         return void createReadStream(file).pipe(res)
       }
-      if (!can(me.role, 'utenti')) return json(res, 403, { error: 'solo gli amministratori possono cambiare gli annunci' })
+      if (!can(me, 'annunci')) return json(res, 403, { error: 'non hai la funzione Annunci vocali: chiedila a un amministratore' })
       const body = await readJson(req)
       if (req.method === 'POST' && url.pathname === '/api/annunci') {
         const cfg = await announceStore.save(body as never)
@@ -1726,7 +1733,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     if (req.method === 'PUT' && url.pathname === '/api/autonoma/carica') {
       const me = sessionUser(req)
       if (!me) return json(res, 401, { error: 'accesso richiesto' })
-      if (!can(me.role, 'comandare')) return json(res, 403, { error: 'il tuo ruolo non permette di caricare brani' })
+      if (!can(me, 'autonoma')) return json(res, 403, { error: 'non hai la funzione Diretta autonoma: chiedila a un amministratore' })
       if (!sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
       const name = safeName(url.searchParams.get('nome') ?? '')
       if (!name) return json(res, 400, { error: 'formato non supportato (mp3, m4a, aac, flac, ogg, opus, wav)' })
@@ -1748,7 +1755,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         return await pipeline(createReadStream(f), res)
       }
       if (req.method === 'PUT') {
-        if (!can(me.role, 'comandare')) return json(res, 403, { error: 'il tuo ruolo non permette di cambiare il logo' })
+        if (!can(me, 'video')) return json(res, 403, { error: 'non hai la funzione Dirette video: chiedila a un amministratore' })
         if (!sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
         await saveLogo(req)
         video?.logoChanged()
@@ -1770,7 +1777,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         return await pipeline(createReadStream(f), res)
       }
       if (req.method === 'POST') {
-        if (!can(me.role, 'comandare')) return json(res, 403, { error: 'il tuo ruolo non permette di etichettare i brani' })
+        if (!can(me, 'sconosciuti')) return json(res, 403, { error: 'non hai la funzione Brani sconosciuti: chiedila a un amministratore' })
         if (!sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
         const body = await readJson(req, 8192)
         const id = String(body.id ?? '')
@@ -1791,7 +1798,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     if (url.pathname.startsWith('/api/impostazioni')) {
       const me = sessionUser(req)
       if (!me) return json(res, 401, { error: 'accesso richiesto' })
-      if (!can(me.role, 'utenti')) return json(res, 403, { error: 'solo gli amministratori cambiano le impostazioni' })
+      if (!can(me, 'impostazioni')) return json(res, 403, { error: 'non hai la funzione Impostazioni del server: chiedila a un amministratore' })
       if (req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
       // codice da incollare nella regia: indirizzo e porta sono quelli con cui l'amministratore ha aperto il pannello
       if (req.method === 'GET' && url.pathname === '/api/impostazioni/collegamento-regia') {
@@ -1886,7 +1893,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     if (url.pathname === '/api/dj') {
       const me = sessionUser(req)
       if (!me) return json(res, 401, { error: 'accesso richiesto' })
-      if (!can(me.role, 'utenti')) return json(res, 403, { error: 'solo gli amministratori gestiscono i DJ' })
+      if (!can(me, 'utenti')) return json(res, 403, { error: 'solo gli amministratori gestiscono i DJ' })
       const stato = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
         djs: djUsers.list(),
         server: env('DOMINIO') || String(req.headers.host ?? '').replace(/:\d+$/, ''),
@@ -1927,10 +1934,10 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         users.welcomed(me.name)
         return json(res, 200, { ok: true })
       }
-      if (!can(me.role, 'utenti')) return json(res, 403, { error: 'solo gli amministratori gestiscono gli utenti' })
+      if (!can(me, 'utenti')) return json(res, 403, { error: 'solo gli amministratori gestiscono gli utenti' })
       if (req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
       if (req.method === 'GET' && url.pathname === '/api/utenti') {
-        return json(res, 200, { users: users.list(), roles: ROLES, invites: userInvites.list(), inviteDays: INVITE_DAYS })
+        return json(res, 200, { users: users.list(), roles: ROLES, invites: userInvites.list(), inviteDays: INVITE_DAYS, funzioni: FUNZIONI, funzioniRuolo: FUNZIONI_RUOLO })
       }
       if (req.method === 'POST' && url.pathname === '/api/utenti/inviti') {
         const body = await readJson(req, 4096)
@@ -1942,11 +1949,32 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         userInvites.revoke(decodeURIComponent(url.pathname.slice('/api/utenti/inviti/'.length)))
         return json(res, 200, { invites: userInvites.list() })
       }
+      // funzioni accese o spente per una persona (il ruolo dà quelle di partenza)
+      if (req.method === 'POST' && url.pathname === '/api/utenti/funzioni') {
+        const body = await readJson(req, 4096)
+        const name = String(body.name ?? '').trim()
+        if (name.toLowerCase() === me.name.toLowerCase()) {
+          return json(res, 400, { error: 'Non puoi cambiare le tue funzioni: chiedilo a un altro amministratore' })
+        }
+        const before = users.get(name)
+        if (!before) return json(res, 404, { error: 'Utente non trovato' })
+        const u = users.setFeatures(name, body.funzioni)
+        if ((before.funzioni ?? []).join() !== (u.funzioni ?? []).join()) {
+          console.log(`[utenti] ${me.name} ha cambiato le funzioni di ${u.name}: ${(u.funzioni ?? []).join(', ') || 'nessuna'}`)
+          // il pannello aperto si ricollega con le funzioni nuove
+          relay.kick(u.name, 4002, 'funzioni cambiate')
+        }
+        return json(res, 200, { user: u, users: users.list() })
+      }
       if (req.method === 'POST' && url.pathname === '/api/utenti') {
         const body = await readJson(req, 4096)
         const name = String(body.name ?? '').trim()
         const password = body.password ? String(body.password) : undefined
         const before = users.get(name)
+        // il proprio ruolo non si cambia da sé: niente amministratori che si chiudono fuori per sbaglio
+        if (before && before.name.toLowerCase() === me.name.toLowerCase() && String(body.role ?? '') !== before.role) {
+          return json(res, 400, { error: 'Non puoi cambiare il tuo ruolo: chiedilo a un altro amministratore' })
+        }
         const u = users.save(name, String(body.role ?? '') as Role, password)
         if (password) relay.kick(u.name)
         // cambio di ruolo: il pannello si ricollega e riceve il ruolo nuovo
@@ -1986,7 +2014,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       if (req.method === 'GET') return json(res, 200, stato())
       if (req.method !== 'POST') return json(res, 405, { error: 'metodo non permesso' })
       if (me && !sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
-      if (me && !can(me.role, 'comandare')) return json(res, 403, { error: 'il tuo ruolo non permette di cambiare il titolo' })
+      if (me && !can(me, 'regia')) return json(res, 403, { error: 'non hai la funzione Comandare la regia: chiedila a un amministratore' })
       const body = await readJson(req)
       spokenText.set(String(body.testo ?? ''), currentProgram()?.id ?? null)
       console.log(`[titolo parlato] ${me ? me.name : 'regia'}: testo "${spokenText.get(currentProgram()?.id ?? null)}"`)
@@ -2284,7 +2312,7 @@ publicServer.on('upgrade', (req, socket, head) => {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
         return socket.destroy()
       }
-      if (!can(me.role, 'comandare')) {
+      if (!can(me, 'microfono')) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
         return socket.destroy()
       }
@@ -2305,7 +2333,7 @@ publicServer.on('upgrade', (req, socket, head) => {
         const ping = setInterval(() => {
           if (!alive) return ws.terminate()
           const now = users.session(token)
-          if (!now || !can(now.role, 'comandare')) return ws.close(4003, 'sessione scaduta')
+          if (!now || !can(now, 'microfono')) return ws.close(4003, 'sessione scaduta')
           alive = false
           ws.ping()
         }, 15_000)

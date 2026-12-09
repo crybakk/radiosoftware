@@ -18,7 +18,7 @@ describe('inviti per nuovi utenti', () => {
     const inv = invites.create('Mario', 'conduttore', 'admin')
     expect(invites.find(inv.token)).toMatchObject({ name: 'Mario', role: 'conduttore', by: 'admin' })
     const s = invites.accept(inv.token, 'password-mario')!
-    expect(s.user).toEqual({ name: 'Mario', role: 'conduttore' })
+    expect(s.user).toMatchObject({ name: 'Mario', role: 'conduttore' })
     expect(users.session(s.token)?.name).toBe('Mario')
     expect((await users.login('mario', 'password-mario'))?.user.name).toBe('Mario')
   })

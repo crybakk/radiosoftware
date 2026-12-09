@@ -1524,15 +1524,30 @@ per rimandarlo, **Annulla** per farlo smettere di funzionare. Se è scaduto, cre
 
 ### Creare un utente con la password
 
-Menu **☰ → Utenti** (solo amministratori): scrivi nome, ruolo e password e premi **Salva**. Per cambiare il ruolo
-di un utente scrivi il suo nome, scegli il ruolo e lascia vuota la password. Cambiando la password, l'utente viene
-scollegato da tutti i dispositivi.
+Menu **☰ → Utenti** (solo amministratori): in **Nuovo utente con password** scrivi nome, ruolo e password e premi
+**Salva**.
 
-| Ruolo | Cosa può fare |
+### Cambiare ruolo, funzioni o password di un utente
+
+Nell'elenco in cima a **☰ → Utenti** ogni persona ha la sua riga:
+
+- **Ruolo**: scegli il nuovo ruolo dal menu e conferma. Il pannello di quella persona si aggiorna da solo.
+- **Funzioni**: si aprono le caselle di cosa può fare quella persona, accese in partenza secondo il ruolo. Accendi o
+  spegni quelle che vuoi e premi **Salva** (per esempio un ospite che può anche comandare la regia, o un conduttore
+  senza dirette video). **Come il ruolo** rimette quelle di partenza. Sotto il ruolo compare "funzioni su misura".
+  Cambiando ruolo, le funzioni tornano quelle del nuovo ruolo.
+- **Password**: scrivi la nuova password e premi **Salva**. L'utente viene scollegato da tutti i dispositivi e
+  rientra con quella nuova.
+
+Il tuo ruolo e le tue funzioni non li puoi cambiare da solo (così nessuno si chiude fuori per sbaglio): chiedilo a un
+altro amministratore. Deve sempre restare almeno un amministratore. **Gestire gli utenti** (e i DJ delle dirette
+esterne) è solo degli amministratori: per darla a qualcuno cambiagli il ruolo.
+
+| Ruolo | Funzioni di partenza |
 |---|---|
-| Amministratore | tutto, compresi utenti, programmi, annunci e impostazioni del server, chiavi di YouTube e Facebook |
-| Conduttore | comandare la regia, microfono, ospiti, diretta autonoma, dirette video, puntate, etichette |
-| Ospite | vedere cosa va in onda e cercare nella libreria, senza comandare |
+| Amministratore | tutte: regia, microfono, ospiti, diretta autonoma, dirette video, puntate, brani sconosciuti, ascoltatori, eventi e rotazioni, programmi, annunci vocali, impostazioni del server, utenti |
+| Conduttore | comandare la regia, microfono (anche con Radio Esterna), ospiti, diretta autonoma, dirette video, puntate, brani sconosciuti, ascoltatori |
+| Ospite | vedere cosa va in onda, cercare nella libreria e vedere gli ascoltatori, senza comandare |
 
 Nella regia (scheda **Collegamento**) l'opzione "Permetti di comandare la regia dal pannello remoto" è attiva di
 base; la riga "Pannello remoto" dice se il collegamento è attivo. Dopo 5 password sbagliate di fila dallo stesso
@@ -1544,7 +1559,7 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 
 | Problema | Cosa fare |
 |---|---|
-| Radio Esterna: "Nome o password sbagliati" | sono gli stessi del pannello; per andare in onda serve il ruolo conduttore o amministratore |
+| Radio Esterna: "Nome o password sbagliati" | sono gli stessi del pannello; per andare in onda serve la funzione "Andare in onda col microfono" (ce l'hanno conduttori e amministratori) |
 | Radio Esterna: "Radio Esterna è già collegata da …" | se ne può collegare una sola alla volta: chiudi l'altra (o premi **Esci**) |
 | Radio Esterna: "La radio non è ancora pronta per Radio Esterna" | il server va aggiornato dal pannello (o riavviato con `riavvia.sh`, che prepara l'ingresso da solo) |
 | Radio Esterna: "La radio non riceve ancora la tua voce" | aspetta qualche secondo; se resta, il server va aggiornato o riavviato con `riavvia.sh` |
@@ -1687,4 +1702,5 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 09/12/2026 | Mix DJ: battiti e "uno" della battuta trovati da una piccola AI (Beat This!), niente più brani che "galoppano"; livelli Conservativo, Morbido, DJ e Remix; generi lontani mai a tempo; jingle e spot mai mixati |
 | 07/12/2026 | Elenco degli artisti nella scelta dei brani che scorre fino in fondo, con ▾ per vederli tutti |
 | 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |
+| 09/12/2026 | Utenti del pannello: ruolo, funzioni su misura e password si cambiano dalla riga di ogni persona |
 | 09/12/2026 | Radio Esterna: con le casse invece della cuffia, a microfono aperto lo studio e la tua voce si spengono (niente eco); IN ONDA chiede due conferme |

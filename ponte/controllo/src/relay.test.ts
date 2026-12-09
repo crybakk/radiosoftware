@@ -57,7 +57,7 @@ describe('smistamento tra pannello e regia', () => {
     const panel = new FakePeer()
     const ph = r.attachPanel(panel, { name: 'ospite', role: 'ospite' })
     ph.message(JSON.stringify({ t: 'cmd', id: 'p1', cmd: { type: 'stop' } }))
-    expect(panel.last('reply')).toMatchObject({ ok: false, error: expect.stringContaining('ruolo') })
+    expect(panel.last('reply')).toMatchObject({ ok: false, error: expect.stringContaining('non hai la funzione') })
     expect(s.p.last('cmd')).toBeUndefined()
     ph.message(JSON.stringify({ t: 'cmd', id: 'p2', cmd: { type: 'search', q: 'battisti' } }))
     expect(s.p.last('cmd').cmd.type).toBe('search')
@@ -156,7 +156,7 @@ describe('smistamento tra pannello e regia', () => {
     s.p.sent = []
     now = { name: 'anna', role: 'ospite' }
     ph.message(JSON.stringify({ t: 'cmd', id: 'p2', cmd: { type: 'stop' } }))
-    expect(panel.last('reply')).toMatchObject({ id: 'p2', ok: false, error: expect.stringContaining('ruolo') })
+    expect(panel.last('reply')).toMatchObject({ id: 'p2', ok: false, error: expect.stringContaining('non hai la funzione') })
     expect(s.p.last('cmd')).toBeUndefined()
     now = null // sessione chiusa o scaduta, utente eliminato
     ph.message(JSON.stringify({ t: 'cmd', id: 'p3', cmd: { type: 'search', q: 'x' } }))
@@ -191,11 +191,11 @@ describe('eventi e rotazioni da remoto', () => {
       return s.p.sent.length > before ? 'inviato' : panel.last('reply').error
     }
     expect(try_('ospite', { type: 'events' })).toBe('inviato')
-    expect(try_('ospite', { type: 'eventRun', id: 1 })).toContain('ruolo')
+    expect(try_('ospite', { type: 'eventRun', id: 1 })).toContain('Comandare la regia')
     expect(try_('conduttore', { type: 'eventRun', id: 1 })).toBe('inviato')
     expect(try_('conduttore', { type: 'rotationSet', profile: null })).toBe('inviato')
-    expect(try_('conduttore', { type: 'eventSave', event: {} })).toContain('amministratori')
-    expect(try_('conduttore', { type: 'eventEnable', id: 1, on: false })).toContain('amministratori')
+    expect(try_('conduttore', { type: 'eventSave', event: {} })).toContain('eventi e rotazioni')
+    expect(try_('conduttore', { type: 'eventEnable', id: 1, on: false })).toContain('eventi e rotazioni')
     expect(try_('amministratore', { type: 'eventDelete', id: 1 })).toBe('inviato')
   })
 
