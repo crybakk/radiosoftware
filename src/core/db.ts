@@ -640,6 +640,15 @@ export class RadioDb {
   }
 
   /** Stato del file già in libreria, per saltare i file non modificati. */
+  /** C'è almeno un brano (anche nascosto) sotto questa cartella. */
+  hasTracksUnder(dir: string): boolean {
+    const d = dir.replace(/[\\/]+$/, '')
+    const r = this.db
+      .prepare("SELECT 1 FROM tracks WHERE path LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\' LIMIT 1")
+      .get(`${escapeLike(d + '\\')}%`, `${escapeLike(d + '/')}%`)
+    return !!r
+  }
+
   fileState(path: string): { size: number; mtime: number; missing?: boolean; kind?: TrackKind; kindManual?: boolean } | null {
     const r = this.db.prepare('SELECT file_size, file_mtime, missing, kind, kind_manual FROM tracks WHERE path = ?').get(path) as Row | undefined
     return r

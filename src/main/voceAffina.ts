@@ -79,6 +79,9 @@ export class VoiceTuning {
     this.o = o
     mkdirSync(o.dir, { recursive: true })
     this.state = this.load()
+    // il problema dell'ultima notte si riprova la notte dopo: dopo un riavvio (per esempio un aggiornamento che lo ha
+    // risolto) non resta scritto in Libreria per tutto il giorno
+    this.state.problem = undefined
     this.state.pieces = this.countPieces()
   }
 
