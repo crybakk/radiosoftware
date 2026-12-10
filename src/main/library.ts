@@ -100,6 +100,8 @@ export class LibraryService {
       folders: () => this.db.listFolders(),
       scanFolder: (dir) => this.scanFolder(dir),
       scanAll: () => this.scan(),
+      noto: (p) => this.db.fileState(p),
+      cartellaNota: (d) => this.db.hasTracksUnder(d),
       onOffline: () => {
         this.changes++
         this.emit()

@@ -19,6 +19,10 @@ export interface ControlloOpts {
   /** Una cartella della libreria si è staccata o è tornata. */
   onOffline: () => void
   log: (riga: string) => void
+  /** Brano già in libreria: grandezza e data del file (per ignorare i file solo letti, non cambiati). */
+  noto?: (path: string) => { size: number; mtime: number } | null
+  /** La libreria ha già brani in questa cartella (per ignorare le cartelle solo lette, non nuove). */
+  cartellaNota?: (dir: string) => boolean
   /** Tempi (sostituibili nelle prove). */
   quietMs?: number
   maxWaitMs?: number
@@ -122,7 +126,7 @@ export class ControlloCartelle {
   /** Qualcosa è cambiato sotto `root`: quale cartella rileggere. */
   changed(root: string, name: string | null): void {
     if (this.stopped) return
-    const target = name ? cartellaDaRileggere(root, name) : root
+    const target = name ? cartellaDaRileggere(root, name, this.o.noto, this.o.cartellaNota) : root
     if (!target) return
     this.pending.add(target)
     // si aspetta che la copia sia finita: qualche secondo senza modifiche (ma non più di mezzo minuto)
@@ -145,10 +149,19 @@ export class ControlloCartelle {
 
 /**
  * Da un file o una cartella cambiati, la cartella da rileggere (null = da ignorare):
- * la cartella stessa se è una cartella, quella che contiene il file se è un brano o se è sparito,
+ * la cartella stessa se è una cartella nuova, quella che contiene il file se è un brano nuovo o cambiato o se è sparito,
  * niente per gli altri file (copertine, testi, file ".part" dei download).
+ *
+ * Windows segnala anche i file e le cartelle solo LETTI (ora dell'ultimo accesso): l'analisi, la messa in onda e la
+ * scansione stessa leggono i brani di continuo, e la regia rileggeva la libreria ogni pochi secondi. Un brano già in
+ * libreria con la stessa grandezza e data, o una cartella che ha già brani in libreria, non contano.
  */
-export function cartellaDaRileggere(root: string, name: string): string | null {
+export function cartellaDaRileggere(
+  root: string,
+  name: string,
+  noto?: (path: string) => { size: number; mtime: number } | null,
+  cartellaNota?: (dir: string) => boolean
+): string | null {
   const parti = name.split(/[\\/]/).filter(Boolean)
   // cartelle nascoste e quella dei file tolti dalla libreria
   if (!parti.length || parti.some((p) => p.startsWith('.') || p === CARTELLA_SCARTI)) return null
@@ -157,9 +170,13 @@ export function cartellaDaRileggere(root: string, name: string): string | null {
   try {
     st = statSync(full)
   } catch {
-    // sparito (cancellato, spostato, rinominato): si rilegge dove stava
-    return dirname(full)
+    // sparito (cancellato, spostato, rinominato): si rilegge dove stava, se era un brano o una cartella
+    const ext = extname(full).toLowerCase()
+    return !ext || AUDIO_EXTENSIONS.has(ext) ? dirname(full) : null
   }
-  if (st.isDirectory()) return full
-  return AUDIO_EXTENSIONS.has(extname(full).toLowerCase()) ? dirname(full) : null
+  if (st.isDirectory()) return cartellaNota?.(full) ? null : full
+  if (!AUDIO_EXTENSIONS.has(extname(full).toLowerCase())) return null
+  const prima = noto?.(full)
+  if (prima && prima.size === st.size && Math.abs(prima.mtime - st.mtimeMs) < 1) return null
+  return dirname(full)
 }

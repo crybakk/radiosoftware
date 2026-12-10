@@ -72,6 +72,24 @@ describe('lavoro di notte', () => {
     })
   }
 
+  it('il problema della notte prima non resta scritto dopo un riavvio (aggiornamento che lo ha risolto)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'voce-'))
+    writeFileSync(join(dir, 'stato.json'), JSON.stringify({ pieces: 0, finished: false, problem: "ENOENT: no such file or directory, open 'demucs-voce.json'" }))
+    const v = new VoiceTuning({
+      db: db([]),
+      dir,
+      modelsDir: dir,
+      ffmpeg: 'ffmpeg',
+      spawn: () => {
+        throw new Error('non deve partire')
+      },
+      onHead: () => {},
+      onChange: () => {},
+      log: () => {}
+    })
+    expect(v.text()).not.toContain('ENOENT')
+  })
+
   it('lavora solo dalle 2 alle 6', () => {
     expect(make([], 1).inWindow()).toBe(false)
     expect(make([], 2).inWindow()).toBe(true)

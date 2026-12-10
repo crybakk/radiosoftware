@@ -130,6 +130,28 @@ describe('controllo delle cartelle', () => {
     expect(cartellaDaRileggere(root, 'Album nuovo')).toBe(join(root, 'Album nuovo'))
   })
 
+  it('file e cartelle solo letti (analisi, messa in onda) non fanno rileggere la libreria', async () => {
+    const { root, db } = libreria('letti')
+    await scanLibrary(db)
+    const noto = (p: string) => db.fileState(p)
+    const nota = (d: string) => db.hasTracksUnder(d)
+    // brano già in libreria e non cambiato: Windows segnala la lettura, ma non c'è niente da rileggere
+    expect(cartellaDaRileggere(root, 'vecchia/a.mp3', noto, nota)).toBeNull()
+    expect(cartellaDaRileggere(root, 'vecchia', noto, nota)).toBeNull()
+    // brano cambiato davvero: si rilegge
+    utimesSync(join(root, 'vecchia', 'a.mp3'), new Date(), new Date(Date.now() - 60_000))
+    expect(cartellaDaRileggere(root, 'vecchia/a.mp3', noto, nota)).toBe(join(root, 'vecchia'))
+    // brano nuovo e cartella nuova: si rileggono
+    cpSync(join(dir, 'modello', 'c.mp3'), join(root, 'vecchia', 'c.mp3'))
+    expect(cartellaDaRileggere(root, 'vecchia/c.mp3', noto, nota)).toBe(join(root, 'vecchia'))
+    mkdirSync(join(root, 'Nuovissima'))
+    expect(cartellaDaRileggere(root, 'Nuovissima', noto, nota)).toBe(join(root, 'Nuovissima'))
+    // copertina cancellata: niente; brano cancellato: si rilegge dove stava
+    expect(cartellaDaRileggere(root, 'vecchia/copertina.jpg', noto, nota)).toBeNull()
+    expect(cartellaDaRileggere(root, 'vecchia/sparito.mp3', noto, nota)).toBe(join(root, 'vecchia'))
+    db.close()
+  })
+
   it('una cartella copiata nella libreria si rilegge da sola; una chiavetta tolta e rimessa si rilegge', async () => {
     const root = join(dir, 'usb')
     mkdirSync(root)
