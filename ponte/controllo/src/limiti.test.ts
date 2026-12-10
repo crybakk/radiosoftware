@@ -39,12 +39,22 @@ describe('limiti delle parti pubbliche (audit 07/12/2026)', () => {
     expect(h.count()).toBe(MAX_LETTORI_PER_INDIRIZZO)
     h.hit('5.6.7.8', 'Lettore 1')
     expect(h.count()).toBe(MAX_LETTORI_PER_INDIRIZZO + 1)
-    expect(h.ascolta('5.6.7.8', 'Lettore 1')).toBe(true)
-    expect(h.ascolta('5.6.7.8', 'Lettore 2')).toBe(false)
+    expect(h.ascolta('5.6.7.8')).toBe(true)
+    expect(h.ascolta('9.9.9.9')).toBe(false)
     // passati 30 secondi i posti si liberano
     t = 31_000
     h.hit('1.2.3.4', 'Nuovo')
     expect(h.count()).toBe(1)
+  })
+
+  it("su iPhone l'audio lo chiede il sistema con un altro nome: la misura dalla pagina vale lo stesso", () => {
+    let t = 0
+    const h = new HlsListeners(() => t)
+    h.hit('2a01:db8:1:2:aaaa::1', 'AppleCoreMedia/1.0.0.22B83 (iPhone; U; CPU OS 18_1 like Mac OS X; it_it)')
+    // la pagina (Safari) manda la misura, magari da un altro indirizzo IPv6 della stessa rete
+    expect(h.ascolta('2a01:db8:1:2:bbbb::7')).toBe(true)
+    t = 31_000
+    expect(h.ascolta('2a01:db8:1:2:bbbb::7')).toBe(false)
   })
 
   it('ascolti aperti e ascolti scritti per rete hanno un massimo', () => {

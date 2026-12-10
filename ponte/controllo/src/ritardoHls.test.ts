@@ -2,7 +2,7 @@ import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { fraseRitardo, MAX_S_POCHI, OreDeiPezzi, RITARDO_STIMATO, RitardoHls } from './ritardoHls.ts'
+import { distanzaDallaDiretta, fraseRitardo, MAX_S_POCHI, OreDeiPezzi, RITARDO_STIMATO, RitardoHls } from './ritardoHls.ts'
 
 const PLAYLIST = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', '#EXT-X-VERSION:3', '#EXT-X-MEDIA-SEQUENCE:10', '#EXTINF:6.000,', 'aac_lofi_10.ts', '#EXTINF:6.000,', 'aac_lofi_11.ts', ''].join('\n')
 
@@ -102,5 +102,14 @@ describe('ritardo HLS: una persona sola non lo sposta a piacere (audit 08/12/202
       for (const chi of ['a', 'b', 'c']) r.misura(chi, 120)
     }
     expect(r.stato().secondi).toBe(120)
+  })
+})
+
+describe('distanza dalla diretta per tutti i lettori', () => {
+  it('tre pezzi: da dove partire e quanto stare indietro, una volta sola', () => {
+    const out = distanzaDallaDiretta(PLAYLIST)
+    expect(out.split('\n').slice(1, 4)).toEqual(['#EXT-X-TARGETDURATION:6', '#EXT-X-START:TIME-OFFSET=-18.0', '#EXT-X-SERVER-CONTROL:HOLD-BACK=18.0'])
+    expect(distanzaDallaDiretta(out)).toBe(out)
+    expect(distanzaDallaDiretta('#EXTM3U\n')).toBe('#EXTM3U\n')
   })
 })

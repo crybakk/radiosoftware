@@ -25,6 +25,8 @@ export const MAX_ASCOLTATORI_HLS = 50_000
 /** Ascoltatori HLS: uno per indirizzo e browser, finché richiedono la playlist. */
 export class HlsListeners {
   private seen = new Map<string, { at: number; rete: string }>()
+  /** ultima richiesta di playlist da ogni rete (indirizzo IPv4 o rete IPv6 /64) */
+  private reti = new Map<string, number>()
   private readonly perIp = new PerIndirizzo(MAX_LETTORI_PER_INDIRIZZO)
   private readonly now: () => number
 
@@ -39,6 +41,7 @@ export class HlsListeners {
   hit(ip: string, userAgent: string): void {
     // i bot non sono ascoltatori
     if (isBot(userAgent)) return
+    if (this.reti.size < MAX_ASCOLTATORI_HLS || this.reti.has(indirizzoLimite(ip))) this.reti.set(indirizzoLimite(ip), this.now())
     const k = this.key(ip, userAgent)
     const o = this.seen.get(k)
     if (o) {
@@ -53,14 +56,20 @@ export class HlsListeners {
     this.seen.set(k, { at: this.now(), rete })
   }
 
-  /** true se questo lettore ha chiesto la playlist negli ultimi 30 secondi (sta ascoltando in HLS). */
-  ascolta(ip: string, userAgent: string): boolean {
-    const o = this.seen.get(this.key(ip, userAgent))
-    return !!o && this.now() - o.at <= ATTIVO_MS
+  /**
+   * true se dalla stessa rete qualcuno ha chiesto la playlist negli ultimi 30 secondi (sta ascoltando in HLS).
+   * Non si guarda il nome del lettore: su iPhone, iPad e Safari l'audio lo scarica il sistema ("AppleCoreMedia"),
+   * mentre la misura del ritardo la manda la pagina con il nome di Safari (09/12/2026: dall'app su iPhone la
+   * misura veniva scartata). Il voto resta comunque uno per rete.
+   */
+  ascolta(ip: string): boolean {
+    const at = this.reti.get(indirizzoLimite(ip))
+    return at !== undefined && this.now() - at <= ATTIVO_MS
   }
 
   private prune(): void {
     const t = this.now()
+    for (const [r, at] of this.reti) if (t - at > ATTIVO_MS) this.reti.delete(r)
     for (const [k, o] of this.seen) {
       if (t - o.at <= ATTIVO_MS) continue
       this.seen.delete(k)

@@ -62,24 +62,28 @@ function istanteInAscolto() {
   return null
 }
 
-function misuraRitardo() {
+/**
+ * forza = la pagina sta per andare in sottofondo (telefono bloccato, altra app): su iPhone da lì in poi la pagina
+ * si ferma mentre l'audio continua, quindi si misura subito se si sta ascoltando da almeno 8 secondi.
+ */
+function misuraRitardo(forza = false) {
   if (!playing || !viaHls || $('audio').paused || !inAscoltoDa) return
   // all'inizio il player si sistema: si misura dopo 20 secondi di ascolto, poi ogni minuto
   const ora = Date.now()
-  if (ora - inAscoltoDa < 20_000 || ora - ultimaMisura < 60_000) return
+  if (forza ? ora - inAscoltoDa < 8_000 || ora - ultimaMisura < 25_000 : ora - inAscoltoDa < 20_000 || ora - ultimaMisura < 60_000) return
   const t = istanteInAscolto()
   if (t === null) return
   const s = (ora + scartoOrologio - t) / 1000
   if (!(s >= 1 && s <= 180)) return
   ultimaMisura = ora
   mioRitardo = s
-  fetch('/api/player/ritardo', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ secondi: Math.round(s * 10) / 10 }),
-    keepalive: true
-  }).catch(() => {})
+  const body = JSON.stringify({ secondi: Math.round(s * 10) / 10 })
+  // in sottofondo sendBeacon parte anche se la pagina viene fermata subito dopo
+  if (forza && navigator.sendBeacon?.('/api/player/ritardo', new Blob([body], { type: 'application/json' }))) return
+  fetch('/api/player/ritardo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {})
 }
+
+document.addEventListener('visibilitychange', () => misuraRitardo(document.visibilityState === 'hidden'))
 
 async function refresh() {
   try {
@@ -324,7 +328,7 @@ if ('mediaSession' in navigator) {
 
 leggiRitardo()
 setInterval(leggiRitardo, 300_000)
-setInterval(misuraRitardo, 10_000)
+setInterval(() => misuraRitardo(), 10_000)
 refresh()
 // ogni 5 secondi: il ritardo dei titoli in HLS resta preciso
 setInterval(refresh, 5_000)
