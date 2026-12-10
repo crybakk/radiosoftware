@@ -148,7 +148,16 @@ describe('controllo delle cartelle', () => {
     expect(cartellaDaRileggere(root, 'Nuovissima', noto, nota)).toBe(join(root, 'Nuovissima'))
     // copertina cancellata: niente; brano cancellato: si rilegge dove stava
     expect(cartellaDaRileggere(root, 'vecchia/copertina.jpg', noto, nota)).toBeNull()
-    expect(cartellaDaRileggere(root, 'vecchia/sparito.mp3', noto, nota)).toBe(join(root, 'vecchia'))
+    rmSync(join(root, 'vecchia', 'b.mp3'))
+    expect(cartellaDaRileggere(root, 'vecchia/b.mp3', noto, nota)).toBe(join(root, 'vecchia'))
+    // file di lavoro di Synology Drive/OneDrive che nascono e spariscono: niente
+    expect(cartellaDaRileggere(root, 'vecchia/sparito.mp3', noto, nota)).toBeNull()
+    expect(cartellaDaRileggere(root, 'vecchia/sdtmp12345', noto, nota)).toBeNull()
+    expect(cartellaDaRileggere(root, '@eaDir/a.mp3', noto, nota)).toBeNull()
+    expect(cartellaDaRileggere(root, 'vecchia/~a.mp3', noto, nota)).toBeNull()
+    // cartella della libreria con brani cancellata o rinominata: si rilegge dove stava
+    renameSync(join(root, 'vecchia'), join(root, 'rinominata'))
+    expect(cartellaDaRileggere(root, 'vecchia', noto, nota)).toBe(root)
     db.close()
   })
 
@@ -186,6 +195,40 @@ describe('controllo delle cartelle', () => {
     await c.sync()
     expect(c.offline()).toEqual([])
     expect(lette).toContain(root)
+    c.stop()
+  })
+
+  it('la stessa cartella toccata di continuo si rilegge al massimo una volta ogni tanto', async () => {
+    const root = join(dir, 'toccata')
+    mkdirSync(join(root, 'sotto'), { recursive: true })
+    const lette: string[] = []
+    const righe: string[] = []
+    const c = new ControlloCartelle({
+      folders: () => [{ id: 1, path: root, kind: 'music' }],
+      scanFolder: async (d) => {
+        lette.push(d)
+      },
+      scanAll: async () => {},
+      onOffline: () => {},
+      log: (r) => righe.push(r),
+      quietMs: 20,
+      maxWaitMs: 50,
+      minGapMs: 400,
+      presenceMs: 100_000,
+      fullMs: 100_000,
+      firstFullMs: 100_000
+    })
+    c.changed(root, 'sotto')
+    await aspetta(() => lette.length === 1, 2000)
+    c.changed(root, 'sotto')
+    await new Promise((r) => setTimeout(r, 150))
+    expect(lette).toHaveLength(1)
+    await aspetta(() => lette.length === 2, 2000)
+    // senza nome (il sistema ha perso il conto): niente rilettura della libreria intera
+    c.changed(root, null)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(lette).toHaveLength(2)
+    expect(righe[0]).toContain('cartella da rileggere')
     c.stop()
   })
 })

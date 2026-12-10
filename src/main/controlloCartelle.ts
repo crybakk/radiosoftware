@@ -28,6 +28,8 @@ export interface ControlloOpts {
   maxWaitMs?: number
   presenceMs?: number
   fullMs?: number
+  /** Pausa minima tra due riletture della stessa cartella. */
+  minGapMs?: number
   /** Primo controllo completo dopo l'avvio. */
   firstFullMs?: number
 }
@@ -126,13 +128,28 @@ export class ControlloCartelle {
   /** Qualcosa è cambiato sotto `root`: quale cartella rileggere. */
   changed(root: string, name: string | null): void {
     if (this.stopped) return
-    const target = name ? cartellaDaRileggere(root, name, this.o.noto, this.o.cartellaNota) : root
+    // senza nome (il sistema ha perso il conto delle modifiche) si lascia fare al controllo ogni 10 minuti: rileggere
+    // tutta la cartella della libreria a ogni segnale rallentava la regia
+    if (!name) return
+    const target = cartellaDaRileggere(root, name, this.o.noto, this.o.cartellaNota)
     if (!target) return
+    this.traccia(target, name)
     this.pending.add(target)
     // si aspetta che la copia sia finita: qualche secondo senza modifiche (ma non più di mezzo minuto)
     if (this.quietTimer) clearTimeout(this.quietTimer)
     this.quietTimer = setTimeout(() => this.flush(), this.o.quietMs ?? 5000)
     if (!this.maxTimer) this.maxTimer = setTimeout(() => this.flush(), this.o.maxWaitMs ?? 30_000)
+  }
+
+  private tracce: number[] = []
+
+  /** Nel registro perché si rilegge una cartella (al massimo 20 righe all'ora): per capire chi tocca i file. */
+  private traccia(target: string, name: string): void {
+    const now = Date.now()
+    this.tracce = this.tracce.filter((t) => now - t < 3600_000)
+    if (this.tracce.length >= 20) return
+    this.tracce.push(now)
+    this.o.log(`cartella da rileggere: ${target} (cambiato: ${name})`)
   }
 
   private flush(): void {
@@ -143,9 +160,30 @@ export class ControlloCartelle {
     this.pending.clear()
     // una cartella dentro un'altra da rileggere è già compresa
     const sotto = (a: string, b: string): boolean => a !== b && a.toLowerCase().startsWith(b.toLowerCase().replace(/[\\/]+$/, '') + sep)
-    for (const d of dirs.filter((d) => !dirs.some((o) => sotto(d, o)))) void this.o.scanFolder(d)
+    const now = Date.now()
+    const gap = this.o.minGapMs ?? 60_000
+    let rinvio = 0
+    for (const d of dirs.filter((d) => !dirs.some((o) => sotto(d, o)))) {
+      // la stessa cartella si rilegge al massimo una volta al minuto: un programma che la tocca di continuo
+      // (sincronizzazione, antivirus) non deve tenere la regia sempre occupata
+      const ultima = this.ultime.get(d) ?? 0
+      if (now - ultima < gap) {
+        this.pending.add(d)
+        rinvio = Math.max(rinvio, gap - (now - ultima))
+        continue
+      }
+      this.ultime.set(d, now)
+      void this.o.scanFolder(d)
+    }
+    for (const [d, t] of this.ultime) if (now - t > gap) this.ultime.delete(d)
+    if (rinvio && !this.stopped) this.maxTimer = setTimeout(() => this.flush(), rinvio)
   }
+
+  private ultime = new Map<string, number>()
 }
+
+/** Cartelle di servizio di Synology, Windows e dei programmi di sincronizzazione: mai brani da rileggere. */
+const CARTELLE_DI_SISTEMA = new Set(['@eadir', '#recycle', '#snapshot', '$recycle.bin', 'system volume information'])
 
 /**
  * Da un file o una cartella cambiati, la cartella da rileggere (null = da ignorare):
@@ -164,15 +202,19 @@ export function cartellaDaRileggere(
 ): string | null {
   const parti = name.split(/[\\/]/).filter(Boolean)
   // cartelle nascoste e quella dei file tolti dalla libreria
-  if (!parti.length || parti.some((p) => p.startsWith('.') || p === CARTELLA_SCARTI)) return null
+  if (!parti.length || parti.some((p) => p.startsWith('.') || p.startsWith('~') || p === CARTELLA_SCARTI || CARTELLE_DI_SISTEMA.has(p.toLowerCase()))) return null
   const full = join(root, ...parti)
   let st
   try {
     st = statSync(full)
   } catch {
-    // sparito (cancellato, spostato, rinominato): si rilegge dove stava, se era un brano o una cartella
+    // sparito (cancellato, spostato, rinominato): si rilegge dove stava, ma solo se era un brano della libreria o una
+    // cartella con brani. I file di lavoro dei programmi di sincronizzazione (Synology Drive, OneDrive...), che
+    // nascono e spariscono di continuo, non contano
     const ext = extname(full).toLowerCase()
-    return !ext || AUDIO_EXTENSIONS.has(ext) ? dirname(full) : null
+    if (ext && !AUDIO_EXTENSIONS.has(ext)) return null
+    if (noto && cartellaNota) return noto(full) || cartellaNota(full) ? dirname(full) : null
+    return dirname(full)
   }
   if (st.isDirectory()) return cartellaNota?.(full) ? null : full
   if (!AUDIO_EXTENSIONS.has(extname(full).toLowerCase())) return null
