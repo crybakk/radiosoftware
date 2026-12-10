@@ -133,8 +133,10 @@ async function scanTree(folder: LibraryFolder, start: string, c: ScanCtx): Promi
       // cartella tolta dalla libreria durante la scansione: i suoi brani restano disabilitati
       if (!db.listFolders().some((f) => f.id === folder.id)) break
       if (!info) {
-        // non modificato: riabilitato se era sparito, tipo della cartella se non cambiato a mano
-        db.refreshUnchanged(file, folder.kind)
+        // non modificato: riabilitato se era sparito, tipo della cartella se non cambiato a mano. Se non c'è niente
+        // da cambiare non si scrive nel database: il controllo ogni 10 minuti su 20.000 brani faceva 20.000 scritture
+        // (e altrettante attese del disco) che rallentavano tutta la regia
+        if (!prev || prev.missing !== false || (prev.kindManual !== true && prev.kind !== folder.kind)) db.refreshUnchanged(file, folder.kind)
       } else {
         c.ids.push(db.upsertScanned(info))
         if (prev) progress.updated++

@@ -76,6 +76,7 @@ const api: RadioApi = {
   logStart: call('logStart'),
   logEnd: call('logEnd'),
   listLog: call('listLog'),
+  registroRegia: call('registroRegia'),
   exportLogCsv: call('exportLogCsv'),
   siaeReport: call('siaeReport'),
   exportSiaeCsv: call('exportSiaeCsv'),

@@ -640,9 +640,11 @@ export class RadioDb {
   }
 
   /** Stato del file già in libreria, per saltare i file non modificati. */
-  fileState(path: string): { size: number; mtime: number } | null {
-    const r = this.db.prepare('SELECT file_size, file_mtime FROM tracks WHERE path = ?').get(path) as Row | undefined
-    return r ? { size: Number(r.file_size), mtime: Number(r.file_mtime) } : null
+  fileState(path: string): { size: number; mtime: number; missing?: boolean; kind?: TrackKind; kindManual?: boolean } | null {
+    const r = this.db.prepare('SELECT file_size, file_mtime, missing, kind, kind_manual FROM tracks WHERE path = ?').get(path) as Row | undefined
+    return r
+      ? { size: Number(r.file_size), mtime: Number(r.file_mtime), missing: Number(r.missing) === 1, kind: r.kind as TrackKind, kindManual: Number(r.kind_manual) === 1 }
+      : null
   }
 
   /**

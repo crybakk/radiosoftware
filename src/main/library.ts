@@ -162,8 +162,13 @@ export class LibraryService {
     this.emit()
     let res: Awaited<ReturnType<typeof scanFolder>> = null
     try {
+      // lo stato (con i conteggi della libreria) al massimo una volta al secondo: con 20.000 brani erano centinaia
+      // di conteggi per ogni controllo della libreria
+      let lastEmit = 0
       const onProgress = (p: ScanProgress): void => {
         this.scanning = p
+        if (!p.done && Date.now() - lastEmit < 1000) return
+        lastEmit = Date.now()
         this.emit()
       }
       res = dir === null ? await scanLibrary(this.db, onProgress, undefined, { recentMs: RECENTE_MS }) : await scanFolder(this.db, dir, onProgress, { recentMs: RECENTE_MS })
