@@ -21,4 +21,13 @@ describe('pacchetto della regia', () => {
     expect(pkg.build.asarUnpack).toContain('node_modules/onnxruntime-common/**')
     expect(pkg.build.extraResources).toContainEqual(expect.objectContaining({ from: 'modelli', to: 'modelli' }))
   })
+
+  it('l\'affinamento dell\'AI della voce trova demucs-voce.json nelle risorse (con la 0.1.x mancava: ENOENT)', () => {
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      build: { extraResources: { from: string; to: string; filter?: string[] }[] }
+    }
+    const modelli = pkg.build.extraResources.find((r) => r.from === 'modelli')!
+    expect(modelli.filter).toContain('demucs-voce.json')
+    expect(modelli.filter).toContain('*.onnx')
+  })
 })

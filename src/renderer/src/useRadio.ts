@@ -24,6 +24,7 @@ export function useRadio() {
         ),
       logStart: (track, at) => api.logStart(track, at.toISOString()),
       logEnd: (id, at, seconds) => api.logEnd(id, at.toISOString(), seconds),
+      warn: (text) => void api.registroRegia(text).catch(() => undefined),
       expandEvent: async (event) => {
         // brano in onda e prossimo, per gli annunci con la voce sintetica
         const snap = engineRef.current?.snapshot()
@@ -121,21 +122,40 @@ export function useRadio() {
   // ciclo del motore
   useEffect(() => {
     const unsub = engine.subscribe(setSnapshot)
-    let busy = false
+    let busy = 0
+    let warned = false
     const timer = setInterval(async () => {
-      if (busy) return
-      busy = true
+      if (busy) {
+        // un giro del motore fermo da più di un minuto: resta scritto nel registro per capire cosa lo tiene
+        if (!warned && Date.now() - busy > 60_000) {
+          warned = true
+          void api.registroRegia('il motore della messa in onda è fermo da più di un minuto').catch(() => undefined)
+        }
+        return
+      }
+      busy = Date.now()
       try {
         await engine.tick()
+      } catch (e) {
+        void api.registroRegia(`errore nel motore della messa in onda: ${e instanceof Error ? e.message : String(e)}`).catch(() => undefined)
       } finally {
-        busy = false
+        if (warned) void api.registroRegia('il motore della messa in onda è ripartito').catch(() => undefined)
+        busy = 0
+        warned = false
       }
     }, 200)
+    // la scheda audio che si sospende o si chiude da sola (RodeCaster staccato, Windows che cambia uscita)
+    const ctx = backend.ctx
+    const onState = (): void => {
+      if (ctx.state !== 'running') void api.registroRegia(`scheda audio: stato "${ctx.state}"`).catch(() => undefined)
+    }
+    ctx.addEventListener('statechange', onState)
     return () => {
       unsub()
       clearInterval(timer)
+      ctx.removeEventListener('statechange', onState)
     }
-  }, [engine])
+  }, [engine, backend])
 
   const applySettings = useCallback(
     async (s: Settings) => {

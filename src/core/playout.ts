@@ -33,6 +33,36 @@ export const DJ_LEAD_SECONDS = 8
 /** Sovrapposizione minima tra due canzoni nei cambi automatici (secondi). */
 export const MIN_MUSIC_OVERLAP_SECONDS = 4
 
+/**
+ * Tempo massimo perché un brano parta davvero (secondi, in più dell'anticipo del Mix DJ). Oltre si lascia perdere e si
+ * passa al successivo: un file, la scheda audio o il disco che non rispondono non devono bloccare la regia.
+ */
+export const START_LIMIT_SECONDS = 30
+/** Tempo massimo per le richieste al resto della regia (riempimento coda, eventi). */
+export const HOST_LIMIT_SECONDS = 20
+/** Tempo massimo per scrivere nel registro di trasmissione (inizio e fine brano). */
+export const LOG_LIMIT_SECONDS = 5
+
+/** Errore di tempo scaduto: qualcosa non ha risposto. */
+export class TimeoutError extends Error {}
+
+/** Aspetta `p` al massimo `ms` millisecondi; poi rifiuta con TimeoutError (e `p` viene lasciata andare). */
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new TimeoutError(`${what}: nessuna risposta dopo ${Math.round(ms / 1000)} secondi`)), ms)
+    p.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(timer)
+        reject(e)
+      }
+    )
+  })
+}
+
 /** Anticipo del Mix DJ per questo piano: in più il tratto di B prima del punto da cui entra (al massimo 20 s). */
 export function djLeadSeconds(plan: MixPlan): number {
   return DJ_LEAD_SECONDS + Math.min(60, Math.max(0, plan.bStart - plan.bIn) / Math.max(0.5, plan.rate))
@@ -49,6 +79,8 @@ export interface PlayoutHost {
    * riguardano la coda (regole di rotazione, comandi esterni) le esegue l'host.
    */
   expandEvent(event: ScheduledEvent): Promise<EngineStep[]>
+  /** Problemi da scrivere nel registro della regia (facoltativo). */
+  warn?(text: string): void
 }
 
 /** Passo eseguito dal motore per conto di un evento. */
@@ -347,8 +379,15 @@ export class PlayoutEngine {
       try {
         const etas = this.etas()
         const upcoming = this.queue.map((q, i) => ({ track: q.track, at: etas[i] }))
-        const tracks = await this.host.fillQueue(upcoming, this.options.autoQueueLength - this.queue.length)
+        const tracks = await withTimeout(
+          this.host.fillQueue(upcoming, this.options.autoQueueLength - this.queue.length),
+          HOST_LIMIT_SECONDS * 1000,
+          'scelta dei brani da accodare'
+        )
         for (const t of tracks) this.queue.push({ uid: newUid(), track: t, origin: 'auto' })
+      } catch (err) {
+        // coda non riempita: si riprova al prossimo giro, la messa in onda continua con quello che c'è
+        this.warn(`riempimento della coda non riuscito: ${err instanceof Error ? err.message : String(err)}`)
       } finally {
         this.filling = false
       }
@@ -398,7 +437,7 @@ export class PlayoutEngine {
     this.stopped = false
     let steps: EngineStep[]
     try {
-      steps = await this.host.expandEvent(event)
+      steps = await withTimeout(this.host.expandEvent(event), HOST_LIMIT_SECONDS * 1000, 'preparazione dell\'evento')
     } catch (err) {
       this.lastError = `Evento "${event.label || event.time}": ${err instanceof Error ? err.message : String(err)}`
       return
@@ -526,7 +565,7 @@ export class PlayoutEngine {
     const item = this.queue.shift()!
     try {
       this.eventDeadlines.delete(item.uid)
-      const slot = await this.launch(item, this.slots, (p) => this.backend.startMix!(cur.player, p, plan))
+      const slot = await this.launch(item, this.slots, (p) => this.backend.startMix!(cur.player, p, plan), djLeadSeconds(plan))
       if (slot) {
         cur.mixingOut = true
         this.djOnce = false
@@ -639,10 +678,20 @@ export class PlayoutEngine {
     }
   }
 
+  private warn(text: string): void {
+    try {
+      this.host.warn?.(text)
+    } catch {
+      // il registro non deve mai fermare la messa in onda
+    }
+  }
+
   private async launch(
     item: QueueItem,
     list: Slot[],
-    start: (p: Player) => Promise<void> = (p) => p.start()
+    start: (p: Player) => Promise<void> = (p) => p.start(),
+    /** Secondi in più concessi (anticipo del Mix DJ: il brano "parte" all'aggancio). */
+    leadSeconds = 0
   ): Promise<Slot | null> {
     const player = this.backend.createPlayer(item.track, gainForTrack(item.track, this.options.targetLoudness))
     const slot: Slot = {
@@ -658,8 +707,18 @@ export class PlayoutEngine {
     const gen = this.generation
     const stale = (): boolean => list === this.slots && gen !== this.generation
     try {
-      await start(player)
+      await withTimeout(start(player), (START_LIMIT_SECONDS + leadSeconds) * 1000, 'partenza del brano')
     } catch (err) {
+      if (err instanceof TimeoutError) {
+        // il brano non è partito in tempo: lo si ferma (se partisse dopo non deve sovrapporsi) e si va avanti
+        slot.ended = true
+        try {
+          player.stop()
+        } catch {
+          // già fermo
+        }
+        this.warn(`"${item.track.artist} - ${item.track.title}" non è partito in tempo (${err.message}): si passa al successivo`)
+      }
       if (stale()) {
         slot.ended = true
         return null
@@ -679,7 +738,7 @@ export class PlayoutEngine {
     list.push(slot)
     this.lastError = null
     try {
-      slot.logId = await this.host.logStart(item.track, slot.startedAt)
+      slot.logId = await withTimeout(this.host.logStart(item.track, slot.startedAt), LOG_LIMIT_SECONDS * 1000, 'registro di trasmissione')
     } catch {
       // il registro non deve mai fermare la messa in onda
     }
@@ -694,7 +753,7 @@ export class PlayoutEngine {
     const end = this.now()
     if (slot.logId != null) {
       try {
-        await this.host.logEnd(slot.logId, end, (end.getTime() - slot.startedAt.getTime()) / 1000)
+        await withTimeout(this.host.logEnd(slot.logId, end, (end.getTime() - slot.startedAt.getTime()) / 1000), LOG_LIMIT_SECONDS * 1000, 'registro di trasmissione')
       } catch {
         // ignorato
       }

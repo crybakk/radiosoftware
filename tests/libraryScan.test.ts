@@ -36,6 +36,27 @@ beforeAll(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('scansione della libreria', () => {
+  it('una nuova scansione senza cambiamenti non scrive nel database (controllo ogni 10 minuti)', async () => {
+    const db = new RadioDb(':memory:')
+    db.addFolder(join(dir, 'nas'), 'music')
+    await scanLibrary(db)
+    let scritture = 0
+    const orig = db.refreshUnchanged.bind(db)
+    db.refreshUnchanged = (path, kind) => {
+      scritture++
+      orig(path, kind)
+    }
+    const r = await scanLibrary(db)
+    expect(r.seen).toBe(2)
+    expect(scritture).toBe(0)
+    // un brano sparito e tornato invece si riabilita
+    db.markMissing(db.findByPath(join(dir, 'nas', 'n1.mp3'))!.id)
+    await scanLibrary(db)
+    expect(scritture).toBe(1)
+    expect(db.findByPath(join(dir, 'nas', 'n1.mp3'))!.enabled).toBe(true)
+    db.close()
+  })
+
   it('su Windows un file rinominato cambiando solo le maiuscole resta lo stesso brano', async () => {
     const d = join(dir, 'maiuscole')
     mkdirSync(d)

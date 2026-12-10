@@ -68,6 +68,8 @@ function beatModelPath(): string {
 }
 
 let win: BrowserWindow | null = null
+/** Registro degli errori della regia, quando è pronto (per gli eventi della finestra). */
+let regLog: ((riga: string) => void) | null = null
 const RENDERER_FILE = join(import.meta.dirname, '../renderer/index.html')
 // l'indirizzo di sviluppo vale solo quando il programma non è installato
 const DEV_URL = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
@@ -103,6 +105,9 @@ function createWindow(): void {
   if (DEV_URL) void win.loadURL(DEV_URL)
   else void win.loadFile(RENDERER_FILE)
   win.on('closed', () => (win = null))
+  // finestra bloccata: resta traccia nel registro, per capire cosa la tiene ferma
+  win.on('unresponsive', () => regLog?.('la finestra della regia non risponde'))
+  win.on('responsive', () => regLog?.('la finestra della regia risponde di nuovo'))
 }
 
 app.on('second-instance', () => {
@@ -253,6 +258,7 @@ if (primary) app.whenReady().then(async () => {
   const tags = tagWorkers(db, (st) => win?.webContents.send('tagStatus', st))
   const tagWorker = (s: TagService) => tags.find((w) => w.service === s)!
   const log = registro(join(app.getPath('userData'), 'logs'))
+  regLog = log
   // errori gravi nel registro, senza cambiare cosa fa la regia quando capitano
   process.on('uncaughtExceptionMonitor', (e) => log(`errore non gestito: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
   app.on('render-process-gone', (_e, _wc, d) => log(`finestra della regia chiusa: ${d.reason} (codice ${d.exitCode})`))
@@ -551,6 +557,7 @@ if (primary) app.whenReady().then(async () => {
     if (logId > 0) db.logEnd(logId, new Date(at), seconds)
   })
   handle('listLog', (from: string, to: string) => db.listLog(new Date(from), new Date(to)))
+  handle('registroRegia', (riga: string) => log(`messa in onda: ${String(riga).slice(0, 2000)}`))
   handle('exportLogCsv', async (from: string, to: string) => {
     const entries = db.listLog(new Date(from), new Date(to))
     const res = await dialog.showSaveDialog(win!, {

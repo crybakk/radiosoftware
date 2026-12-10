@@ -1,8 +1,24 @@
 import { mixTarget, rateRampSeconds, SPINBACK_SECONDS, type MixPlan, type MixStyle } from '../../core/djMix'
-import type { AudioBackend, Player } from '../../core/playout'
+import { withTimeout, type AudioBackend, type Player } from '../../core/playout'
 import type { Track } from '../../core/types'
 
 const dbToGain = (db: number): number => Math.pow(10, db / 20)
+
+/** Tempo massimo per leggere e decodificare in memoria un brano (Mix DJ). */
+const DECODE_TIMEOUT_MS = 20_000
+/** Tempo massimo perché il lettore cominci davvero a suonare dopo play(). */
+const PLAY_TIMEOUT_MS = 15_000
+/** Tempo massimo per risvegliare la scheda audio. */
+const RESUME_TIMEOUT_MS = 5_000
+
+/** Legge e decodifica tutto un brano in memoria, senza mai restare appesi. */
+async function decodeFile(ctx: BaseAudioContext, url: string): Promise<AudioBuffer> {
+  return withTimeout(
+    (async () => ctx.decodeAudioData(await (await fetch(url)).arrayBuffer()))(),
+    DECODE_TIMEOUT_MS,
+    'lettura del brano in memoria'
+  )
+}
 
 type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void> }
 
@@ -40,8 +56,7 @@ export class WebAudioBackend implements AudioBackend {
     const needBuf = !!plan.loop || BUFFER_STYLES.includes(plan.style)
     let buf: AudioBuffer | null = null
     try {
-      const data = await (await fetch(from.url)).arrayBuffer()
-      buf = await this.ctx.decodeAudioData(data)
+      buf = await decodeFile(this.ctx, from.url)
     } catch (e) {
       if (needBuf) throw e
     }
@@ -177,7 +192,11 @@ export class WebPlayer implements Player {
 
   /** Apre il file e lo collega al mixer, senza farlo suonare. */
   private async load(): Promise<void> {
-    if (this.ctx.state === 'suspended') await this.ctx.resume()
+    if (this.done) throw new Error('fermato')
+    if (this.ctx.state === 'suspended') {
+      // la scheda audio che non si risveglia (staccata, Windows che la sta cambiando) non deve bloccare la regia
+      await withTimeout(this.ctx.resume(), RESUME_TIMEOUT_MS, 'la scheda audio').catch(() => undefined)
+    }
     await new Promise<void>((resolve, reject) => {
       if (this.audio.readyState >= 1) return resolve()
       const ok = (): void => {
@@ -209,13 +228,18 @@ export class WebPlayer implements Player {
     try {
       await this.load()
       if (this.track.cueIn > 0) this.audio.currentTime = this.track.cueIn
-      await this.audio.play()
+      await this.play()
     } catch (e) {
       // avvio fallito: liberiamo audio e volume senza segnalare la fine (il brano non è mai partito)
       this.release()
       throw e
     }
     this.audio.addEventListener('error', () => this.finish())
+  }
+
+  /** play() del lettore, che non resta mai appeso (disco o file che non rispondono). */
+  private play(): Promise<void> {
+    return withTimeout(this.audio.play(), PLAY_TIMEOUT_MS, 'il file non parte')
   }
 
   position(): number {
@@ -248,7 +272,7 @@ export class WebPlayer implements Player {
     const tH = plan.bLoop && synced ? t0 + plan.bLoop.until / rateA : tB
     try {
       let introBuf: AudioBuffer | null = null
-      if (plan.bLoop && synced) introBuf = await this.ctx.decodeAudioData(await (await fetch(this.url)).arrayBuffer())
+      if (plan.bLoop && synced) introBuf = await decodeFile(this.ctx, this.url)
       await this.load()
       this.audio.preservesPitch = true
       if (introBuf && plan.bLoop) {
@@ -300,7 +324,7 @@ export class WebPlayer implements Player {
         seeked = true
       }
       this.audio.playbackRate = first.rate
-      await this.audio.play()
+      await this.play()
     } catch (e) {
       this.release()
       throw e

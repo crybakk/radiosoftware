@@ -181,6 +181,8 @@ export interface RadioApi {
   voiceTest(text: string, voice?: VoiceSettings, ctx?: AnnounceCtx): Promise<{ track: Track | null; note: string }>
   logEnd(logId: number, at: string, playedSeconds: number): Promise<void>
   listLog(from: string, to: string): Promise<LogEntry[]>
+  /** Scrive una riga nel registro degli errori della regia (logs/regia.log). */
+  registroRegia(riga: string): Promise<void>
   exportLogCsv(from: string, to: string): Promise<string | null>
   /** Report SIAE del trimestre (q = 1..4), dopo aver scaricato i brani suonati dal server. */
   siaeReport(year: number, q: number): Promise<{ rows: SiaeRow[]; serverError: string | null }>
