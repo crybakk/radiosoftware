@@ -1,7 +1,7 @@
 import { ANALYSIS_TIMEOUT_MS, analyzeFile } from '../core/analyzer'
 import { fingerprintFile } from '../core/fingerprintFile'
 import { secondiApplausi } from '../core/liveAudio'
-import { DjAnalyzer, DjWorkerError, decodeMono } from './djAnalyzer'
+import { DjAnalyzer, DjWorkerError, decodeMono, type DjAvvio } from './djAnalyzer'
 import type { RadioDb } from '../core/db'
 import { scanFolder, scanLibrary, type ScanProgress } from '../core/scanner'
 import type { Track } from '../core/types'
@@ -43,9 +43,11 @@ export class LibraryService {
     /** Modello ONNX della piccola AI dei battiti (Beat This!). */
     beatModelPath = '',
     /** Testa dell'AI della voce affinata sulla libreria (se c'è). */
-    voiceHeadPath = ''
+    voiceHeadPath = '',
+    /** Come avviare l'analisi per il Mix DJ (assente = worker_thread). */
+    djAvvio?: DjAvvio
   ) {
-    this.dj = djWorkerUrl ? new DjAnalyzer(djWorkerUrl, beatModelPath, (w) => this.log(`analisi per il Mix DJ: ${w}`), voiceHeadPath) : null
+    this.dj = djWorkerUrl ? new DjAnalyzer(djWorkerUrl, beatModelPath, (w) => this.log(`analisi per il Mix DJ: ${w}`), voiceHeadPath, djAvvio) : null
   }
 
   private voiceTuning = ''

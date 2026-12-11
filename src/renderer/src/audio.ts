@@ -11,10 +11,24 @@ const PLAY_TIMEOUT_MS = 15_000
 /** Tempo massimo per risvegliare la scheda audio. */
 const RESUME_TIMEOUT_MS = 5_000
 
+/** Chi legge tutto un file dato il suo indirizzo (la regia lo fa leggere al processo principale). */
+let lettore: ((url: string) => Promise<Uint8Array>) | null = null
+export function impostaLettore(fn: (url: string) => Promise<Uint8Array>): void {
+  lettore = fn
+}
+
+async function leggi(url: string): Promise<ArrayBuffer> {
+  if (lettore && url.startsWith('media:') && !url.startsWith('media://stream')) {
+    const u8 = await lettore(url)
+    return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer
+  }
+  return (await fetch(url)).arrayBuffer()
+}
+
 /** Legge e decodifica tutto un brano in memoria, senza mai restare appesi. */
 async function decodeFile(ctx: BaseAudioContext, url: string): Promise<AudioBuffer> {
   return withTimeout(
-    (async () => ctx.decodeAudioData(await (await fetch(url)).arrayBuffer()))(),
+    (async () => ctx.decodeAudioData(await leggi(url)))(),
     DECODE_TIMEOUT_MS,
     'lettura del brano in memoria'
   )

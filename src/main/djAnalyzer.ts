@@ -41,20 +41,37 @@ export function decodeMono(ffmpegPath: string, file: string, signal?: AbortSigna
 /** Il thread di analisi non parte o cade: non è colpa del brano. */
 export class DjWorkerError extends Error {}
 
+/** Dove gira l'analisi: un worker_thread (prove) o un processo a parte (regia installata). */
+export interface DjCanale {
+  postMessage(m: unknown, transfer?: ArrayBuffer[]): void
+  on(ev: 'message', cb: (m: never) => void): unknown
+  on(ev: 'error', cb: (e: Error) => void): unknown
+  off(ev: 'message', cb: (m: never) => void): unknown
+  off(ev: 'error', cb: (e: Error) => void): unknown
+  terminate(): unknown
+}
+
+/** Avvia il canale di analisi con questi dati (modelli). */
+export type DjAvvio = (data: DjWorkerData) => DjCanale
+
 /** Un thread di Essentia che analizza un brano alla volta. */
 export class DjAnalyzer {
-  private worker: Worker | null = null
+  private worker: DjCanale | null = null
   private jobs = 0
   private nextId = 1
 
   private warned = new Set<string>()
+  /** Cadute di fila del processo di analisi. */
+  private cadute = 0
 
   constructor(
     private workerUrl: URL,
     private modelPath = '',
     private onWarning: (text: string) => void = () => {},
     /** Testa dell'AI della voce affinata sulla libreria (voceTesta.ts), se c'è. */
-    private voiceHeadPath = ''
+    private voiceHeadPath = '',
+    /** Come avviare il canale di analisi (assente = worker_thread). */
+    private avvio?: DjAvvio
   ) {}
 
   /** Al prossimo brano il thread riparte e rilegge i modelli (dopo l'affinamento della voce). */
@@ -75,6 +92,7 @@ export class DjAnalyzer {
       }, timeoutMs)
       const onMessage = (m: { id: number; result?: DjAnalysis; error?: string }): void => {
         if (m.id !== id) return
+        this.cadute = 0
         cleanup()
         if (m.result) resolve(m.result)
         else reject(new Error(m.error ?? 'analisi non riuscita'))
@@ -82,6 +100,12 @@ export class DjAnalyzer {
       const onError = (e: Error): void => {
         cleanup()
         this.worker = null
+        // il processo a parte non parte o cade sempre: si torna al thread di prima (analisi senza AI dopo il primo giro,
+        // ma il Mix DJ non si ferma)
+        if (this.avvio && ++this.cadute >= 2) {
+          this.avvio = undefined
+          this.onWarning(`il processo di analisi non funziona (${e.message}): si usa il thread interno`)
+        }
         reject(new DjWorkerError(e.message))
       }
       const cleanup = (): void => {
@@ -106,12 +130,50 @@ export class DjAnalyzer {
     this.jobs = 0
     // il modello della voce sta nella stessa cartella di quello dei battiti
     const data: DjWorkerData = { modelPath: this.modelPath, voiceModelPath: this.modelPath ? join(dirname(this.modelPath), 'voce.onnx') : '', voiceHeadPath: this.voiceHeadPath }
-    this.worker = new Worker(this.workerUrl, { workerData: data })
+    this.worker = this.avvio ? this.avvio(data) : (new Worker(this.workerUrl, { workerData: data }) as unknown as DjCanale)
     // avvisi del thread (modello dei battiti mancante o non caricabile): una volta sola per testo
-    this.worker.on('message', (m: { warning?: string }) => {
+    this.worker.on('message', ((m: { warning?: string }) => {
       if (!m.warning || this.warned.has(m.warning)) return
       this.warned.add(m.warning)
       this.onWarning(m.warning)
+    }) as (m: never) => void)
+  }
+}
+
+/**
+ * Canale di analisi in un processo a parte (utilityProcess di Electron): ogni riavvio è un processo nuovo, così la
+ * piccola AI (onnxruntime) riparte pulita. Gli errori del processo arrivano come 'error' (il brano resta da fare).
+ */
+export function canaleProcesso(fork: (data: DjWorkerData) => {
+  postMessage(m: unknown): void
+  on(ev: 'message', cb: (m: unknown) => void): unknown
+  on(ev: 'exit', cb: (code: number) => void): unknown
+  off(ev: 'message', cb: (m: unknown) => void): unknown
+  kill(): boolean
+}): DjAvvio {
+  return (data) => {
+    const child = fork(data)
+    const errori = new Set<(e: Error) => void>()
+    let chiuso = false
+    child.on('exit', (code) => {
+      if (chiuso) return
+      chiuso = true
+      for (const cb of errori) cb(new Error(`il processo di analisi si è chiuso (codice ${code})`))
     })
+    return {
+      postMessage: (m) => child.postMessage(m),
+      on: ((ev: 'message' | 'error', cb: (x: never) => void) => {
+        if (ev === 'error') errori.add(cb as (e: Error) => void)
+        else child.on('message', cb as (m: unknown) => void)
+      }) as DjCanale['on'],
+      off: ((ev: 'message' | 'error', cb: (x: never) => void) => {
+        if (ev === 'error') errori.delete(cb as (e: Error) => void)
+        else child.off('message', cb as (m: unknown) => void)
+      }) as DjCanale['off'],
+      terminate: () => {
+        chiuso = true
+        child.kill()
+      }
+    }
   }
 }

@@ -6,6 +6,7 @@ import { expandEvent, newsTrack, voiceTrack } from '../core/eventActions'
 import { fillTemplate, programContext, Synth, type AnnounceContext, type VoiceSettings } from '../../ponte/controllo/src/sintesi.ts'
 import { NewsFetcher, type NewsSource } from '../core/news'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
 import { StudioRecorder } from '../core/registratore'
@@ -33,6 +34,8 @@ import type { ScheduledEvent, Settings, Track, TrackKind } from '../core/types'
 import { LibraryService } from './library'
 import { VoiceTuning, type NightChild } from './voceAffina'
 import { leggiTutto, serveFile } from './media'
+import { canaleProcesso } from './djAnalyzer'
+import { fileURLToPath } from 'node:url'
 import { dentroCartella, paginaRegia } from '../core/finestraSicura'
 import { applyPendingRestore, PonteService, type StudioReport } from './ponte'
 import { ServerLibrarySync } from './serverSync'
@@ -148,7 +151,14 @@ if (primary) app.whenReady().then(async () => {
   }
   db.closeDanglingLog(new Date())
   const voiceTuningDir = join(app.getPath('userData'), 'voce-affina')
-  const library = new LibraryService(db, ffmpegPath(), djWorkerUrl(), (riga) => log(riga), beatModelPath(), join(voiceTuningDir, 'voce-testa.json'))
+  // analisi per il Mix DJ in un processo a parte: la piccola AI dei battiti riparte pulita a ogni riavvio
+  const djAvvio = canaleProcesso((data) =>
+    utilityProcess.fork(fileURLToPath(djWorkerUrl()), [], {
+      serviceName: 'Radio Regia analisi Mix DJ',
+      env: { ...process.env, RADIO_DJ_DATI: JSON.stringify(data) }
+    })
+  )
+  const library = new LibraryService(db, ffmpegPath(), djWorkerUrl(), (riga) => log(riga), beatModelPath(), join(voiceTuningDir, 'voce-testa.json'), djAvvio)
   // affinamento dell'AI della voce sui brani della radio: di notte (2-6), in un processo a parte a priorità bassa
   const voiceTuning = new VoiceTuning({
     db,
@@ -333,6 +343,19 @@ if (primary) app.whenReady().then(async () => {
   }, 10 * 60_000)
   void importServerPlays()
 
+  /** Il file su disco di un indirizzo media:// (brano della libreria, notiziario, annuncio). */
+  const percorsoMedia = (url: URL): string | null | 'vietato' => {
+    if (url.host === 'file') {
+      // notiziari scaricati e file scelti al loro posto: solo quelli, non file qualsiasi
+      const path = decodeURIComponent(url.pathname.replace(/^\//, ''))
+      const allowed = dentroCartella(path, newsDir) || dentroCartella(path, announceDir) || db.getSettings().news.some((n) => n.fallbackFile && n.fallbackFile === path)
+      return allowed ? path : 'vietato'
+    }
+    const id = Number(url.pathname.replace(/^\//, ''))
+    const track = Number.isFinite(id) ? db.getTrack(id) : null
+    return track ? track.path : null
+  }
+
   protocol.handle('media', async (request) => {
     const url = new URL(request.url)
     if (url.host === 'stream') {
@@ -353,19 +376,10 @@ if (primary) app.whenReady().then(async () => {
         return new Response('Flusso non raggiungibile', { status: 502 })
       }
     }
-    if (url.host === 'file') {
-      // notiziari scaricati e file scelti al loro posto: solo quelli, non file qualsiasi
-      const path = decodeURIComponent(url.pathname.replace(/^\//, ''))
-      const allowed = dentroCartella(path, newsDir) || dentroCartella(path, announceDir) || db.getSettings().news.some((n) => n.fallbackFile && n.fallbackFile === path)
-      if (!allowed) return new Response('File non permesso', { status: 403 })
-      const res = serveFile(path, request)
-      res.headers.set('Access-Control-Allow-Origin', '*')
-      return res
-    }
-    const id = Number(new URL(request.url).pathname.replace(/^\//, ''))
-    const track = Number.isFinite(id) ? db.getTrack(id) : null
-    if (!track) return new Response('Brano non trovato', { status: 404 })
-    const res = serveFile(track.path, request)
+    const path = percorsoMedia(url)
+    if (path === 'vietato') return new Response('File non permesso', { status: 403 })
+    if (!path) return new Response('Brano non trovato', { status: 404 })
+    const res = serveFile(path, request)
     res.headers.set('Access-Control-Allow-Origin', '*')
     return res
   })
@@ -557,6 +571,16 @@ if (primary) app.whenReady().then(async () => {
     if (logId > 0) db.logEnd(logId, new Date(at), seconds)
   })
   handle('listLog', (from: string, to: string) => db.listLog(new Date(from), new Date(to)))
+  // Mix DJ: tutto il file in una volta, letto dal processo principale. Scaricarlo con fetch() dall'indirizzo media://
+  // ogni tanto non finiva mai (il Mix DJ aspettava 20 secondi e saltava il brano, con un buco in onda)
+  handle('leggiMedia', async (indirizzo: string) => {
+    const url = new URL(String(indirizzo))
+    if (url.protocol !== 'media:' || url.host === 'stream') throw new Error('indirizzo non valido')
+    const path = percorsoMedia(url)
+    if (!path || path === 'vietato') throw new Error('file non permesso')
+    if ((await stat(path)).size > 300 * 1024 * 1024) throw new Error('file troppo grande')
+    return new Uint8Array(await readFile(path))
+  })
   handle('registroRegia', (riga: string) => log(`messa in onda: ${String(riga).slice(0, 2000)}`))
   // il prossimo brano letto dal disco un minuto prima: se è lento a uscire (cartella sincronizzata, disco di rete)
   // resta scritto nel registro

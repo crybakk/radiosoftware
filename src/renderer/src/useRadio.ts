@@ -3,11 +3,13 @@ import { PlayoutEngine, restoreAndPersistMode, type PlayoutHost, type PlayoutSna
 import type { ScheduledEvent, Settings, Track } from '../../core/types'
 import { DEFAULT_SETTINGS } from '../../core/types'
 import type { PonteStatus } from '../../main/ponte'
-import { PreviewPlayer, WebAudioBackend } from './audio'
+import { impostaLettore, PreviewPlayer, WebAudioBackend } from './audio'
 import { UplinkCapture } from './uplinkCapture'
 import { executeRemote, toRemoteState } from '../../core/remote'
 
 const api = window.radio
+// Mix DJ: i file interi li legge il processo principale (più affidabile di fetch() sull'indirizzo media://)
+impostaLettore((url) => api.leggiMedia(url))
 
 /** Crea una sola volta motore, uscita audio e preascolto, e li tiene allineati alle impostazioni. */
 export function useRadio() {
@@ -150,7 +152,15 @@ export function useRadio() {
     // la scheda audio che si sospende o si chiude da sola (RodeCaster staccato, Windows che cambia uscita)
     const ctx = backend.ctx
     const onState = (): void => {
-      if (ctx.state !== 'running') void api.registroRegia(`scheda audio: stato "${ctx.state}"`).catch(() => undefined)
+      if (ctx.state === 'running') return
+      void api.registroRegia(`scheda audio: stato "${ctx.state}"`).catch(() => undefined)
+      // sospesa da Windows (risparmio energetico, scheda ricollegata): la si risveglia subito, la musica non si ferma
+      if (ctx.state === 'suspended') {
+        void ctx
+          .resume()
+          .then(() => api.registroRegia('scheda audio di nuovo attiva'))
+          .catch(() => undefined)
+      }
     }
     ctx.addEventListener('statechange', onState)
     return () => {
