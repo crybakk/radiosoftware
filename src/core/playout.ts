@@ -81,7 +81,15 @@ export interface PlayoutHost {
   expandEvent(event: ScheduledEvent): Promise<EngineStep[]>
   /** Problemi da scrivere nel registro della regia (facoltativo). */
   warn?(text: string): void
+  /**
+   * Prepara il file del prossimo brano poco prima che serva (facoltativo): lo legge dal disco, così una cartella
+   * sincronizzata (Synology Drive, OneDrive) o un disco lento hanno il tempo di renderlo disponibile.
+   */
+  prepare?(track: Track): void
 }
+
+/** Secondi prima del cambio in cui si prepara il file del prossimo brano. */
+export const PREPARE_AHEAD_SECONDS = 60
 
 /** Passo eseguito dal motore per conto di un evento. */
 export type EngineStep =
@@ -366,6 +374,22 @@ export class PlayoutEngine {
           if (cur.item.track.kind === 'music' && !toBreak && this.current() !== cur) {
             this.fade(cur, Math.max(0.5, this.endPoint(cur.item.track) - cur.player.position()))
           }
+        }
+      }
+    }
+
+    // 2b. il prossimo brano si prepara un minuto prima (file letto dal disco: niente attese al cambio)
+    const nextItem = this.queue[0]
+    const curNow = this.current()
+    if (nextItem && this.host.prepare && !this.prepared.has(nextItem.uid)) {
+      const at = curNow ? this.secondsToChange(curNow) : 0
+      if (at <= PREPARE_AHEAD_SECONDS) {
+        this.prepared.add(nextItem.uid)
+        if (this.prepared.size > 50) this.prepared.delete(this.prepared.values().next().value as string)
+        try {
+          this.host.prepare(nextItem.track)
+        } catch {
+          // solo un aiuto: la messa in onda va avanti comunque
         }
       }
     }
@@ -678,6 +702,17 @@ export class PlayoutEngine {
     }
   }
 
+  /** Brani in coda il cui file è già stato preparato. */
+  private prepared = new Set<string>()
+
+  /** Secondi da adesso al cambio con il prossimo brano (Mix DJ o punto di mix). */
+  private secondsToChange(cur: Slot): number {
+    if (cur.mixTriggered) return 0
+    const dj = this.djPlan(cur)
+    const at = dj?.ok ? dj.plan.aStart - djLeadSeconds(dj.plan) : this.mixPoint(cur.item.track, this.queue[0]?.track)
+    return Math.max(0, at - cur.player.position())
+  }
+
   private warn(text: string): void {
     try {
       this.host.warn?.(text)
@@ -717,7 +752,7 @@ export class PlayoutEngine {
         } catch {
           // già fermo
         }
-        this.warn(`"${item.track.artist} - ${item.track.title}" non è partito in tempo (${err.message}): si passa al successivo`)
+        this.warn(`"${item.track.artist} - ${item.track.title}" non è partito in tempo (${err.message}): si passa al successivo (${item.track.path})`)
       }
       if (stale()) {
         slot.ended = true
@@ -726,6 +761,7 @@ export class PlayoutEngine {
       this.lastError = `Impossibile riprodurre "${item.track.artist} - ${item.track.title}": ${
         err instanceof Error ? err.message : String(err)
       }`
+      if (!(err instanceof TimeoutError)) this.warn(`${this.lastError} (${item.track.path})`)
       return null
     }
     if (stale()) {

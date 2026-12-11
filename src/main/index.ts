@@ -32,7 +32,7 @@ import { RotationService } from '../core/rotationService'
 import type { ScheduledEvent, Settings, Track, TrackKind } from '../core/types'
 import { LibraryService } from './library'
 import { VoiceTuning, type NightChild } from './voceAffina'
-import { serveFile } from './media'
+import { leggiTutto, serveFile } from './media'
 import { dentroCartella, paginaRegia } from '../core/finestraSicura'
 import { applyPendingRestore, PonteService, type StudioReport } from './ponte'
 import { ServerLibrarySync } from './serverSync'
@@ -558,6 +558,21 @@ if (primary) app.whenReady().then(async () => {
   })
   handle('listLog', (from: string, to: string) => db.listLog(new Date(from), new Date(to)))
   handle('registroRegia', (riga: string) => log(`messa in onda: ${String(riga).slice(0, 2000)}`))
+  // il prossimo brano letto dal disco un minuto prima: se è lento a uscire (cartella sincronizzata, disco di rete)
+  // resta scritto nel registro
+  let preparazione: Promise<void> = Promise.resolve()
+  handle('preparaBrano', (trackId: number) => {
+    const t = db.getTrack(Number(trackId))
+    if (!t) return
+    preparazione = preparazione.then(async () => {
+      try {
+        const ms = await leggiTutto(t.path)
+        if (ms > 3000) log(`brano lento da leggere (${(ms / 1000).toFixed(1)} s, cartella sincronizzata o disco lento?): ${t.path}`)
+      } catch (e) {
+        log(`brano non leggibile dal disco: ${t.path} (${e instanceof Error ? e.message : String(e)})`)
+      }
+    })
+  })
   handle('exportLogCsv', async (from: string, to: string) => {
     const entries = db.listLog(new Date(from), new Date(to))
     const res = await dialog.showSaveDialog(win!, {

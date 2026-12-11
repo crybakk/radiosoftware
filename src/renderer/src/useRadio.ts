@@ -25,6 +25,9 @@ export function useRadio() {
       logStart: (track, at) => api.logStart(track, at.toISOString()),
       logEnd: (id, at, seconds) => api.logEnd(id, at.toISOString(), seconds),
       warn: (text) => void api.registroRegia(text).catch(() => undefined),
+      prepare: (track) => {
+        if (track.id > 0) void api.preparaBrano(track.id).catch(() => undefined)
+      },
       expandEvent: async (event) => {
         // brano in onda e prossimo, per gli annunci con la voce sintetica
         const snap = engineRef.current?.snapshot()

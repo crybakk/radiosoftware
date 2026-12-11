@@ -56,3 +56,22 @@ export function serveFile(path: string, request: Request): Response {
     headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes' }
   })
 }
+
+/**
+ * Legge tutto un file dal disco senza tenerlo (il prossimo brano, un minuto prima che vada in onda): una cartella
+ * sincronizzata (Synology Drive, OneDrive) lo scarica dal server, il disco lo mette in memoria. Restituisce quanti
+ * millisecondi ci sono voluti.
+ */
+export async function leggiTutto(path: string, timeoutMs = 120_000): Promise<number> {
+  const t0 = Date.now()
+  const stream = createReadStream(path, { highWaterMark: 1 << 20 })
+  const timer = setTimeout(() => stream.destroy(new Error(`nessuna risposta dopo ${Math.round(timeoutMs / 1000)} secondi`)), timeoutMs)
+  try {
+    for await (const _ of stream) {
+      // si legge e basta
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+  return Date.now() - t0
+}
