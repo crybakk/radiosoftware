@@ -102,3 +102,40 @@ describe('la regia non resta bloccata', () => {
     expect(engine.snapshot().onAir[0].track.id).toBe(pool[0].id)
   })
 })
+
+describe('il prossimo brano si prepara prima', () => {
+  it('un minuto prima del cambio il file del prossimo brano viene letto, una volta sola', async () => {
+    const lunghi = [1, 2, 3].map((i) => makeTrack({ cueIn: 0, mixPoint: 180, cueOut: 190, duration: 200, artist: `L${i}` }))
+    const clock = new FakeClock()
+    const backend = new FakeBackend(clock)
+    const preparati: number[] = []
+    const engine = new PlayoutEngine(
+      backend,
+      {
+        fillQueue: async () => [],
+        logStart: async () => 1,
+        logEnd: async () => {},
+        expandEvent: async () => [],
+        prepare: (t) => preparati.push(t.id)
+      },
+      { crossfadeSeconds: 3, targetLoudness: -16, autoQueueLength: 0 },
+      clock.now
+    )
+    engine.enqueue(lunghi[0])
+    engine.enqueue(lunghi[1])
+    await engine.play()
+    const run = async (s: number): Promise<void> => {
+      for (let t = 0; t < s; t += 1) {
+        clock.advance(1)
+        backend.settle()
+        await engine.tick()
+      }
+    }
+    await run(100)
+    expect(preparati).toEqual([])
+    await run(30) // a 130 s: mancano 50 s al punto di mix
+    expect(preparati).toEqual([lunghi[1].id])
+    await run(20)
+    expect(preparati).toEqual([lunghi[1].id])
+  })
+})

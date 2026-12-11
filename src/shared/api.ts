@@ -183,6 +183,10 @@ export interface RadioApi {
   listLog(from: string, to: string): Promise<LogEntry[]>
   /** Scrive una riga nel registro degli errori della regia (logs/regia.log). */
   registroRegia(riga: string): Promise<void>
+  /** Legge dal disco il file del prossimo brano poco prima che serva (cartelle sincronizzate, dischi lenti). */
+  preparaBrano(trackId: number): Promise<void>
+  /** Tutto il file di un indirizzo media:// (Mix DJ). */
+  leggiMedia(url: string): Promise<Uint8Array>
   exportLogCsv(from: string, to: string): Promise<string | null>
   /** Report SIAE del trimestre (q = 1..4), dopo aver scaricato i brani suonati dal server. */
   siaeReport(year: number, q: number): Promise<{ rows: SiaeRow[]; serverError: string | null }>

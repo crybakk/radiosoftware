@@ -10,6 +10,24 @@ import { beatThis, BT_CHUNK, BT_MELS, decimate2, logMelSpectrogram, type BeatMod
 import { predictVoice, voiceSegments, type VoiceModel } from '../core/voce'
 import { applyHead, isVoiceHead, type VoiceHead } from '../core/voceTesta'
 
+/**
+ * Il thread di analisi gira in un processo a parte (utilityProcess di Electron) o, nelle prove, in un worker_thread.
+ * In un processo a parte la piccola AI (onnxruntime) riparte pulita ogni volta: nei worker_thread, chiuso il primo,
+ * i successivi davano "OrtEnv already destroyed" e l'analisi andava avanti senza AI dei battiti.
+ */
+type PortaProcesso = { on(ev: 'message', cb: (e: { data: unknown }) => void): void; postMessage(m: unknown): void }
+const porta = (process as unknown as { parentPort?: PortaProcesso }).parentPort
+const datiAvvio: DjWorkerData | undefined = porta ? (JSON.parse(process.env.RADIO_DJ_DATI ?? '{}') as DjWorkerData) : (workerData as DjWorkerData | undefined)
+const invia = (m: unknown): void => {
+  if (porta) porta.postMessage(m)
+  else invia(m)
+}
+const ascolta = (cb: (m: DjJob) => void): void => {
+  if (porta) porta.on('message', (e) => cb(e.data as DjJob))
+  else parentPort?.on('message', cb)
+}
+
+
 const req = createRequire(import.meta.url)
 const { Essentia, EssentiaWASM } = req('essentia.js') as {
   Essentia: new (wasm: unknown) => EssentiaLike
@@ -45,7 +63,7 @@ interface OrtSession {
 /** Apre un modello ONNX; se non si può lo dice una volta e restituisce null (si va avanti senza). */
 async function openSession(path: string | undefined, what: string): Promise<{ ort: OrtLike; session: OrtSession } | null> {
   if (!path || !existsSync(path)) {
-    parentPort?.postMessage({ warning: `modello ${what} non trovato` })
+    invia({ warning: `modello ${what} non trovato` })
     return null
   }
   try {
@@ -54,7 +72,7 @@ async function openSession(path: string | undefined, what: string): Promise<{ or
     const session = await ort.InferenceSession.create(path, { intraOpNumThreads: 2, interOpNumThreads: 1, graphOptimizationLevel: 'all' })
     return { ort, session }
   } catch (err) {
-    parentPort?.postMessage({ warning: `AI ${what} non disponibile (${err instanceof Error ? err.message : String(err)})` })
+    invia({ warning: `AI ${what} non disponibile (${err instanceof Error ? err.message : String(err)})` })
     return null
   }
 }
@@ -62,7 +80,7 @@ async function openSession(path: string | undefined, what: string): Promise<{ or
 /** I modelli si caricano al primo brano; senza quello dei battiti si va avanti con Essentia. */
 let model: Promise<BeatModel | null> | null = null
 function loadModel(): Promise<BeatModel | null> {
-  model ??= openSession((workerData as DjWorkerData | undefined)?.modelPath, 'dei battiti').then((o) =>
+  model ??= openSession(datiAvvio?.modelPath, 'dei battiti').then((o) =>
     o
       ? async (spect: Float32Array) => {
           const r = await o.session.run({ spect: new o.ort.Tensor('float32', spect, [1, BT_CHUNK, BT_MELS]) })
@@ -74,7 +92,7 @@ function loadModel(): Promise<BeatModel | null> {
 }
 /** Testa affinata sulla libreria, se c'è e si legge bene (altrimenti il modello di base). */
 function loadHead(): VoiceHead | null {
-  const path = (workerData as DjWorkerData | undefined)?.voiceHeadPath
+  const path = datiAvvio?.voiceHeadPath
   if (!path || !existsSync(path)) return null
   try {
     const h = JSON.parse(readFileSync(path, 'utf8')) as unknown
@@ -87,7 +105,7 @@ function loadHead(): VoiceHead | null {
 let voiceModel: Promise<VoiceModel | null> | null = null
 function loadVoiceModel(): Promise<VoiceModel | null> {
   const head = loadHead()
-  voiceModel ??= openSession((workerData as DjWorkerData | undefined)?.voiceModelPath, 'della voce').then((o) =>
+  voiceModel ??= openSession(datiAvvio?.voiceModelPath, 'della voce').then((o) =>
     o
       ? async (spect: Float32Array, frames: number) => {
           const r = await o.session.run({ spect: new o.ort.Tensor('float32', spect, [1, frames, BT_MELS]) })
@@ -97,7 +115,7 @@ function loadVoiceModel(): Promise<VoiceModel | null> {
   )
   return voiceModel
 }
-parentPort?.on('message', async (job: DjJob) => {
+ascolta(async (job: DjJob) => {
   try {
     const signal = new Float32Array(job.pcm)
     const m = await loadModel()
@@ -109,7 +127,7 @@ parentPort?.on('message', async (job: DjJob) => {
       try {
         ai = await beatThis(signal, m, spect)
       } catch (err) {
-        parentPort?.postMessage({ warning: `AI dei battiti: ${err instanceof Error ? err.message : String(err)}` })
+        invia({ warning: `AI dei battiti: ${err instanceof Error ? err.message : String(err)}` })
       }
     }
     let vocals: [number, number][] | null = null
@@ -117,12 +135,12 @@ parentPort?.on('message', async (job: DjJob) => {
       try {
         vocals = voiceSegments(await predictVoice(spect, vm))
       } catch (err) {
-        parentPort?.postMessage({ warning: `AI della voce: ${err instanceof Error ? err.message : String(err)}` })
+        invia({ warning: `AI della voce: ${err instanceof Error ? err.message : String(err)}` })
       }
     }
     const result = analyzeDjSignal(essentia, signal, job.sampleRate, job.cueIn, job.cueOut, ai, vocals)
-    parentPort?.postMessage({ id: job.id, result })
+    invia({ id: job.id, result })
   } catch (err) {
-    parentPort?.postMessage({ id: job.id, error: err instanceof Error ? err.message : String(err) })
+    invia({ id: job.id, error: err instanceof Error ? err.message : String(err) })
   }
 })

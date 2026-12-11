@@ -133,6 +133,9 @@ export class ControlloCartelle {
     if (!name) return
     const target = cartellaDaRileggere(root, name, this.o.noto, this.o.cartellaNota)
     if (!target) return
+    // una cartella senza brani della libreria (solo copertine, file non audio) già riletta e non cambiata da allora:
+    // Windows la segnala a ogni lettura, ma non c'è niente di nuovo
+    if (resolve(join(root, name)) === resolve(target) && this.mtimeCartella(target) === this.viste.get(target)) return
     this.traccia(target, name)
     this.pending.add(target)
     // si aspetta che la copia sia finita: qualche secondo senza modifiche (ma non più di mezzo minuto)
@@ -173,6 +176,9 @@ export class ControlloCartelle {
         continue
       }
       this.ultime.set(d, now)
+      const m = this.mtimeCartella(d)
+      if (m !== undefined) this.viste.set(d, m)
+      else this.viste.delete(d)
       void this.o.scanFolder(d)
     }
     for (const [d, t] of this.ultime) if (now - t > gap) this.ultime.delete(d)
@@ -180,6 +186,16 @@ export class ControlloCartelle {
   }
 
   private ultime = new Map<string, number>()
+  /** Data di modifica delle cartelle rilette (cambia quando dentro si aggiunge, toglie o rinomina qualcosa). */
+  private viste = new Map<string, number>()
+
+  private mtimeCartella(d: string): number | undefined {
+    try {
+      return statSync(d).mtimeMs
+    } catch {
+      return undefined
+    }
+  }
 }
 
 /** Cartelle di servizio di Synology, Windows e dei programmi di sincronizzazione: mai brani da rileggere. */
