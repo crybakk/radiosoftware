@@ -23,3 +23,22 @@ export function registro(dir: string): (riga: string) => void {
     }
   }
 }
+
+/**
+ * Sentinella del processo principale: un controllo ogni secondo. Se arriva con più di `sogliaMs` di ritardo il
+ * processo principale è rimasto fermo (disco lento, lavoro pesante) e con lui tutta la regia, messa in onda compresa:
+ * resta scritto nel registro quanto è durato e cosa stava succedendo (es. una registrazione in corso).
+ */
+export function sentinella(log: (riga: string) => void, contesto: () => string = () => '', sogliaMs = 5000, now: () => number = Date.now): () => void {
+  let prima = now()
+  const t = setInterval(() => {
+    const ora = now()
+    const fermo = ora - prima - 1000
+    prima = ora
+    if (fermo < sogliaMs) return
+    const c = contesto()
+    log(`la regia è rimasta ferma per ${Math.round(fermo / 1000)} secondi${c ? ` (${c})` : ''} (o il PC era in sospensione)`)
+  }, 1000)
+  t.unref?.()
+  return () => clearInterval(t)
+}

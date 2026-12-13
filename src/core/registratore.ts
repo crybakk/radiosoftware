@@ -115,6 +115,8 @@ interface Running {
   broken: boolean
   restart: ReturnType<typeof setTimeout> | null
   sampleRate: number
+  /** Byte di MP3 scritti finora (contati in memoria: niente letture del disco a ogni controllo). */
+  bytes: number
 }
 
 export class StudioRecorder {
@@ -147,14 +149,9 @@ export class StudioRecorder {
 
   status(): RecordingStatus {
     const r = this.r
-    let bytes = 0
-    if (r) {
-      try {
-        bytes = statSync(r.file).size
-      } catch {
-        // file non ancora creato
-      }
-    }
+    // contati mentre si scrivono: chiedere la grandezza al disco ogni 5 secondi fermava tutta la regia (anche la
+    // messa in onda) quando la cartella delle registrazioni è lenta (Synology Drive, disco USB, cartella di rete)
+    const bytes = r?.bytes ?? 0
     return {
       active: !!r,
       title: r?.title ?? '',
@@ -201,7 +198,14 @@ export class StudioRecorder {
       stopping: false,
       broken: false,
       restart: null,
-      sampleRate: this.sampleRate
+      sampleRate: this.sampleRate,
+      bytes: 0
+    }
+    // file già esistente (stesso minuto, stesso titolo): si accoda, la grandezza parte da lì
+    try {
+      r.bytes = statSync(file).size
+    } catch {
+      // file nuovo
     }
     r.out.on('error', (err) => {
       if (r.broken) return
@@ -234,7 +238,9 @@ export class StudioRecorder {
     const rate = r.sampleRate || this.sampleRate || 48000
     r.sampleRate = rate
     const proc = this.spawn(this.o.ffmpeg, recordArgs(rate, this.o.bitrateKbps ?? 320))
+    const partito = this.now()
     r.proc = proc
+    proc.stdout?.on('data', (c: Buffer) => (r.bytes += c.length))
     proc.stdout?.pipe(r.out, { end: false })
     let err = ''
     proc.stderr?.on('data', (c: Buffer) => (err = (err + String(c)).slice(-500)))
@@ -245,13 +251,21 @@ export class StudioRecorder {
       const why = err.trim().split('\n').pop()
       if (why) {
         this.problem = `ffmpeg si è fermato (${why}): riparte da solo`
-        this.log(`ffmpeg fermo (${why}): riparto tra 2 secondi`)
+        this.log(`registrazione di ${r.title}: ffmpeg fermo (${why}), riparto tra 2 secondi`)
+        this.emit()
+      }
+      // fermato apposta (scheda audio cambiata): riparte subito. Se invece si chiude appena aperto (ffmpeg che non
+      // parte, antivirus) si aspetta: ripartire subito all'infinito teneva la regia occupata al 100%
+      const subito = !why && this.now() - partito >= 2000
+      if (!why && !subito) {
+        this.problem = 'ffmpeg non parte: riprovo da solo'
+        this.log(`registrazione di ${r.title}: ffmpeg si chiude appena aperto, riprovo tra 2 secondi`)
         this.emit()
       }
       r.restart = setTimeout(() => {
         r.restart = null
         this.launch(r)
-      }, why ? 2000 : 0)
+      }, subito ? 0 : 2000)
     })
   }
 
@@ -273,7 +287,10 @@ export class StudioRecorder {
       } catch {
         // già chiuso
       }
-      if (!(await exited)) proc.kill('SIGKILL')
+      if (!(await exited)) {
+        this.log(`registrazione di ${r.title}: ffmpeg non si chiudeva, fermato a forza`)
+        proc.kill('SIGKILL')
+      }
       await new Promise((ok) => setImmediate(ok))
       proc.stdout?.unpipe(r.out)
     }

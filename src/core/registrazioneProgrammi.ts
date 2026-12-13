@@ -377,6 +377,7 @@ export class RegistrazioneProgrammi {
       this.log(`registrazione di ${c.title} senza audio: niente da inviare`)
       return
     }
+    this.log(`registrazione di ${c.title} ${endAuto ? 'fermata da sola a fine fascia' : 'fermata'}`)
     this.saved.invii.push({
       programId: c.programId,
       title: c.title,
@@ -443,7 +444,10 @@ export class RegistrazioneProgrammi {
         this.save()
       }
     } catch (e) {
-      x.errore = e instanceof Error ? e.message : String(e)
+      const errore = e instanceof Error ? e.message : String(e)
+      // nel registro una volta sola per errore (si riprova ogni minuto, anche per ore col 4G caduto)
+      if (errore !== x.errore) this.log(`${x.title}: ${x.stato === 'decidere' ? 'il server non risponde' : 'invio non riuscito'} (${errore}), riprovo ogni minuto`)
+      x.errore = errore
       delete x.inviatiByte
       // si riprova tra un minuto
       this.retryAt = this.now() + 60_000
