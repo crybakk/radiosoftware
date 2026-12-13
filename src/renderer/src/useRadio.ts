@@ -3,7 +3,7 @@ import { PlayoutEngine, restoreAndPersistMode, type PlayoutHost, type PlayoutSna
 import type { ScheduledEvent, Settings, Track } from '../../core/types'
 import { DEFAULT_SETTINGS } from '../../core/types'
 import type { PonteStatus } from '../../main/ponte'
-import { impostaLettore, PreviewPlayer, WebAudioBackend } from './audio'
+import { impostaLettore, precarica, PreviewPlayer, WebAudioBackend } from './audio'
 import { UplinkCapture } from './uplinkCapture'
 import { tieniSveglia } from './schedaSveglia'
 import { executeRemote, toRemoteState } from '../../core/remote'
@@ -30,6 +30,8 @@ export function useRadio() {
       warn: (text) => void api.registroRegia(text).catch(() => undefined),
       prepare: (track) => {
         if (track.id > 0) void api.preparaBrano(track.id).catch(() => undefined)
+        // il file intero in memoria: al cambio e mentre suona non si aspetta più il disco (puntate lunghe escluse)
+        if (track.duration > 0 && track.duration <= 20 * 60) precarica(api.mediaUrl(track))
       },
       expandEvent: async (event) => {
         // brano in onda e prossimo, per gli annunci con la voce sintetica

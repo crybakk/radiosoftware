@@ -13,6 +13,7 @@
  * risultava live.
  */
 import { spawn } from 'node:child_process'
+import { bassaPriorita } from './priorita'
 import { BOUNDS_SAMPLE_RATE, blockFeatures, bodyOf, classify } from './musicBounds'
 
 /** Versione del calcolo: i brani controllati con una versione precedente si ricontrollano in background. */
@@ -52,6 +53,7 @@ function leggi(ffmpeg: string, path: string, pos: string[], dopo: string[], sign
   ]
   return new Promise((resolve, reject) => {
     const p = spawn(ffmpeg, args, { windowsHide: true, signal })
+    bassaPriorita(p.pid)
     const chunks: Buffer[] = []
     let size = 0
     let err = ''

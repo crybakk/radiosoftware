@@ -286,12 +286,31 @@ export class LibraryService {
   // ---------- lavoro di fondo, un brano alla volta ----------
 
   /** Giro su una coda di brani; `uno` dice false per fermarsi (analisi interrotta). */
+  /** Fino a quando il lavoro in sottofondo resta in pausa (cambio di brano vicino). */
+  private pausaFino = 0
+
+  /**
+   * Mette in pausa il lavoro in sottofondo per `ms` millisecondi (il brano a metà finisce): attorno ai cambi di brano
+   * disco e processori servono alla messa in onda.
+   */
+  pausaFondo(ms: number): void {
+    this.pausaFino = Math.max(this.pausaFino, Date.now() + ms)
+  }
+
+  private async attendiPausa(): Promise<void> {
+    while (!this.stopRequested && !this.chiuso && Date.now() < this.pausaFino) {
+      await new Promise((r) => setTimeout(r, Math.min(1000, this.pausaFino - Date.now())))
+    }
+  }
+
   private async ciclo(pending: (limit: number) => Track[], uno: (t: Track) => Promise<boolean>): Promise<void> {
     let lastEmit = 0
     for (;;) {
       const batch = pending(20)
       if (!batch.length || this.stopRequested) break
       for (const t of batch) {
+        // i brani appena copiati (corsia veloce) non aspettano: servono in onda tra poco
+        if (!this.urgentRunning) await this.attendiPausa()
         if (this.stopRequested) return
         if (!(await uno(t))) return
         if (Date.now() - lastEmit > 1000) {

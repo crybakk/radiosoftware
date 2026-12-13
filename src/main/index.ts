@@ -31,6 +31,7 @@ import { AI_LABEL, cleanPlan, exportForClaude, parseImportedPlan, planEvents, su
 import { RadioDb, type TrackEdit, type TrackSearch } from '../core/db'
 import { RotationService } from '../core/rotationService'
 import type { ScheduledEvent, Settings, Track, TrackKind } from '../core/types'
+import { bassaPriorita } from '../core/priorita'
 import { LibraryService } from './library'
 import { VoiceTuning, type NightChild } from './voceAffina'
 import { leggiTutto, serveFile } from './media'
@@ -49,6 +50,9 @@ protocol.registerSchemesAsPrivileged([
 
 // Cartella dati alternativa (prove, installazione portatile)
 if (process.env.RADIO_DATA_DIR) app.setPath('userData', process.env.RADIO_DATA_DIR)
+
+/** Pausa del lavoro in sottofondo attorno a un cambio di brano (parte un minuto prima del cambio). */
+const PAUSA_FONDO_CAMBIO_MS = 90_000
 
 // Un'unica istanza: due regie aperte sullo stesso database sarebbero un disastro in onda.
 const primary = app.requestSingleInstanceLock()
@@ -152,12 +156,15 @@ if (primary) app.whenReady().then(async () => {
   db.closeDanglingLog(new Date())
   const voiceTuningDir = join(app.getPath('userData'), 'voce-affina')
   // analisi per il Mix DJ in un processo a parte: la piccola AI dei battiti riparte pulita a ogni riavvio
-  const djAvvio = canaleProcesso((data) =>
-    utilityProcess.fork(fileURLToPath(djWorkerUrl()), [], {
+  const djAvvio = canaleProcesso((data) => {
+    const child = utilityProcess.fork(fileURLToPath(djWorkerUrl()), [], {
       serviceName: 'Radio Regia analisi Mix DJ',
       env: { ...process.env, RADIO_DJ_DATI: JSON.stringify(data) }
     })
-  )
+    // analisi in sottofondo: priorità bassa, la messa in onda passa prima
+    child.once('spawn', () => bassaPriorita(child.pid))
+    return child
+  })
   const library = new LibraryService(db, ffmpegPath(), djWorkerUrl(), (riga) => log(riga), beatModelPath(), join(voiceTuningDir, 'voce-testa.json'), djAvvio)
   // affinamento dell'AI della voce sui brani della radio: di notte (2-6), in un processo a parte a priorità bassa
   const voiceTuning = new VoiceTuning({
@@ -174,7 +181,7 @@ if (primary) app.whenReady().then(async () => {
   voiceTuning.start()
   app.on('will-quit', () => voiceTuning.stop())
   const rotation = new RotationService(db)
-  const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath())
+  const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath(), (riga) => log(riga))
   // registrazione in regia dei programmi fatti dallo studio (stesso audio che va al ponte)
   // la cartella si può cambiare dalle Impostazioni; se quella scelta non si raggiunge si registra in quella di base
   const cartellaRegistrazioniBase = join(app.getPath('userData'), 'registrazioni')
@@ -272,8 +279,9 @@ if (primary) app.whenReady().then(async () => {
   const tagWorker = (s: TagService) => tags.find((w) => w.service === s)!
   const log = registro(join(app.getPath('userData'), 'logs'))
   regLog = log
-  // processo principale fermo per più di 5 secondi: resta scritto quanto e se c'era una registrazione in corso
-  sentinella(log, () => (studioRecorder.status().active ? 'durante una registrazione' : ''))
+  // processo principale fermo per più di 2 secondi (l'invio al server passa di qui: è un buco in onda): resta scritto
+  // quanto e se c'era una registrazione in corso
+  sentinella(log, () => (studioRecorder.status().active ? 'durante una registrazione' : ''), 2000)
   // errori gravi nel registro, senza cambiare cosa fa la regia quando capitano
   process.on('uncaughtExceptionMonitor', (e) => log(`errore non gestito: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
   // la messa in onda gira nella finestra: se la finestra cade (memoria finita, errore grave) si ricarica da sola e
@@ -604,15 +612,23 @@ if (primary) app.whenReady().then(async () => {
     const path = percorsoMedia(url)
     if (!path || path === 'vietato') throw new Error('file non permesso')
     if ((await stat(path)).size > 300 * 1024 * 1024) throw new Error('file troppo grande')
-    return new Uint8Array(await readFile(path))
+    const t0 = Date.now()
+    const dati = new Uint8Array(await readFile(path))
+    const ms = Date.now() - t0
+    if (ms > 3000) log(`brano lento da leggere (${(ms / 1000).toFixed(1)} s, cartella sincronizzata o disco lento?): ${path}`)
+    return dati
   })
   handle('registroRegia', (riga: string) => log(`messa in onda: ${String(riga).slice(0, 2000)}`))
   // il prossimo brano letto dal disco un minuto prima: se è lento a uscire (cartella sincronizzata, disco di rete)
-  // resta scritto nel registro
+  // resta scritto nel registro. I brani fino a 20 minuti li legge già in memoria la messa in onda (leggiMedia):
+  // qui si leggono solo quelli lunghi (puntate), che restano sul disco.
+  // Intanto il lavoro in sottofondo (analisi dei brani) si mette in pausa fino a poco dopo il cambio: disco e
+  // processori liberi per la messa in onda.
   let preparazione: Promise<void> = Promise.resolve()
   handle('preparaBrano', (trackId: number) => {
+    library.pausaFondo(PAUSA_FONDO_CAMBIO_MS)
     const t = db.getTrack(Number(trackId))
-    if (!t) return
+    if (!t || (t.duration > 0 && t.duration <= 20 * 60)) return
     preparazione = preparazione.then(async () => {
       try {
         const ms = await leggiTutto(t.path)

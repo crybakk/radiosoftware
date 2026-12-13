@@ -89,10 +89,10 @@ export class PonteService {
   /** Ritardo di chi ascolta in HLS detto dal server (secondi), null se non lo dice. */
   private ritardoServer: number | null = null
 
-  constructor(db: RadioDb, dataDir: string, ffmpegPath: string | null) {
+  constructor(db: RadioDb, dataDir: string, ffmpegPath: string | null, log: (riga: string) => void = () => {}) {
     this.db = db
     this.dataDir = dataDir
-    this.uplink = new Uplink(ffmpegPath ?? 'ffmpeg')
+    this.uplink = new Uplink(ffmpegPath ?? 'ffmpeg', log)
     this.uplink.onStatus(() => this.emit())
     this.remote = new RemoteLink(
       async (cmd, by) => {

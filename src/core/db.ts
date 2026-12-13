@@ -20,6 +20,7 @@ import {
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL; -- con WAL basta: le scritture non aspettano il disco (con il disco occupato la regia si fermava)
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS folders (

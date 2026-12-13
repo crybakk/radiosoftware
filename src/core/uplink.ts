@@ -67,9 +67,12 @@ export function explainError(stderr: string): string {
   return clean ? clean.replace(/^\[[^\]]+\]\s*/, '').slice(0, 160) : 'Collegamento interrotto: la regia riprova da sola.'
 }
 
-/** Attesa prima del tentativo n (1, 2, 3…): 2, 4, 8, 16, 30, 30… secondi. */
+/**
+ * Attesa prima del tentativo n (1, 2, 3…): 1, 2, 4, 8, 16, 30, 30… secondi. Il primo tentativo è quasi subito: un
+ * salto breve del 4G non deve diventare un buco lungo in onda.
+ */
 export function backoffSeconds(attempt: number): number {
-  return Math.min(30, 2 ** Math.max(1, attempt))
+  return Math.min(30, 2 ** (Math.max(1, attempt) - 1))
 }
 
 /**
@@ -92,8 +95,16 @@ export class Uplink {
   private status: UplinkStatus = { state: 'spento', message: 'Collegamento al server spento', connectedSince: null, reconnects: 0, retryIn: null, retryAt: null, kbps: 0 }
   private listeners = new Set<(s: UplinkStatus) => void>()
   private ffmpegPath: string
+  /** Quando è caduto il collegamento (per scrivere nel registro quanto è durato il buco). */
+  private cadutoAt: number | null = null
+  /** Ultima volta che si è scritto nel registro dell'audio scartato. */
+  private scartatoLog = 0
 
-  constructor(ffmpegPath: string) {
+  constructor(
+    ffmpegPath: string,
+    /** Registro della regia: cadute e riprese del collegamento, audio scartato. */
+    private log: (riga: string) => void = () => {}
+  ) {
     this.ffmpegPath = ffmpegPath
   }
 
@@ -130,6 +141,7 @@ export class Uplink {
 
   stop(): void {
     this.wanted = false
+    this.cadutoAt = null
     this.clearRetry()
     this.killProc()
     this.set({ state: 'spento', message: 'Collegamento al server spento', connectedSince: null, kbps: 0 })
@@ -140,7 +152,14 @@ export class Uplink {
     const p = this.proc
     if (!p || p.stdin.destroyed || !p.stdin.writable) return
     // se ffmpeg è bloccato (rete ferma) non accumuliamo memoria all'infinito
-    if (p.stdin.writableLength > 2 * 1024 * 1024) return
+    if (p.stdin.writableLength > 2 * 1024 * 1024) {
+      const now = Date.now()
+      if (now - this.scartatoLog > 60_000) {
+        this.scartatoLog = now
+        this.log('invio al server bloccato (rete lenta o ferma): audio scartato, in onda c\'è un buco')
+      }
+      return
+    }
     p.stdin.write(pcm)
   }
 
@@ -192,6 +211,10 @@ export class Uplink {
           const kbps = Math.round(((bytes - this.lastBytes) * 8) / Math.max(0.2, (now - this.lastBytesAt) / 1000) / 1000)
           if (this.status.state !== 'collegato') {
             this.attempt = 0
+            if (this.cadutoAt !== null) {
+              this.log(`collegamento al server ripreso dopo ${((now - this.cadutoAt) / 1000).toFixed(1)} s senza audio`)
+              this.cadutoAt = null
+            }
             this.set({ state: 'collegato', message: 'Collegata al server', connectedSince: new Date().toISOString(), kbps })
           } else {
             this.set({ kbps })
@@ -210,6 +233,10 @@ export class Uplink {
     this.proc = null
     if (!this.wanted) return
     const wasConnected = this.status.state === 'collegato'
+    if (wasConnected) {
+      this.cadutoAt = Date.now()
+      this.log(`collegamento al server caduto: ${message}`)
+    }
     this.attempt++
     const wait = backoffSeconds(this.attempt)
     this.retryAt = Date.now() + wait * 1000
