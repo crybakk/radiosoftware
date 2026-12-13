@@ -417,18 +417,25 @@ export class RegistrazioneProgrammi {
         const size = statSync(x.file).size
         const kbps = this.d.maxKbps ?? 0
         let last = 0
-        const body = Readable.toWeb(
-          createReadStream(x.file).pipe(
-            limitaVelocita((kbps * 1000) / 8, (n) => {
-              x.inviatiByte = n
-              if (n - last > 1024 * 1024) {
-                last = n
-                this.emit()
-              }
-            })
-          )
-        ) as ReadableStream<Uint8Array>
-        await server.upload(f, body, size)
+        const file = createReadStream(x.file)
+        const lim = limitaVelocita((kbps * 1000) / 8, (n) => {
+          x.inviatiByte = n
+          if (n - last > 1024 * 1024) {
+            last = n
+            this.emit()
+          }
+        })
+        // pipe() non chiude il file se l'invio si interrompe: senza questo ogni tentativo fallito (4G caduto, ponte
+        // spento, un tentativo al minuto) lasciava il file aperto e bloccato su Windows
+        lim.on('close', () => file.destroy())
+        file.on('error', (e) => lim.destroy(e))
+        const body = Readable.toWeb(file.pipe(lim)) as ReadableStream<Uint8Array>
+        try {
+          await server.upload(f, body, size)
+        } finally {
+          lim.destroy()
+          file.destroy()
+        }
         x.stato = 'inviata'
         delete x.errore
         delete x.inviatiByte

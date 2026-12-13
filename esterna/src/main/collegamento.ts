@@ -76,6 +76,13 @@ export interface CollegamentoDeps {
   log?: (s: string) => void
 }
 
+/**
+ * Tempo massimo per aprire il collegamento (ms). Sul 4G o con un wifi a pagamento la richiesta può restare
+ * appesa senza risposta né errore: senza questo limite l'app restava su "Mi collego alla radio…" per sempre
+ * (o per molti minuti) e non tornava in onda da sola.
+ */
+export const APERTURA_MAX_MS = 15_000
+
 /** Byte in attesa sul collegamento oltre i quali l'audio si scarta (rete troppo lenta). */
 const MAX_IN_ATTESA = 512 * 1024
 
@@ -90,6 +97,7 @@ export class Collegamento {
   private tentativo = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private ping: ReturnType<typeof setInterval> | null = null
+  private apertura: ReturnType<typeof setTimeout> | null = null
   /** In onda secondo chi è fuori (ultimo IN ONDA / FUORI ONDA premuto). */
   private inOndaVoluto = false
   private cadutoAlle: number | null = null
@@ -156,6 +164,8 @@ export class Collegamento {
     this.timer = null
     if (this.ping) clearInterval(this.ping)
     this.ping = null
+    if (this.apertura) clearTimeout(this.apertura)
+    this.apertura = null
     const ws = this.ws
     this.ws = null
     try {
@@ -180,8 +190,16 @@ export class Collegamento {
     }
     this.ws = ws
     let vivo = true
+    if (this.apertura) clearTimeout(this.apertura)
+    this.apertura = setTimeout(() => {
+      this.apertura = null
+      // ancora niente risposta: si chiude e si riprova (la chiusura fa ripartire)
+      if (this.ws === ws && ws.readyState === 0) ws.terminate()
+    }, APERTURA_MAX_MS)
     ws.on('open', () => {
       if (this.ws !== ws) return
+      if (this.apertura) clearTimeout(this.apertura)
+      this.apertura = null
       this.tentativo = 0
       this.attesaInizio = true
       // dopo una caduta si resta in onda solo se non è passato troppo tempo
@@ -235,6 +253,8 @@ export class Collegamento {
     ws.on('close', (code, reason) => {
       if (this.ws !== ws) return
       this.ws = null
+      if (this.apertura) clearTimeout(this.apertura)
+      this.apertura = null
       if (this.ping) clearInterval(this.ping)
       this.ping = null
       const testo = reason?.toString() || ''

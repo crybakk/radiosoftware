@@ -163,6 +163,8 @@ interface Slot {
   mixingOut?: boolean
   /** Il Mix DJ non è riuscito: per questo brano vale il cambio normale. */
   noDj?: boolean
+  /** Quando è finito (per il registro, se la fine arriva prima che l'inizio sia scritto). */
+  endedAt?: Date
 }
 
 /** Identifica un jingle della cartwall (i brani della libreria per id, gli altri per file). */
@@ -364,8 +366,11 @@ export class PlayoutEngine {
         cur.mixTriggered = true
         await this.startDjMix(cur, dj.plan)
       } else if (!dj?.ok && pos >= this.mixPoint(cur.item.track, this.queue[0]?.track)) {
-        cur.mixTriggered = true
-        if (this.mode === 'auto' || this.queue[0]?.origin === 'event') {
+        // Il cambio si segna come fatto solo quando parte davvero qualcosa: con la coda vuota (riempimento lento o
+        // non riuscito) o in manuale si riprova al giro dopo, così se la coda si riempie o si passa in automatico
+        // prima della fine il brano dopo entra con la sfumatura invece che a canzone finita, dopo un silenzio.
+        if (this.queue.length && (this.mode === 'auto' || this.queue[0].origin === 'event') && !this.starting) {
+          cur.mixTriggered = true
           // un cambio senza effetti conta per il prossimo passaggio vistoso del Mix DJ
           if (this.djWanted()) this.djSinceShowy++
           const toBreak = !!this.queue[0] && isBreak(this.queue[0].track)
@@ -754,10 +759,16 @@ export class PlayoutEngine {
         }
         this.warn(`"${item.track.artist} - ${item.track.title}" non è partito in tempo (${err.message}): si passa al successivo (${item.track.path})`)
       }
-      if (stale()) {
+      if (!slot.ended) {
+        // avvio non riuscito: il lettore si libera comunque (file aperto, nodi audio), non andrà mai in onda
         slot.ended = true
-        return null
+        try {
+          player.stop()
+        } catch {
+          // già fermo
+        }
       }
+      if (stale()) return null
       this.lastError = `Impossibile riprodurre "${item.track.artist} - ${item.track.title}": ${
         err instanceof Error ? err.message : String(err)
       }`
@@ -778,7 +789,19 @@ export class PlayoutEngine {
     } catch {
       // il registro non deve mai fermare la messa in onda
     }
+    // brano corto finito mentre il registro scriveva l'inizio: la fine va scritta adesso
+    if (slot.ended && slot.endedAt) void this.logEnd(slot, slot.endedAt)
     return slot
+  }
+
+  /** Scrive nel registro la fine del brano (mai bloccante per la messa in onda). */
+  private async logEnd(slot: Slot, end: Date): Promise<void> {
+    if (slot.logId == null) return
+    try {
+      await withTimeout(this.host.logEnd(slot.logId, end, (end.getTime() - slot.startedAt.getTime()) / 1000), LOG_LIMIT_SECONDS * 1000, 'registro di trasmissione')
+    } catch {
+      // ignorato
+    }
   }
 
   private async finish(slot: Slot, list: Slot[]): Promise<void> {
@@ -787,13 +810,8 @@ export class PlayoutEngine {
     const i = list.indexOf(slot)
     if (i >= 0) list.splice(i, 1)
     const end = this.now()
-    if (slot.logId != null) {
-      try {
-        await withTimeout(this.host.logEnd(slot.logId, end, (end.getTime() - slot.startedAt.getTime()) / 1000), LOG_LIMIT_SECONDS * 1000, 'registro di trasmissione')
-      } catch {
-        // ignorato
-      }
-    }
+    slot.endedAt = end
+    await this.logEnd(slot, end)
     // In manuale, se un evento è in testa alla coda parte comunque.
     if (
       list === this.slots &&

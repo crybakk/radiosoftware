@@ -152,8 +152,24 @@ export class Motore {
     for (const t of i.stream.getTracks()) t.stop()
   }
 
-  /** Allinea gli ingressi alle impostazioni (apre i dispositivi nuovi, chiude quelli tolti, cambia i volumi). */
-  async applica(m: ImpostazioniMixer): Promise<void> {
+  private codaApplica: Promise<void> = Promise.resolve()
+  private ultimoApplica: ImpostazioniMixer | null = null
+
+  /**
+   * Allinea gli ingressi alle impostazioni (apre i dispositivi nuovi, chiude quelli tolti, cambia i volumi).
+   * Una volta alla volta: aprire un microfono richiede tempo (permesso, scheda audio) e intanto un cursore mosso
+   * chiamava di nuovo applica, che apriva lo stesso microfono una seconda volta. La prima copia restava nel mix
+   * per sempre: voce doppia in onda e il pulsante muto che non la spegneva più. Se nel frattempo arrivano altre
+   * impostazioni, si applica solo l'ultima.
+   */
+  applica(m: ImpostazioniMixer): Promise<void> {
+    this.ultimoApplica = m
+    const p = this.codaApplica.then(() => (this.ultimoApplica === m ? this.applicaOra(m) : undefined))
+    this.codaApplica = p.catch(() => {})
+    return p
+  }
+
+  private async applicaOra(m: ImpostazioniMixer): Promise<void> {
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {})
     const voluti = new Set(m.canali.map((c) => c.id))
     for (const [id, i] of this.ingressi) {

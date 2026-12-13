@@ -401,6 +401,12 @@ function unlessManual(col: string, field: keyof typeof MANUAL_BITS): string {
 
 export class RadioDb {
   readonly db: DatabaseSync
+  /**
+   * Colonne dei brani senza quelle pesanti dell'analisi DJ (battute, voce, parti in JSON): per le letture di tutta
+   * la libreria. Con SELECT * 20.000 brani portavano dietro decine di MB di testo e bloccavano la regia per mezzo
+   * secondo a ogni riempimento della coda automatica.
+   */
+  private lightCols = '*'
 
   constructor(file: string) {
     this.db = new DatabaseSync(file)
@@ -409,6 +415,12 @@ export class RadioDb {
     this.db.function('minuscolo', { deterministic: true }, (v) => (typeof v === 'string' ? perRicerca(v) : v))
     this.db.exec(SCHEMA)
     this.migrate()
+    const heavy = new Set(['dj_beats', 'dj_vocals', 'dj_parts'])
+    this.lightCols = (this.db.prepare('PRAGMA table_info(tracks)').all() as Row[])
+      .map((r) => String(r.name))
+      .filter((c) => !heavy.has(c))
+      .map((c) => `"${c.replace(/"/g, '""')}"`)
+      .join(', ')
   }
 
   /** Porta i dati delle versioni precedenti al formato attuale. */
@@ -970,7 +982,8 @@ export class RadioDb {
     }
     if (q.category?.trim()) {
       where.push("minuscolo(genre || ',' || mb_genres || ',' || dc_genres || ',' || lfm_tags || ',' || user_tags) LIKE ? ESCAPE '\\'")
-      params.push(`%${escapeLike(q.category.trim().toLowerCase())}%`)
+      // come minuscolo(): senza accenti, altrimenti un'etichetta come "novità" non trova i suoi brani
+      params.push(`%${escapeLike(perRicerca(q.category.trim()))}%`)
     }
     if (q.artistExact?.trim()) {
       where.push('minuscolo(trim(artist)) = ?')
@@ -1151,12 +1164,12 @@ export class RadioDb {
    */
   daControllare(limit = 2000): { tracks: (Track & { motivo: string })[]; total: number } {
     const rows = this.db
-      .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()} ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE`)
+      .prepare(`SELECT ${this.lightCols} FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()} ORDER BY artist COLLATE NOCASE, title COLLATE NOCASE`)
       .all() as Row[]
     const out: (Track & { motivo: string })[] = []
     let total = 0
     for (const r of rows) {
-      const t = rowToTrack(r)
+      const t = rowToTrackLight(r)
       // conta solo il controllo fatto con la versione attuale (quello vecchio sbagliava quasi sempre)
       const live = r.live_s == null || Number(r.live_ver) < LIVE_VERSION ? 0 : Number(r.live_s)
       const motivo =
@@ -1176,11 +1189,11 @@ export class RadioDb {
    */
   doppioni(limit = 1000): { gruppi: { tieni: number; tracks: Track[] }[]; total: number } {
     const rows = this.db
-      .prepare(`SELECT * FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()}`)
+      .prepare(`SELECT ${this.lightCols} FROM tracks WHERE kind = 'music' AND enabled = 1 AND radio_ok = 0 AND ${this.short()}`)
       .all() as Row[]
     const byKey = new Map<string, Track[]>()
     for (const r of rows) {
-      const t = rowToTrack(r)
+      const t = rowToTrackLight(r)
       const k = chiaveDoppione(t)
       if (!k) continue
       const g = byKey.get(k)
@@ -1361,8 +1374,9 @@ export class RadioDb {
 
   /** Musica della libreria con dimensione del file e scelta a mano per il server. */
   musicForServer(): { track: Track; size: number; choice: boolean | null; missing: boolean }[] {
-    return (this.db.prepare("SELECT * FROM tracks WHERE kind = 'music'").all() as Row[]).map((r) => ({
-      track: rowToTrack(r),
+    // senza le battute del Mix DJ: qui servono titoli, percorsi e volumi di tutta la libreria
+    return (this.db.prepare(`SELECT ${this.lightCols} FROM tracks WHERE kind = 'music'`).all() as Row[]).map((r) => ({
+      track: rowToTrackLight(r),
       size: Number(r.file_size),
       choice: r.server_choice == null ? null : Number(r.server_choice) === 1,
       // file sparito (disabilitato dalla scansione), diverso dal brano disabilitato a mano
@@ -1376,7 +1390,7 @@ export class RadioDb {
 
   /** Brani candidati per la rotazione automatica (senza gli "uno" delle battute: per il Mix DJ si rileggono con getTracks). */
   rotationCandidates(kind: TrackKind): Track[] {
-    return (this.db.prepare(`SELECT * FROM tracks WHERE kind = ? AND enabled = 1 AND ${this.auto()}`).all(kind) as Row[]).map(rowToTrackLight)
+    return (this.db.prepare(`SELECT ${this.lightCols} FROM tracks WHERE kind = ? AND enabled = 1 AND ${this.auto()}`).all(kind) as Row[]).map(rowToTrackLight)
   }
 
   libraryStats(): {
@@ -1510,15 +1524,16 @@ export class RadioDb {
       where.push('kind = ?')
       params.push(f.kind)
     }
-    if (f.folder) {
-      where.push("path LIKE ? ESCAPE '\\'")
-      const prefix = f.folder.replace(/[\\/]+$/, '')
-      params.push(`${prefix.replace(/[\\%_]/g, (c) => '\\' + c)}%`)
+    if (f.folder?.trim()) {
+      // confine di cartella vero: "…\\Pop" non prende i brani di "…\\Pop italiano"
+      const dir = trimSep(f.folder.trim())
+      where.push("(path LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')")
+      params.push(`${escapeLike(dir + '\\')}%`, `${escapeLike(dir + '/')}%`)
     }
     if (f.genre) {
-      // genere del file, dei servizi o etichetta tua, senza badare alle maiuscole
+      // genere del file, dei servizi o etichetta tua, senza badare a maiuscole e accenti (come minuscolo())
       where.push("minuscolo(genre || ',' || mb_genres || ',' || dc_genres || ',' || lfm_tags || ',' || user_tags) LIKE ? ESCAPE '\\'")
-      params.push(`%${f.genre.toLowerCase().replace(/[\\%_]/g, (c) => '\\' + c)}%`)
+      params.push(`%${escapeLike(perRicerca(f.genre))}%`)
     }
     const clause = where.join(' AND ')
     if (avoidSince) {
@@ -1658,6 +1673,11 @@ export class RadioDb {
         t?.kind ?? 'music'
       )
     return Number(res.changes) > 0
+  }
+
+  /** Passaggio del server già nel registro (stesso extId). */
+  hasImportedPlay(extId: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM play_log WHERE ext_id = ?').get(extId)
   }
 
   /** Inizio dell'ultimo passaggio importato dal server (null = mai). */

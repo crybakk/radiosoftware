@@ -144,6 +144,8 @@ export class AppEsterna {
   /** Ultimo utente collegato (resta durante una caduta della rete, per il ritorno in onda). */
   private user: string | null = null
   private inOnda = false
+  /** Contatore delle richieste IN ONDA / FUORI ONDA (il nuovo tentativo di un fuori onda vale solo se è l'ultima). */
+  private ondaRichieste = 0
   /** Audio dell'app collegato all'ingresso HTTPS di Liquidsoap (eventi di Liquidsoap). */
   private audioHttps = false
   /** Audio dell'app che arriva in WebRTC. */
@@ -383,14 +385,16 @@ export class AppEsterna {
   }
 
   /** IN ONDA / FUORI ONDA. */
-  async setOnda(on: boolean): Promise<void> {
+  async setOnda(on: boolean, ritenta = false): Promise<void> {
     if (on && !this.conn) return
+    const richiesta = ++this.ondaRichieste
     const ok = await this.d.lq('/app/onda', { on })
     if (!ok) {
-      this.log(`il mixer non ha confermato ${on ? 'IN ONDA' : 'FUORI ONDA'}`)
-      if (this.conn) this.sendTo(this.conn.peer, { t: 'errore', messaggio: `Il server non ha confermato ${on ? 'IN ONDA' : 'FUORI ONDA'}: riprova.` })
-      // fuori onda non confermato: si riprova, la regia deve tornare
-      if (!on) setTimeout(() => void (!this.inOnda ? this.d.lq('/app/onda', { on: false }) : null), 3000)
+      if (!ritenta) this.log(`il mixer non ha confermato ${on ? 'IN ONDA' : 'FUORI ONDA'}`)
+      if (this.conn && !ritenta) this.sendTo(this.conn.peer, { t: 'errore', messaggio: `Il server non ha confermato ${on ? 'IN ONDA' : 'FUORI ONDA'}: riprova.` })
+      // fuori onda non confermato: si riprova finché il mixer conferma, la regia deve tornare (inOnda resta true fino
+      // alla conferma, quindi il controllo va fatto sulle richieste: se nel frattempo ne è arrivata un'altra, vale quella)
+      if (!on) setTimeout(() => void (richiesta === this.ondaRichieste ? this.setOnda(false, true) : null), 3000)
       this.emit()
       return
     }

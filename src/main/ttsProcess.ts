@@ -34,6 +34,10 @@ export function ttsCrashMessage(code: number): string {
 
 type Pending = { resolve: (m: TtsReply) => void; reject: (e: Error) => void }
 
+/** Oltre questi tempi il processo della voce è bloccato: si chiude, al prossimo annuncio se ne apre uno nuovo. */
+const READY_TIMEOUT_MS = 60_000
+const REQUEST_TIMEOUT_MS = 70_000
+
 class TtsWorker {
   private readonly waiting = new Map<number, Pending>()
   private nextId = 1
@@ -42,7 +46,8 @@ class TtsWorker {
 
   constructor(
     private readonly child: TtsChild,
-    onLog: (s: string) => void
+    private readonly onLog: (s: string) => void,
+    private readonly timeoutMs = REQUEST_TIMEOUT_MS
   ) {
     let started = false
     this.ready = new Promise((resolve, reject) => {
@@ -76,13 +81,35 @@ class TtsWorker {
     if (this.exited != null) return Promise.reject(new Error(ttsCrashMessage(this.exited)))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject })
+      // processo bloccato (codice nativo fermo): senza questo limite ogni annuncio successivo resterebbe in attesa
+      // per sempre dietro a questo, fino al riavvio della regia
+      const timer = setTimeout(() => {
+        if (!this.waiting.delete(id)) return
+        reject(new Error('il motore della voce non risponde'))
+        this.onLog(`motore della voce bloccato (nessuna risposta in ${Math.round(this.timeoutMs / 1000)} s): si riavvia`)
+        this.kill()
+      }, this.timeoutMs)
+      this.waiting.set(id, {
+        resolve: (m) => {
+          clearTimeout(timer)
+          resolve(m)
+        },
+        reject: (e) => {
+          clearTimeout(timer)
+          reject(e)
+        }
+      })
       this.child.postMessage({ ...r, id } as TtsRequest)
     })
   }
 
   kill(): void {
-    if (this.exited == null) this.child.kill()
+    if (this.exited != null) return
+    this.child.kill()
+    // da qui non si usa più, anche se l'uscita vera arriva dopo: il prossimo annuncio apre un processo nuovo
+    this.exited = -1
+    for (const w of this.waiting.values()) w.reject(new Error('il motore della voce non risponde'))
+    this.waiting.clear()
   }
 }
 
@@ -91,19 +118,34 @@ class TtsWorker {
  * pronta rende veloci gli annunci successivi); se cade, al prossimo annuncio se ne apre uno nuovo.
  * Un motore aperto in un processo caduto non funziona più: Synth se ne accorge dall'errore e ne apre un altro.
  */
-export function processTtsEngine(o: { spawn: () => TtsChild; log?: (s: string) => void }): EngineFactory & { stop(): void } {
+export function processTtsEngine(o: {
+  spawn: () => TtsChild
+  log?: (s: string) => void
+  readyTimeoutMs?: number
+  requestTimeoutMs?: number
+}): EngineFactory & { stop(): void } {
   const log = o.log ?? (() => {})
   let current: TtsWorker | null = null
   let starting: Promise<TtsWorker> | null = null
   const worker = (): Promise<TtsWorker> => {
     if (current && current.exited == null) return Promise.resolve(current)
     starting ??= (async () => {
-      const w = new TtsWorker(o.spawn(), log)
+      const w = new TtsWorker(o.spawn(), log, o.requestTimeoutMs)
+      let timer: ReturnType<typeof setTimeout> | undefined
       try {
-        await w.ready
+        // un processo che non dice mai "pronto" non deve bloccare per sempre tutti gli annunci
+        const limit = o.readyTimeoutMs ?? READY_TIMEOUT_MS
+        await Promise.race([
+          w.ready,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`motore della voce non partito (nessuna risposta in ${Math.round(limit / 1000)} s)`)), limit)
+          })
+        ])
       } catch (e) {
         w.kill()
         throw e
+      } finally {
+        clearTimeout(timer)
       }
       current = w
       return w

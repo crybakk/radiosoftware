@@ -63,12 +63,20 @@ export function distanzaDallaDiretta(playlist: string): string {
   return playlist.replace(m[0], `${m[0]}\n#EXT-X-START:TIME-OFFSET=-${s}\n#EXT-X-SERVER-CONTROL:HOLD-BACK=${s}`)
 }
 
+/**
+ * Un pezzo in playlist ha al massimo un minuto circa: un'ora ricordata più vecchia di così è di un pezzo con lo stesso
+ * nome di prima di un riavvio di Liquidsoap (i nomi ripartono da 0), e si rilegge dal file.
+ */
+const ORA_VECCHIA_MS = 5 * 60_000
+
 export class OreDeiPezzi {
   private ore = new Map<string, number>()
   private readonly dir: string
+  private readonly now: () => number
 
-  constructor(dir: string) {
+  constructor(dir: string, now: () => number = Date.now) {
     this.dir = dir
+    this.now = now
   }
 
   aggiungi(playlist: string): string {
@@ -99,15 +107,17 @@ export class OreDeiPezzi {
 
   private inizio(nome: string, durata: number): number | null {
     const nota = this.ore.get(nome)
-    if (nota !== undefined) return nota
+    if (nota !== undefined && this.now() - nota < ORA_VECCHIA_MS) return nota
     // solo nomi semplici di file nella cartella HLS
-    if (!/^[A-Za-z0-9_.-]+$/.test(nome)) return null
+    if (!/^[A-Za-z0-9_.-]+$/.test(nome)) return nota ?? null
     try {
       const t = statSync(join(this.dir, nome)).mtimeMs - durata * 1000
+      // stesso pezzo (il file ha solo cambiato data di poco): l'ora già data resta quella
+      if (nota !== undefined && Math.abs(t - nota) < 60_000) return nota
       this.ore.set(nome, t)
       return t
     } catch {
-      return null
+      return nota ?? null
     }
   }
 }
