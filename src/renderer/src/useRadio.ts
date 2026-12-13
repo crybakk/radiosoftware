@@ -82,9 +82,10 @@ export function useRadio() {
   const cartsRef = useRef(cartTracks)
   cartsRef.current = cartTracks
   useEffect(() => {
-    const push = (): void => api.sendRemoteState(toRemoteState(engine.snapshot(), cartsRef.current, ''))
+    // a ogni cambiamento il motore passa già la sua fotografia: non se ne calcola un'altra (5 volte al secondo)
+    const push = (s?: PlayoutSnapshot): void => api.sendRemoteState(toRemoteState(s ?? engine.snapshot(), cartsRef.current, ''))
     const unsub = engine.subscribe(push)
-    const t = setInterval(push, 1000)
+    const t = setInterval(() => push(), 1000)
     return () => {
       unsub()
       clearInterval(t)

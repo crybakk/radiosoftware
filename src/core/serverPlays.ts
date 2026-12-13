@@ -61,5 +61,9 @@ export async function syncServerPlays(db: RadioDb, client: PonteClient, now = ne
     : new Date(now.getTime() - FIRST_IMPORT_DAYS * 86400_000)
   const plays = await client.listPlays(from, new Date(now.getTime() + 60_000))
   if (!Array.isArray(plays) || !plays.length) return 0
-  return importPlays(db, plays, serverIndex(db))
+  // ogni 10 minuti si riscarica l'ultimo giorno: quasi sempre passaggi già importati. L'indice di tutta la libreria
+  // (20.000 brani) si costruisce solo se c'è davvero qualcosa di nuovo
+  const nuovi = plays.filter((p) => !(p && typeof p.at === 'string' && p.source && db.hasImportedPlay(extId(p))))
+  if (!nuovi.length) return 0
+  return importPlays(db, nuovi, serverIndex(db))
 }

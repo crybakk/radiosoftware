@@ -130,7 +130,11 @@ export class PonteClient {
       const msg = e instanceof Error && e.name === 'TimeoutError' ? 'il ponte non risponde' : 'ponte non raggiungibile'
       throw new PonteError(msg)
     }
-    if (r.status === 401) throw new PonteError('token del ponte errato', 401)
+    if (r.status === 401) {
+      // corpo non letto = collegamento tenuto occupato (con il token sbagliato capita a ogni segnale di vita)
+      await r.body?.cancel().catch(() => {})
+      throw new PonteError('token del ponte errato', 401)
+    }
     if (!r.ok) {
       const j = (await r.json().catch(() => null)) as { error?: string } | null
       throw new PonteError(j?.error ?? `errore del ponte (HTTP ${r.status})`, r.status)

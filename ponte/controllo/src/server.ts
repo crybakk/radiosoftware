@@ -1039,7 +1039,9 @@ async function handleAzuracastApi(req: IncomingMessage, res: ServerResponse, url
     const ip = indirizzoLimite(clientIp(req))
     if (sseAperti >= MAX_SSE || !sseIp.prendi(ip)) return json(res, 503, { error: 'troppi collegamenti: riprova più tardi' }, { ...cors, 'Retry-After': '60' }), true
     sseAperti++
+    let chiuso = false
     req.on('close', () => {
+      chiuso = true
       sseAperti--
       sseIp.togli(ip)
     })
@@ -1062,6 +1064,9 @@ async function handleAzuracastApi(req: IncomingMessage, res: ServerResponse, url
       }
     }
     await send()
+    // chi se ne va durante il primo invio (Icecast lento) ha già chiuso: senza questo controllo il timer
+    // resterebbe acceso per sempre (l'evento 'close' è già passato)
+    if (chiuso) return true
     const t = setInterval(() => void send().catch(() => res.destroy()), 10_000)
     req.on('close', () => clearInterval(t))
     return true
@@ -1644,7 +1649,8 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         const file = join(MUSIC_DIR, '.annunci', f)
         if (!existsSync(file)) return json(res, 404, { error: 'non trovato' })
         res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': String((await stat(file)).size), 'Cache-Control': 'no-store' })
-        return void createReadStream(file).pipe(res)
+        // pipeline e non pipe: un file tolto nel frattempo (si tengono solo gli ultimi 200) non fa cadere il server
+        return void pipeline(createReadStream(file), res).catch(() => res.destroy())
       }
       if (!can(me, 'annunci')) return json(res, 403, { error: 'non hai la funzione Annunci vocali: chiedila a un amministratore' })
       const body = await readJson(req)

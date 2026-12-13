@@ -53,7 +53,15 @@ function drawVoices(voices) {
   // durante lo scaricamento si ricontrolla ogni pochi secondi
   clearTimeout(annPoll)
   if (voices.some((x) => x.downloading)) {
-    annPoll = setTimeout(async () => !$('ann').hidden && drawVoices((await api('/api/annunci')).voices), 3000)
+    annPoll = setTimeout(async () => {
+      if ($('ann').hidden) return
+      try {
+        drawVoices((await api('/api/annunci')).voices)
+      } catch {
+        // un errore di rete non deve fermare il controllo (il pulsante restava su "Scarico la voce…")
+        drawVoices(voices)
+      }
+    }, 3000)
   }
 }
 

@@ -98,26 +98,49 @@ class Worker {
   }
 }
 
+class Aborted extends Error {}
+
 /**
  * Motore che usa un processo separato. `fallback` (il motore nello stesso processo) si usa solo se il
  * processo separato non riesce proprio a partire, così l'AI funziona comunque.
  */
-export function processEngine(o: { spawn: () => ChildLike; fallback?: LlmEngine; log?: (s: string) => void }): LlmEngine {
+export function processEngine(o: { spawn: () => ChildLike; fallback?: LlmEngine; log?: (s: string) => void; readyTimeoutMs?: number }): LlmEngine {
   const log = o.log ?? (() => {})
-  const start = async (): Promise<Worker | null> => {
+  const readyMs = o.readyTimeoutMs ?? 2 * 60_000
+  const start = async (signal?: AbortSignal): Promise<Worker | null> => {
+    if (signal?.aborted) throw new Error('interrotto')
+    let w: Worker | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let onAbort: (() => void) | undefined
     try {
-      const w = new Worker(o.spawn(), log)
-      await w.ready
+      w = new Worker(o.spawn(), log)
+      // un processo che non dice mai "pronto" non deve lasciare l'AI "occupata" per sempre: si chiude e il tasto
+      // "Interrompi" (o il limite di tempo della generazione) funziona anche mentre parte
+      await Promise.race([
+        w.ready,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`processo dell'AI non partito (nessuna risposta in ${Math.round(readyMs / 1000)} s)`)), readyMs)
+        }),
+        new Promise<never>((_, reject) => {
+          onAbort = () => reject(new Aborted())
+          signal?.addEventListener('abort', onAbort, { once: true })
+        })
+      ])
       return w
     } catch (e) {
+      w?.kill()
+      if (e instanceof Aborted) throw new Error('interrotto')
       if (!o.fallback) throw e
       log(`AI nello stesso processo della regia: ${e instanceof Error ? e.message : String(e)}`)
       return null
+    } finally {
+      clearTimeout(timer)
+      if (onAbort) signal?.removeEventListener('abort', onAbort)
     }
   }
   return {
     async complete(a) {
-      const w = await start()
+      const w = await start(a.signal)
       if (!w) return o.fallback!.complete(a)
       try {
         return await w.request({ type: 'complete', modelPath: a.modelPath, system: a.system, user: a.user, schema: a.schema }, a.signal)

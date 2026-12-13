@@ -96,7 +96,7 @@ async function refresh() {
     storico = storico.filter((x) => ora - x.t < 180_000)
   } catch {
     // riprova al prossimo giro; senza Internet lo si dice (app aperta senza rete)
-    if (!navigator.onLine && !playing) $('msg').textContent = 'Nessuna connessione a Internet. Quando torna la rete, premi ▶.'
+    if (!navigator.onLine && !playing && !inRipresa) $('msg').textContent = 'Nessuna connessione a Internet. Quando torna la rete, premi ▶.'
   }
   draw()
 }
@@ -117,7 +117,8 @@ function draw() {
   $('onair').textContent = vista.live?.is_live ? `IN DIRETTA · ${vista.live.streamer_name}` : 'IN DIRETTA'
   setArt($('art'), song?.art || '')
   $('noart').hidden = !!song?.art
-  if (!$('play').classList.contains('loading') && navigator.onLine) {
+  // il motivo per cui l'audio non è partito resta finché non si preme di nuovo (prima spariva dopo un secondo)
+  if (!$('play').classList.contains('loading') && navigator.onLine && !avvisoFermo) {
     $('msg').textContent = st.listen_url || st.hls_url ? (info.is_online === false ? 'La radio in questo momento non trasmette.' : '') : 'Indirizzo d\'ascolto non configurato sul server.'
   }
   mediaSession(song, st.name)
@@ -145,6 +146,7 @@ function mediaSession(song, name) {
 // Mentre l'audio carica, o si ferma per la rete, il pulsante mostra che sta caricando.
 let hls = null
 let tentativo = 0
+let avvisoFermo = false
 let attesa = null
 
 function setButton(state) {
@@ -161,6 +163,9 @@ function setButton(state) {
 
 function cleanup() {
   clearTimeout(attesa)
+  clearTimeout(timerRipresa)
+  timerRipresa = null
+  clearTimeout(timerBlocco)
   inAscoltoDa = 0
   ultimaMisura = 0
   mioRitardo = null
@@ -175,7 +180,9 @@ function cleanup() {
 }
 
 function stop() {
+  avvisoFermo = false
   tentativo++
+  inRipresa = false
   cleanup()
   playing = false
   viaHls = false
@@ -263,37 +270,99 @@ function play(mio, isHls) {
   }, 15_000)
   a.play().catch((e) => {
     if (mio !== tentativo || passo !== passi) return
-    if (e?.name === 'NotAllowedError') return fail('Il browser non lascia partire l\'audio: premi di nuovo ▶.')
+    if (e?.name === 'NotAllowedError') return fail('Il browser non lascia partire l\'audio: premi di nuovo ▶.', false)
     if (isHls) startMp3(mio)
     else fail()
   })
 }
 
-function fail(text = 'Il browser non riesce a far partire l\'audio.') {
+function fail(text = 'Il browser non riesce a far partire l\'audio.', ripetibile = true) {
+  // dopo una caduta della rete non ci si arrende al primo tentativo: la rete può metterci un po' a tornare
+  if (inRipresa && ripetibile) return riprendi()
+  inRipresa = false
   tentativo++
   cleanup()
   playing = false
   viaHls = false
   setButton('stopped')
   $('msg').textContent = text
+  avvisoFermo = true
 }
 
-function start() {
+/** automatico = ripartenza da sola dopo una caduta della rete (non il pulsante, le cuffie o la schermata di blocco). */
+function start(automatico) {
   const st = info?.station
   if (!st?.listen_url && !st?.hls_url) return
+  if (automatico === true) inRipresa = true
+  else {
+    inRipresa = false
+    ripartenze = 0
+  }
+  avvisoFermo = false
   const mio = ++tentativo
   cleanup()
   playing = false
   $('msg').textContent = ''
   setButton('loading')
+  if (inRipresa) $('msg').textContent = RIPROVO
   if (st.hls_enabled && st.hls_url) startHls(mio, fresh(st.hls_url))
   else startMp3(mio)
 }
 
+// ---------- la rete cade mentre si ascolta: si riparte da soli ----------
+// L'MP3 e l'HLS letto dal browser (iPhone, Safari, Android) quando la rete cade si fermano ("error", "ended" o
+// "waiting" che non finisce più) e non ripartono da soli: il pulsante restava a girare per sempre e bisognava
+// premere ■ e poi ▶. Ora si riprova da soli, con attese crescenti (2, 4, 8, 16, poi 30 secondi), finché chi
+// ascolta non preme ■; dopo una decina di minuti senza rete ci si ferma e si dice di premere ▶.
+const RIPROVO = 'Collegamento perso: riprovo da solo…'
+const RIPRESE_MAX = 20
+let inRipresa = false
+let ripartenze = 0
+let timerRipresa = null
+let timerBlocco = null
+
+function riprendi() {
+  // dopo un ascolto lungo si ricomincia dalle attese brevi
+  if (inAscoltoDa && Date.now() - inAscoltoDa > 60_000) ripartenze = 0
+  if (ripartenze >= RIPRESE_MAX) {
+    inRipresa = false
+    return fail('Collegamento perso. Quando torna la rete, premi ▶.')
+  }
+  const mio = ++tentativo
+  cleanup()
+  playing = false
+  setButton('loading')
+  $('msg').textContent = RIPROVO
+  const ms = Math.min(30_000, 2_000 * 2 ** ripartenze)
+  ripartenze++
+  inRipresa = true
+  timerRipresa = setTimeout(() => {
+    timerRipresa = null
+    if (mio === tentativo) start(true)
+  }, ms)
+}
+
+/** Il suono si è interrotto mentre si ascoltava. */
+function caduta() {
+  if (playing) riprendi()
+}
+
 const audio = $('audio')
+// con hls.js gli errori della rete li gestisce lui (vedi startHls)
+audio.addEventListener('error', () => !hls && caduta())
+audio.addEventListener('ended', caduta)
+// la rete torna mentre si aspetta il prossimo tentativo: si riprova subito
+window.addEventListener('online', () => {
+  if (!timerRipresa) return
+  clearTimeout(timerRipresa)
+  timerRipresa = null
+  start(true)
+})
 audio.addEventListener('playing', () => {
   if (!audio.src && !hls) return
   clearTimeout(attesa)
+  clearTimeout(timerBlocco)
+  inRipresa = false
   playing = true
   inAscoltoDa ||= Date.now()
   setButton('playing')
@@ -301,6 +370,9 @@ audio.addEventListener('playing', () => {
 // la rete rallenta: si fa vedere che sta caricando, finché riprende da solo
 audio.addEventListener('waiting', () => {
   if (tentativo && (playing || $('play').classList.contains('loading'))) setButton('loading')
+  // ...ma se dopo 20 secondi è ancora fermo, si ricomincia da capo
+  clearTimeout(timerBlocco)
+  if (playing) timerBlocco = setTimeout(caduta, 20_000)
 })
 
 // copertina che non si carica: si mostra la nota al suo posto

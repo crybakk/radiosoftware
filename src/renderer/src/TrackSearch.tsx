@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CartellaLibreria } from '../../core/db'
 import type { Track, TrackKind } from '../../core/types'
 import { KIND_LABEL, mmss } from './format'
@@ -330,7 +330,8 @@ function SceltaArtista({
   const lista = useRef<HTMLUListElement | null>(null)
   // a elenco aperto con un artista già scelto si vedono tutti, non solo quello
   const [cerca, setCerca] = useState('')
-  const trovati = filtraArtisti(artisti, cerca)
+  // con una libreria grande gli artisti sono migliaia: il filtro (senza accenti) si rifà solo se cambia il testo
+  const trovati = useMemo(() => filtraArtisti(artisti, cerca), [artisti, cerca])
 
   useEffect(() => {
     lista.current?.querySelector('.evid')?.scrollIntoView({ block: 'nearest' })

@@ -311,6 +311,9 @@ export function weriftFactory(o: WeriftOptions): SessionFactory {
 
 // ---------- collegamento con Liquidsoap ----------
 
+/** Ogni quanto si ricontrolla l'indirizzo di Liquidsoap nella rete Docker. */
+export const RIRISOLVI_MS = 15_000
+
 /** Socket UDP: manda la voce a Liquidsoap e riceve il ritorno da Liquidsoap. */
 export function voiceSockets(
   voiceTarget: { host: string; port: number },
@@ -333,17 +336,26 @@ export function voiceSockets(
   out.on('error', (e) => console.error(`[microfono] invio voce: ${e.message}`))
   rx.bind(returnPort)
   let target: string | null = null
+  let closed = false
   const resolve = (): void => {
     lookup(voiceTarget.host, { family: 4 })
       .then((r) => (target = r.address))
-      .catch(() => setTimeout(resolve, 5000))
+      .catch(() => {
+        if (!target && !closed) setTimeout(resolve, 5000)
+      })
   }
   resolve()
+  // Liquidsoap ricreato (impostazioni applicate dal pannello, aggiornamento) può avere un indirizzo nuovo nella rete
+  // Docker: senza ricontrollarlo voce, ospiti e app Radio Esterna andrebbero al vecchio indirizzo (muti in onda)
+  const refresh = setInterval(resolve, RIRISOLVI_MS)
+  refresh.unref?.()
   return {
     sendVoice: (pkt) => {
       if (target) out.send(pkt, voiceTarget.port, target)
     },
     close: () => {
+      closed = true
+      clearInterval(refresh)
       out.close()
       rx.close()
     }

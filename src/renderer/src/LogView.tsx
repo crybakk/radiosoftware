@@ -17,6 +17,9 @@ const SOURCE_LABEL: Record<string, string> = {
   esterna: 'Esterna'
 }
 
+/** Righe mostrate al massimo: un periodo lungo (decine di migliaia di passaggi) bloccava l'interfaccia. */
+const MAX_RIGHE = 1000
+
 export function LogView() {
   const today = isoDay(new Date())
   const [from, setFrom] = useState(today)
@@ -30,9 +33,30 @@ export function LogView() {
     // data cancellata o incompleta: resta l'ultimo elenco finché non è di nuovo valida
     if (!range) return
     const [a, b] = range
-    void window.radio.listLog(a, b).then(setEntries)
-    const t = setInterval(() => void window.radio.listLog(a, b).then(setEntries), 5000)
-    return () => clearInterval(t)
+    // una risposta arrivata tardi (date cambiate nel frattempo) non sostituisce l'elenco nuovo
+    let alive = true
+    let t: ReturnType<typeof setInterval> | null = null
+    const load = (): void =>
+      void window.radio
+        .listLog(a, b)
+        .then((x) => {
+          if (!alive) return
+          setEntries(x)
+          // periodo lungo: le righe mostrate (le prime) non cambiano più, non serve rileggerlo
+          if (x.length > MAX_RIGHE && t) {
+            clearInterval(t)
+            t = null
+          }
+        })
+        .catch(() => {})
+    // si riaggiorna da solo solo un periodo che arriva a oggi: rileggere ogni 5 secondi tutto un periodo lungo
+    // (anche un anno, o dall'anno "0002" mentre si scrive la data) bloccava a scatti la regia
+    if (new Date(b).getTime() > Date.now()) t = setInterval(load, 5000)
+    load()
+    return () => {
+      alive = false
+      if (t) clearInterval(t)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to])
 
@@ -83,7 +107,7 @@ export function LogView() {
             </tr>
           </thead>
           <tbody>
-            {entries.map((e) => (
+            {entries.slice(0, MAX_RIGHE).map((e) => (
               <tr key={e.id}>
                 <td className="mono">
                   {new Date(e.startedAt).toLocaleString('it-IT', {
@@ -105,6 +129,11 @@ export function LogView() {
             ))}
           </tbody>
         </table>
+        {entries.length > MAX_RIGHE && (
+          <div className="hint">
+            Mostrati i primi {MAX_RIGHE} passaggi su {entries.length}: per vederli tutti usa «Esporta CSV» o scegli un periodo più corto.
+          </div>
+        )}
       </section>
     </Riquadri>
   )

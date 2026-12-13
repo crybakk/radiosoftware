@@ -302,7 +302,9 @@ export class Recorder {
     } catch (err) {
       this.fail('chiusura della registrazione', err)
     }
-    this.running.delete(r.programId)
+    // durante la chiusura può essere partita una registrazione nuova dello stesso programma (app Radio Esterna:
+    // "Ferma" e subito "Registra"): quella resta in elenco, altrimenti il suo ffmpeg non si fermerebbe più
+    if (this.running.get(r.programId) === r) this.running.delete(r.programId)
     try {
       if (discard) {
         this.d.programs.removeEpisode(r.episodeId)

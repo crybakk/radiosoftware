@@ -271,7 +271,27 @@ if (primary) app.whenReady().then(async () => {
   regLog = log
   // errori gravi nel registro, senza cambiare cosa fa la regia quando capitano
   process.on('uncaughtExceptionMonitor', (e) => log(`errore non gestito: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
-  app.on('render-process-gone', (_e, _wc, d) => log(`finestra della regia chiusa: ${d.reason} (codice ${d.exitCode})`))
+  // la messa in onda gira nella finestra: se la finestra cade (memoria finita, errore grave) si ricarica da sola e
+  // riparte com'era (AUTOMATICO resta AUTOMATICO). Prima restava bianca e in onda c'era silenzio fino a un riavvio a mano.
+  // Al massimo 3 volte in 10 minuti, per non girare in tondo se cade sempre.
+  const ricariche: number[] = []
+  app.on('render-process-gone', (_e, wc, d) => {
+    log(`finestra della regia chiusa: ${d.reason} (codice ${d.exitCode})`)
+    if (d.reason === 'clean-exit' || !win || win.isDestroyed() || wc !== win.webContents) return
+    const ora = Date.now()
+    while (ricariche.length && ora - ricariche[0] > 10 * 60_000) ricariche.shift()
+    if (ricariche.length >= 3) {
+      log('la finestra della regia continua a cadere: non la ricarico più da sola, riavvia la regia')
+      return
+    }
+    ricariche.push(ora)
+    setTimeout(() => {
+      if (!win || win.isDestroyed()) return
+      log('ricarico la finestra della regia')
+      if (DEV_URL) void win.loadURL(DEV_URL)
+      else void win.loadFile(RENDERER_FILE)
+    }, 1000)
+  })
   app.on('child-process-gone', (_e, d) => log(`processo ${d.name ?? d.type} chiuso: ${d.reason} (codice ${d.exitCode})`))
   // l'AI gira in un processo a parte: se il motore nativo cade, la regia resta in onda
   const llm = processEngine({

@@ -594,6 +594,11 @@ async function loadAi(quiet) {
     drawAi(await send({ type: 'aiStatus' }))
   } catch (e) {
     if (!quiet) $('ai-status').textContent = evError(e)
+    // mentre l'AI lavora, un errore passeggero non deve fermare il controllo (lo stato restava "in corso")
+    else if (aiInfo?.job?.state === 'in_corso') {
+      clearTimeout(aiTimer)
+      aiTimer = setTimeout(() => !$('eventi').hidden && loadAi(true), 3000)
+    }
   }
 }
 

@@ -119,6 +119,8 @@ export class AutonomousPlayer {
   }
 
   private starting: Promise<null> | null = null
+  /** Cresce a ogni "Ferma": una preparazione cominciata prima non mette più brani nel mixer. */
+  private sessione = 0
   private preparing: Promise<void> | null = null
 
   /** Doppio clic su "avvia": un solo avvio (un solo brano mandato al mixer, un solo avviso). */
@@ -132,6 +134,8 @@ export class AutonomousPlayer {
     if (!this.lib.count()) throw new Error('la libreria del server è vuota')
     // prima il brano, poi l'interruttore: così si sente subito musica
     await this.prepareNext(this.now())
+    // c'era ancora una preparazione di prima di "Ferma" (che non mette brani): se ne fa una nuova
+    if (!this.prepared) await this.prepareNext(this.now())
     if (!(await this.lq.setActive(true))) {
       this.prepared = null
       throw new Error('il mixer del ponte non risponde')
@@ -146,6 +150,7 @@ export class AutonomousPlayer {
   private async stop(by: string): Promise<null> {
     if (!this.active) return null
     this.active = false
+    this.sessione++
     this.clearTimer()
     // il brano preparato torna in testa alla coda, per non perderlo
     if (this.prepared) this.queue.unshift({ ...this.prepared, uid: `a${++this.seq}` })
@@ -198,9 +203,12 @@ export class AutonomousPlayer {
 
   private async doPrepareNext(airsAt: number): Promise<void> {
     if (this.prepared) return
+    const sessione = this.sessione
     // i brani in coda tolti dalla libreria nel frattempo (eliminati, spostati) si saltano:
     // Liquidsoap non li troverebbe e la diretta resterebbe muta
     const announce = await this.announce(airsAt)
+    // "Ferma" durante l'annuncio: niente brano nel mixer (suonerebbe al posto della regia)
+    if (sessione !== this.sessione) return
     let queued: (ServerTrack & { uid: string }) | undefined
     while (!announce && !queued && this.queue.length) {
       const q = this.queue.shift()!
@@ -218,6 +226,13 @@ export class AutonomousPlayer {
     if (!(await this.lq.push(annotate(this.lib.path(next), next.gainDb, announce ? undefined : next)))) {
       if ('uid' in next) this.queue.unshift(next as ServerTrack & { uid: string })
       throw new Error('il mixer del ponte non risponde')
+    }
+    if (sessione !== this.sessione && !this.active && !this.starting) {
+      // "Ferma" mentre il brano andava al mixer: si toglie di nuovo (la coda del mixer si svuota) e torna in coda qui
+      if ('uid' in next) this.queue.unshift(next as ServerTrack & { uid: string })
+      await this.lq.setActive(false)
+      this.emit()
+      return
     }
     this.prepared = next
     this.emit()
