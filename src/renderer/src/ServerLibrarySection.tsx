@@ -107,7 +107,10 @@ export function ServerLibrarySection({
       )}
       {st?.lastResult && !st.running && <p className="hint">Ultima operazione: {st.lastResult}</p>}
       {st?.lastError && !st.running && <div className="banner error inline-banner">{st.lastError}</div>}
-      {msg && <div className={`banner ${msg.kind === 'ok' ? 'ok' : 'error'} inline-banner`}>{msg.text}</div>}
+      {/* l'errore dell'invio appena premuto è lo stesso di lastError: una volta sola */}
+      {msg && !(msg.kind === 'error' && st?.lastError && cleanError(st.lastError) === msg.text) && (
+        <div className={`banner ${msg.kind === 'ok' ? 'ok' : 'error'} inline-banner`}>{msg.text}</div>
+      )}
       <div className="button-row">
         <button disabled={!!st?.running} onClick={() => void run(() => api.serverSyncExport())}>
           Copia la selezione su disco…

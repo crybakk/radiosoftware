@@ -1726,6 +1726,20 @@ export class RadioDb {
     ).map((r) => ({ track: rowToTrack(r), bytes: Number(r.fp_bytes) }))
   }
 
+  /**
+   * Musica ancora in libreria che adesso non ha un'impronta da mandare: cartella scollegata (chiavetta, disco di
+   * rete) o impronta da rifare perché il file è cambiato. Le loro impronte sul server non si tolgono.
+   */
+  fingerprintKeepPaths(): string[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT t.path FROM tracks t WHERE t.kind = 'music' AND (t.missing = 1 OR (t.enabled = 1 AND ${this.short('t.')} AND t.fp_at IS NULL))`
+        )
+        .all() as Row[]
+    ).map((r) => String(r.path))
+  }
+
   getFingerprint(id: number): Uint8Array | null {
     const r = this.db.prepare('SELECT fp FROM fingerprints WHERE track_id = ?').get(id) as Row | undefined
     return r ? (r.fp as Uint8Array) : null
