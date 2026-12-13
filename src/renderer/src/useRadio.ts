@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS } from '../../core/types'
 import type { PonteStatus } from '../../main/ponte'
 import { impostaLettore, PreviewPlayer, WebAudioBackend } from './audio'
 import { UplinkCapture } from './uplinkCapture'
+import { tieniSveglia } from './schedaSveglia'
 import { executeRemote, toRemoteState } from '../../core/remote'
 
 const api = window.radio
@@ -150,24 +151,13 @@ export function useRadio() {
         warned = false
       }
     }, 200)
-    // la scheda audio che si sospende o si chiude da sola (RodeCaster staccato, Windows che cambia uscita)
-    const ctx = backend.ctx
-    const onState = (): void => {
-      if (ctx.state === 'running') return
-      void api.registroRegia(`scheda audio: stato "${ctx.state}"`).catch(() => undefined)
-      // sospesa da Windows (risparmio energetico, scheda ricollegata): la si risveglia subito, la musica non si ferma
-      if (ctx.state === 'suspended') {
-        void ctx
-          .resume()
-          .then(() => api.registroRegia('scheda audio di nuovo attiva'))
-          .catch(() => undefined)
-      }
-    }
-    ctx.addEventListener('statechange', onState)
+    // la scheda audio che si sospende o si chiude da sola (RodeCaster staccato, Windows che cambia uscita):
+    // la si risveglia e si riprova ogni 3 secondi finché non torna
+    const smetti = tieniSveglia(backend.ctx, (riga) => void api.registroRegia(riga).catch(() => undefined))
     return () => {
       unsub()
       clearInterval(timer)
-      ctx.removeEventListener('statechange', onState)
+      smetti()
     }
   }, [engine, backend])
 

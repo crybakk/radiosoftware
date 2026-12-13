@@ -24,7 +24,7 @@ import { AiService, previewCounts } from './ai'
 import { llamaEngine } from './llm'
 import { processEngine, type ChildLike } from './llmProcess'
 import { processTtsEngine, type TtsChild } from './ttsProcess'
-import { registro } from './registro'
+import { registro, sentinella } from './registro'
 import { AiTitoliService } from './aiTitoli'
 import { exportTitoliPerClaude, leggiRispostaClaude, TITOLI_PER_FILE } from '../core/aiTitoli'
 import { AI_LABEL, cleanPlan, exportForClaude, parseImportedPlan, planEvents, summarize, type AiPlan } from '../core/aiRotation'
@@ -184,9 +184,12 @@ if (primary) app.whenReady().then(async () => {
       const c = cartellaRegistrazioni()
       return { dir: c.dir, avviso: c.ripiego ? `Registro nella cartella di base: ${c.motivo}` : null }
     },
-    ffmpeg: ffmpegPath() ?? 'ffmpeg'
+    ffmpeg: ffmpegPath() ?? 'ffmpeg',
+    // nel registro della regia (logs/regia.log): prima finiva solo nella console e non si vedeva cosa era successo
+    log: (riga) => regLog?.(riga)
   })
   const registrazioni = new RegistrazioneProgrammi({
+    log: (riga) => regLog?.(riga),
     recorder: studioRecorder,
     server: () => {
       const c = ponte.client()
@@ -269,6 +272,8 @@ if (primary) app.whenReady().then(async () => {
   const tagWorker = (s: TagService) => tags.find((w) => w.service === s)!
   const log = registro(join(app.getPath('userData'), 'logs'))
   regLog = log
+  // processo principale fermo per più di 5 secondi: resta scritto quanto e se c'era una registrazione in corso
+  sentinella(log, () => (studioRecorder.status().active ? 'durante una registrazione' : ''))
   // errori gravi nel registro, senza cambiare cosa fa la regia quando capitano
   process.on('uncaughtExceptionMonitor', (e) => log(`errore non gestito: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
   // la messa in onda gira nella finestra: se la finestra cade (memoria finita, errore grave) si ricarica da sola e

@@ -1,5 +1,6 @@
 import workletUrl from './pcm-worklet.js?url&no-inline'
 import type { PonteSettings } from '../../core/types'
+import { withTimeout } from '../../core/playout'
 
 /**
  * Prende l'audio da inviare al ponte: il programma del computer (uscita della regia)
@@ -74,7 +75,8 @@ export class UplinkCapture {
     this.mute = mute
     this.stream = stream
     this.source = source
-    if (this.ctx.state === 'suspended') await this.ctx.resume()
+    // scheda audio sospesa: si prova a risvegliarla senza restare appesi (ci riprova la regia ogni pochi secondi)
+    if (this.ctx.state === 'suspended') await withTimeout(this.ctx.resume(), 5000, 'la scheda audio').catch(() => undefined)
   }
 
   stop(): void {
