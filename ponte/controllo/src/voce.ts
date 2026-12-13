@@ -141,6 +141,24 @@ export class VoiceHub {
     this.emit()
   }
 
+  /** In onda secondo il controllo (per il confronto con lo stato del mixer). */
+  inOnda(): boolean {
+    return this.onAir
+  }
+
+  /**
+   * Il mixer si è riavviato e ha perso la voce: la si rimette in onda, se lo è ancora per il controllo.
+   * true = il mixer ha confermato (o la voce nel frattempo non è più in onda).
+   */
+  async riallinea(): Promise<boolean> {
+    if (!this.onAir) return true
+    const ok = await this.mixer(true)
+    // chiusa o tolta dall'onda mentre il mixer rispondeva: il fuori onda lo rimanda chi l'ha tolta, ma qui
+    // l'acceso è arrivato dopo, quindi va spento di sicuro
+    if (!this.onAir) this.ensureOff()
+    return ok
+  }
+
   /** Comandi al mixer uno dopo l'altro: con due comandi insieme vince l'ultimo dato, non il più lento. */
   private mixer(on: boolean): Promise<boolean> {
     const run = async (): Promise<boolean> => {

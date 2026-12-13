@@ -146,6 +146,8 @@ export class AppEsterna {
   private inOnda = false
   /** Contatore delle richieste IN ONDA / FUORI ONDA (il nuovo tentativo di un fuori onda vale solo se è l'ultima). */
   private ondaRichieste = 0
+  /** Ultimo comando IN ONDA / FUORI ONDA dato al mixer (vale l'ultimo). */
+  private ultimaOnda = false
   /** Audio dell'app collegato all'ingresso HTTPS di Liquidsoap (eventi di Liquidsoap). */
   private audioHttps = false
   /** Audio dell'app che arriva in WebRTC. */
@@ -388,6 +390,7 @@ export class AppEsterna {
   async setOnda(on: boolean, ritenta = false): Promise<void> {
     if (on && !this.conn) return
     const richiesta = ++this.ondaRichieste
+    this.ultimaOnda = on
     const ok = await this.d.lq('/app/onda', { on })
     if (!ok) {
       if (!ritenta) this.log(`il mixer non ha confermato ${on ? 'IN ONDA' : 'FUORI ONDA'}`)
@@ -407,6 +410,29 @@ export class AppEsterna {
     // il titolo si rimanda quando si entra in onda (dopo la dissolvenza): così è quello giusto anche dopo una caduta
     if (on) setTimeout(() => void this.sendTitle(), 1500)
     this.update()
+  }
+
+  /** Per il confronto con lo stato del mixer: IN ONDA premuto, e in onda davvero (con l'audio che arriva). */
+  onda(): { inOnda: boolean; davvero: boolean } {
+    return { inOnda: this.inOnda, davvero: this.effective }
+  }
+
+  /**
+   * Il mixer si è riavviato e ha perso l'IN ONDA dell'app: lo si rimanda (anche se l'app in questo momento è
+   * scollegata e sta tornando). true = il mixer ha confermato (o l'app nel frattempo è andata fuori onda).
+   */
+  async riallinea(): Promise<boolean> {
+    if (!this.inOnda) return true
+    const richiesta = this.ondaRichieste
+    const ok = await this.d.lq('/app/onda', { on: true })
+    // nel frattempo è arrivato un altro comando (FUORI ONDA): vale quello, che si rimanda perché il nostro
+    // IN ONDA potrebbe essere arrivato al mixer dopo
+    if (richiesta !== this.ondaRichieste) {
+      if (!this.ultimaOnda) void this.setOnda(false, true)
+      return true
+    }
+    if (ok) setTimeout(() => void this.sendTitle(), 1500)
+    return ok
   }
 
   /** Evento di Liquidsoap: l'audio dell'app arriva (o non arriva più) all'ingresso HTTPS interno. */

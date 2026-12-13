@@ -165,6 +165,16 @@ interface Slot {
   noDj?: boolean
   /** Quando è finito (per il registro, se la fine arriva prima che l'inizio sia scritto). */
   endedAt?: Date
+  /** Quando finisce la sfumatura in corso (ms, orologio del motore). */
+  fadeUntil?: number
+}
+
+/** Mix DJ in preparazione (il brano che entra aspetta l'aggancio al battito): si può annullare con "Avanti". */
+interface DjStarting {
+  /** Annulla la preparazione: il brano torna in testa alla coda per il cambio normale. */
+  abort(): void
+  /** Si risolve quando la preparazione è finita (riuscita, non riuscita o annullata). */
+  done: Promise<void>
 }
 
 /** Identifica un jingle della cartwall (i brani della libreria per id, gli altri per file). */
@@ -192,6 +202,17 @@ export class PlayoutEngine {
   /** Occorrenze già eseguite (id evento @ orario), per non ripeterle se l'orologio torna indietro. */
   private firedEvents = new Map<string, number>()
   private starting = false
+  /** Il cambio di brano in corso (null = nessuno): gli eventi lo aspettano prima di toccare la coda. */
+  private startingTask: Promise<void> | null = null
+  /** Mix DJ in preparazione (null = nessuno). */
+  private djStarting: DjStarting | null = null
+  /**
+   * Eventi in preparazione, uno dopo l'altro nell'ordine in cui sono scattati. La preparazione (voce sintetica,
+   * notiziario, playlist) non ferma il giro del motore: i cambi brano e il riempimento della coda continuano.
+   */
+  private eventChain: Promise<void> = Promise.resolve()
+  /** Cresce a ogni STOP della regia: gli eventi che si stavano preparando non vanno in onda. */
+  private eventsCancelled = 0
   /** Jingle della cartwall che stanno caricando. */
   private cartsStarting = new Set<string>()
   private filling = false
@@ -260,16 +281,26 @@ export class PlayoutEngine {
     if (!this.current()) await this.startNext()
   }
 
-  /** Sfuma il brano in onda e passa subito al successivo. */
+  /**
+   * Sfuma il brano in onda e passa subito al successivo. Se si stava preparando un Mix DJ (il brano che entra aspetta
+   * il battito) la preparazione si annulla: il successivo parte subito con il cambio normale, senza silenzio.
+   */
   async next(): Promise<void> {
     this.stopped = false
+    if (this.djStarting) await this.abortDjStart()
     const cur = this.current()
     if (cur) this.fade(cur, this.options.crossfadeSeconds)
     await this.startNext()
   }
 
-  /** Ferma tutto con una breve sfumatura e passa in manuale. */
+  /** Ferma tutto con una breve sfumatura e passa in manuale. Annulla anche gli eventi che si stavano preparando. */
   stop(): void {
+    this.eventsCancelled++
+    this.halt()
+  }
+
+  /** STOP senza annullare gli eventi in preparazione (usato dall'azione "Ferma tutto" di un evento). */
+  private halt(): void {
     this.mode = 'manual'
     this.stopped = true
     this.generation++
@@ -345,7 +376,8 @@ export class PlayoutEngine {
       const key = `${event.id}@${at.getTime()}`
       if (this.firedEvents.has(key)) continue
       this.firedEvents.set(key, at.getTime())
-      await this.runEvent(event, now)
+      // non si aspetta: l'evento si prepara mentre il giro continua, i suoi brani entrano in coda quando è pronto
+      void this.runEvent(event, now)
     }
 
     // 1b. tolleranza scaduta: l'evento in testa alla coda non aspetta oltre
@@ -461,16 +493,38 @@ export class PlayoutEngine {
     }
   }
 
-  /** Esegue subito un evento (usato dagli orari e dal tasto "Prova" nell'interfaccia). */
-  async runEvent(event: ScheduledEvent, now: Date = this.now()): Promise<void> {
-    this.stopped = false
+  /**
+   * Esegue subito un evento (usato dagli orari e dal tasto "Prova" nell'interfaccia). Gli eventi si preparano uno
+   * alla volta, nell'ordine in cui sono arrivati; la promessa si risolve quando i brani dell'evento sono in coda.
+   * Uno STOP della regia premuto mentre l'evento si prepara lo annulla.
+   */
+  runEvent(event: ScheduledEvent, now: Date = this.now()): Promise<void> {
+    const cancelled = this.eventsCancelled
+    const run = this.eventChain.then(() => this.applyEvent(event, now, cancelled))
+    // un evento non riuscito non deve bloccare quelli dopo
+    this.eventChain = run.catch(() => undefined)
+    return run
+  }
+
+  private async applyEvent(event: ScheduledEvent, now: Date, cancelled: number): Promise<void> {
+    if (cancelled !== this.eventsCancelled) return
     let steps: EngineStep[]
     try {
       steps = await withTimeout(this.host.expandEvent(event), HOST_LIMIT_SECONDS * 1000, 'preparazione dell\'evento')
     } catch (err) {
+      if (cancelled !== this.eventsCancelled) return
       this.lastError = `Evento "${event.label || event.time}": ${err instanceof Error ? err.message : String(err)}`
+      this.emit()
       return
     }
+    // STOP premuto mentre l'evento si preparava: non va in onda
+    if (cancelled !== this.eventsCancelled) return
+    // un evento "hard" non aspetta il Mix DJ in preparazione: lo annulla e va in onda subito
+    if (event.mode === 'hard' && this.djStarting) await this.abortDjStart()
+    // un cambio di brano in corso finisce prima che l'evento tocchi la coda (i suoi brani vanno davanti agli altri)
+    while (this.startingTask) await this.startingTask
+    if (cancelled !== this.eventsCancelled) return
+    this.stopped = false
     let insertAt = 0
     while (insertAt < this.queue.length && this.queue[insertAt].origin === 'event') insertAt++
     let queuedFront = false
@@ -491,7 +545,7 @@ export class PlayoutEngine {
           insertAt = 0
           break
         case 'stop':
-          this.stop()
+          this.halt()
           stopped = true
           break
         case 'tracks': {
@@ -586,32 +640,101 @@ export class PlayoutEngine {
     }
   }
 
-  /** Avvia il Mix DJ; se non riesce il brano torna in testa alla coda e vale il cambio normale. */
-  private async startDjMix(cur: Slot, plan: MixPlan): Promise<void> {
-    if (this.starting || !this.backend.startMix) return
+  /** Segna un cambio di brano in corso mentre `fn` lavora (gli eventi lo aspettano). */
+  private async busy(fn: () => Promise<void>): Promise<void> {
     this.starting = true
-    const gen = this.generation
-    const item = this.queue.shift()!
+    let done!: () => void
+    this.startingTask = new Promise<void>((r) => (done = r))
     try {
-      this.eventDeadlines.delete(item.uid)
-      const slot = await this.launch(item, this.slots, (p) => this.backend.startMix!(cur.player, p, plan), djLeadSeconds(plan))
-      if (slot) {
-        cur.mixingOut = true
-        this.djOnce = false
-        this.djStyle = null
-        this.djLast = plan.style
-        this.djSinceShowy = isShowy(plan.style) ? 0 : this.djSinceShowy + 1
-      } else if (gen === this.generation) {
-        this.queue.unshift(item)
-        cur.noDj = true
-        cur.mixTriggered = false
-        if (this.lastError) this.lastError = `Mix DJ non riuscito, cambio normale (${this.lastError})`
-      } else {
-        this.queue.unshift(item)
-      }
+      await fn()
     } finally {
       this.starting = false
+      this.startingTask = null
+      done()
       this.emit()
+    }
+  }
+
+  /** Annulla il Mix DJ in preparazione (se c'è) e aspetta che il brano sia tornato in testa alla coda. */
+  private async abortDjStart(): Promise<void> {
+    const dj = this.djStarting
+    if (!dj) return
+    dj.abort()
+    await dj.done
+  }
+
+  /** Avvia il Mix DJ; se non riesce (o viene annullato con "Avanti") il brano torna in testa alla coda e vale il cambio normale. */
+  private async startDjMix(cur: Slot, plan: MixPlan): Promise<void> {
+    if (this.starting || !this.backend.startMix) return
+    let aborted = false
+    let rejectAbort!: (e: Error) => void
+    const abortPromise = new Promise<never>((_, reject) => (rejectAbort = reject))
+    abortPromise.catch(() => undefined)
+    let settled!: () => void
+    const token: DjStarting = {
+      abort: () => {
+        if (aborted) return
+        aborted = true
+        rejectAbort(new Error('Mix DJ annullato'))
+      },
+      done: new Promise<void>((r) => (settled = r))
+    }
+    this.djStarting = token
+    try {
+      await this.busy(async () => {
+        const gen = this.generation
+        const item = this.queue.shift()!
+        this.eventDeadlines.delete(item.uid)
+        let mixStart: Promise<void> | null = null
+        const slot = await this.launch(
+          item,
+          this.slots,
+          (p) => {
+            mixStart = this.backend.startMix!(cur.player, p, plan)
+            return Promise.race([mixStart, abortPromise])
+          },
+          djLeadSeconds(plan),
+          () => aborted
+        )
+        if (slot) {
+          cur.mixingOut = true
+          this.djOnce = false
+          this.djStyle = null
+          this.djLast = plan.style
+          this.djSinceShowy = isShowy(plan.style) ? 0 : this.djSinceShowy + 1
+        } else if (aborted) {
+          // annullato con "Avanti": il brano parte subito con il cambio normale
+          this.queue.unshift(item)
+          cur.noDj = true
+          // se il brano che esce non viene sfumato subito (evento "hard" senza brani davanti) il cambio normale
+          // al punto di mix deve restare possibile
+          cur.mixTriggered = false
+          // la regia audio, rinunciando al mix, rimette normale il brano che esce: la sua sfumatura va ripresa
+          const pending = mixStart as Promise<void> | null
+          if (pending) {
+            const refade = (): void => {
+              if (cur.ended || !cur.fading) return
+              const left = cur.fadeUntil != null ? (cur.fadeUntil - this.now().getTime()) / 1000 : this.options.crossfadeSeconds
+              try {
+                cur.player.fadeOut(Math.max(0.3, left))
+              } catch {
+                // già fermo
+              }
+            }
+            pending.then(refade, refade)
+          }
+        } else if (gen === this.generation) {
+          this.queue.unshift(item)
+          cur.noDj = true
+          cur.mixTriggered = false
+          if (this.lastError) this.lastError = `Mix DJ non riuscito, cambio normale (${this.lastError})`
+        } else {
+          this.queue.unshift(item)
+        }
+      })
+    } finally {
+      if (this.djStarting === token) this.djStarting = null
+      settled()
     }
   }
 
@@ -681,13 +804,13 @@ export class PlayoutEngine {
   private fade(slot: Slot, seconds: number): void {
     if (slot.ended || slot.fading) return
     slot.fading = true
+    slot.fadeUntil = this.now().getTime() + seconds * 1000
     slot.player.fadeOut(seconds)
   }
 
   private async startNext(): Promise<void> {
     if (this.starting) return
-    this.starting = true
-    try {
+    await this.busy(async () => {
       // prova fino a 3 brani: se un file è sparito o rovinato passa al successivo
       const gen = this.generation
       for (let attempt = 0; attempt < 3 && this.queue.length; attempt++) {
@@ -701,10 +824,7 @@ export class PlayoutEngine {
           break
         }
       }
-    } finally {
-      this.starting = false
-      this.emit()
-    }
+    })
   }
 
   /** Brani in coda il cui file è già stato preparato. */
@@ -731,7 +851,9 @@ export class PlayoutEngine {
     list: Slot[],
     start: (p: Player) => Promise<void> = (p) => p.start(),
     /** Secondi in più concessi (anticipo del Mix DJ: il brano "parte" all'aggancio). */
-    leadSeconds = 0
+    leadSeconds = 0,
+    /** Vero se la partenza è stata annullata (Mix DJ interrotto con "Avanti"): il brano non va in onda. */
+    aborted: () => boolean = () => false
   ): Promise<Slot | null> {
     const player = this.backend.createPlayer(item.track, gainForTrack(item.track, this.options.targetLoudness))
     const slot: Slot = {
@@ -749,6 +871,16 @@ export class PlayoutEngine {
     try {
       await withTimeout(start(player), (START_LIMIT_SECONDS + leadSeconds) * 1000, 'partenza del brano')
     } catch (err) {
+      if (aborted()) {
+        // annullato: il lettore si ferma (se partisse dopo non deve sovrapporsi), nessun errore da mostrare
+        slot.ended = true
+        try {
+          player.stop()
+        } catch {
+          // già fermo
+        }
+        return null
+      }
       if (err instanceof TimeoutError) {
         // il brano non è partito in tempo: lo si ferma (se partisse dopo non deve sovrapporsi) e si va avanti
         slot.ended = true
@@ -775,8 +907,8 @@ export class PlayoutEngine {
       if (!(err instanceof TimeoutError)) this.warn(`${this.lastError} (${item.track.path})`)
       return null
     }
-    if (stale()) {
-      // STOP premuto durante il caricamento
+    if (stale() || aborted()) {
+      // STOP premuto durante il caricamento (o Mix DJ annullato proprio mentre partiva)
       slot.ended = true
       player.stop()
       return null

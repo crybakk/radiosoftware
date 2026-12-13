@@ -5,8 +5,9 @@
  * minuti di margine): se sì, ffmpeg legge il programma in onda dal flusso interno di Liquidsoap e lo
  * salva in registrazioni/<puntata>.mp3. Se ffmpeg si ferma (Liquidsoap riavviato, rete interna) riparte
  * da solo e accoda l'audio allo stesso file. A fine fascia la registrazione diventa una bozza.
- * Se il server si spegne di colpo e riparte dentro la stessa fascia, la puntata continua nello stesso
- * file; altrimenti la registrazione interrotta resta una bozza con la durata letta dal file.
+ * Se il server si spegne (di colpo, oppure per un aggiornamento o un riavvio) e riparte dentro la stessa fascia,
+ * la puntata continua nello stesso file; altrimenti la registrazione interrotta resta una bozza con la durata
+ * letta dal file. Una registrazione in fascia fermata a mano (app Radio Esterna) non riparte fino alla fascia dopo.
  * Con il disco quasi pieno (noSpace) non si avvia nessuna registrazione nuova.
  */
 import { spawn as nodeSpawn } from 'node:child_process'
@@ -141,6 +142,11 @@ export class Recorder {
   private timer: ReturnType<typeof setInterval> | null = null
   /** Programmi già segnalati nel log come "non registrati per il disco pieno". */
   private readonly noSpaceLogged = new Set<string>()
+  /**
+   * Registrazioni in fascia fermate a mano (app Radio Esterna): programma → fine della fascia. Fino a lì non si
+   * riparte da soli, altrimenti nascerebbe una seconda puntata con il resto della fascia.
+   */
+  private readonly fermate = new Map<string, number>()
 
   constructor(d: RecorderDeps) {
     this.d = d
@@ -153,7 +159,27 @@ export class Recorder {
     // prima si riprendono le registrazioni interrotte nella fascia in corso, poi si sistemano le altre
     this.tick()
     this.timer = setInterval(() => this.tick(), intervalMs)
-    void fixInterrupted(this.d.programs, this.d.seconds ?? mp3Seconds).catch((err: unknown) => this.fail('durata delle registrazioni interrotte', err))
+    // quelle non riprese (fascia finita durante lo spegnimento): durata dal file e, come a fine fascia, da rivedere
+    void this.chiudiInterrotte().catch((err: unknown) => this.fail('durata delle registrazioni interrotte', err))
+  }
+
+  private async chiudiInterrotte(): Promise<void> {
+    const seconds = this.d.seconds ?? mp3Seconds
+    for (const e of this.d.programs.interruptedDrafts()) {
+      const length = await seconds(this.d.programs.rawFile(e.id)).catch(() => 0)
+      // ripresa nel frattempo (non dovrebbe: il primo giro è già passato)
+      if (!this.d.programs.interruptedDrafts().some((x) => x.id === e.id)) continue
+      this.d.programs.setInterruptedLength(e.id, length)
+      const done = this.d.programs.episode(e.id)
+      if (done && done.status === 'bozza') {
+        this.log(`registrazione interrotta chiusa: ${done.title} (${Math.round(length / 60)} minuti), da rivedere`)
+        try {
+          this.d.onDraft?.(done)
+        } catch (err) {
+          this.fail('avviso della registrazione interrotta', err)
+        }
+      }
+    }
   }
 
   private fail(what: string, err: unknown): void {
@@ -182,6 +208,10 @@ export class Recorder {
         if (r && !r.stopping && slot && slot.to > r.to) r.to = slot.to
         if (r && (!slot || now >= r.to)) void this.finish(r)
         else if (!r && slot) {
+          // fermata a mano dentro questa fascia: si riparte solo alla fascia dopo
+          const ferma = this.fermate.get(p.id)
+          if (ferma !== undefined && now < ferma) continue
+          this.fermate.delete(p.id)
           const full = this.d.noSpace?.() ?? null
           if (full) {
             if (!this.noSpaceLogged.has(p.id)) this.log(`registrazione di ${p.title} non avviata: ${full}`)
@@ -207,6 +237,8 @@ export class Recorder {
   startManual(programId: string): string {
     if (!this.d.programs.get(programId)) throw new Error('programma non trovato')
     const now = this.now()
+    // si ricomincia a registrare di proposito: la "fermata" di prima non vale più
+    this.fermate.delete(programId)
     const old = this.running.get(programId)
     if (old && !old.stopping) {
       old.manual = true
@@ -222,7 +254,18 @@ export class Recorder {
   /** Ferma la registrazione a mano del programma (se c'è). */
   async stopManual(programId: string): Promise<void> {
     const r = this.running.get(programId)
-    if (r?.manual) await this.finish(r)
+    if (!r?.manual) return
+    // fermata dentro la fascia del programma: niente seconda puntata per il resto della fascia
+    const slot = this.slotOf(programId, this.now())
+    if (slot) this.fermate.set(programId, slot.to)
+    await this.finish(r)
+  }
+
+  /** Fascia in corso del programma (con il margine), null se non c'è o se il programma non si registra da solo. */
+  private slotOf(programId: string, now: number): { from: number; to: number } | null {
+    const p = this.d.programs.get(programId)
+    if (!p?.record) return null
+    return activeSlot(p.slots, new Date(now), this.d.programs.settings().marginMinutes)
   }
 
   private begin(programId: string, now: number, slot: { from: number; to: number }, manual = false): void {
@@ -275,7 +318,12 @@ export class Recorder {
     })
   }
 
-  private async finish(r: Running, discard = false): Promise<void> {
+  /**
+   * discard = puntata da togliere (programma eliminato). keepOpen = spegnimento del controllo dentro la fascia:
+   * ffmpeg e il file si chiudono, ma la puntata resta "in registrazione" e alla ripartenza continua la stessa
+   * (come dopo uno spegnimento improvviso, vedi Programs e begin).
+   */
+  private async finish(r: Running, discard = false, keepOpen = false): Promise<void> {
     if (r.stopping) return
     r.stopping = true
     if (r.restart) clearTimeout(r.restart)
@@ -305,6 +353,10 @@ export class Recorder {
     // durante la chiusura può essere partita una registrazione nuova dello stesso programma (app Radio Esterna:
     // "Ferma" e subito "Registra"): quella resta in elenco, altrimenti il suo ffmpeg non si fermerebbe più
     if (this.running.get(r.programId) === r) this.running.delete(r.programId)
+    if (keepOpen) {
+      this.log(`registrazione sospesa per lo spegnimento del controllo: alla ripartenza continua la stessa puntata`)
+      return
+    }
     try {
       if (discard) {
         this.d.programs.removeEpisode(r.episodeId)
@@ -328,11 +380,23 @@ export class Recorder {
     }
   }
 
-  /** Spegnimento: le registrazioni in corso diventano bozze. */
+  /**
+   * Spegnimento (aggiornamento, riavvio): le registrazioni della fascia in corso restano aperte e alla ripartenza
+   * continuano la stessa puntata; le altre (a mano fuori fascia) diventano bozze.
+   */
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
-    await Promise.all([...this.running.values()].map((r) => this.finish(r)))
+    const now = this.now()
+    await Promise.all(
+      [...this.running.values()].map((r) => {
+        const slot = this.slotOf(r.programId, now)
+        const e = this.d.programs.episode(r.episodeId)
+        // si riprende solo se alla ripartenza begin la ritrova (iniziata dentro la fascia)
+        const keepOpen = !!slot && !!e && e.status === 'registrazione' && e.recordedFrom >= slot.from
+        return this.finish(r, false, keepOpen)
+      })
+    )
   }
 }
 

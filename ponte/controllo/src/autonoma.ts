@@ -162,6 +162,35 @@ export class AutonomousPlayer {
     return null
   }
 
+  /**
+   * Il mixer (Liquidsoap) si è riavviato da solo e ha perso la diretta autonoma: interruttore spento e coda vuota.
+   * La si riaccende senza brani (li rimette riprendi(), quando si può): il brano preparato era andato perso, torna
+   * in testa alla coda; quello in onda è finito. true = il mixer ha confermato.
+   */
+  async mixerRiavviato(): Promise<boolean> {
+    if (!this.active) return true
+    this.clearTimer()
+    if (this.prepared) this.queue.unshift({ ...this.prepared, uid: `a${++this.seq}` })
+    this.prepared = null
+    this.onAir = null
+    this.emit()
+    return this.lq.setActive(true)
+  }
+
+  /**
+   * Dopo mixerRiavviato: un brano nel mixer, se non ce n'è già uno preparato (al massimo uno, come sempre).
+   * true = c'è un brano nel mixer (o la diretta nel frattempo è stata fermata).
+   */
+  async riprendi(): Promise<boolean> {
+    if (!this.active) return true
+    try {
+      await this.prepareNext(this.now())
+    } catch {
+      return false
+    }
+    return this.prepared !== null || !this.active
+  }
+
   /** Liquidsoap avvisa che è partito un brano della diretta autonoma. */
   onTrackStart(file: string): void {
     if (!this.active) return

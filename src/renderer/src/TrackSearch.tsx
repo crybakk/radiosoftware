@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CartellaLibreria } from '../../core/db'
 import type { Track, TrackKind } from '../../core/types'
 import { KIND_LABEL, mmss } from './format'
-import { filtraArtisti } from './artisti'
+import { filtraArtisti, RIGA_ARTISTA, righeVisibili, scorriA } from './artisti'
 
 interface Filtri {
   title: string
@@ -311,6 +311,9 @@ function FiltroCartella({ value, onChange, refreshKey }: { value: string; onChan
   )
 }
 
+/** Spazio sopra e sotto le righe dell'elenco artisti (px), come il padding di `.elenco-artisti` nel CSS. */
+const BORDO_ELENCO = 4
+
 /**
  * Scelta dell'artista con un elenco tutto nostro che scorre (quello del browser, "datalist", nella regia
  * mostrava solo i primi nomi e non scorreva). Si scrive per restringere l'elenco, si sceglie con un clic
@@ -328,14 +331,28 @@ function SceltaArtista({
   const [aperto, setAperto] = useState(false)
   const [evid, setEvid] = useState(0)
   const lista = useRef<HTMLUListElement | null>(null)
+  // si scorre fino all'artista evidenziato solo se l'ha cambiato la tastiera (o il testo), non il mouse:
+  // altrimenti una riga mezza visibile sotto il mouse farebbe scorrere l'elenco da solo
+  const segui = useRef(true)
   // a elenco aperto con un artista già scelto si vedono tutti, non solo quello
   const [cerca, setCerca] = useState('')
   // con una libreria grande gli artisti sono migliaia: il filtro (senza accenti) si rifà solo se cambia il testo
   const trovati = useMemo(() => filtraArtisti(artisti, cerca), [artisti, cerca])
 
+  // con migliaia di artisti si disegnano solo le righe che si vedono (più qualcuna intorno)
+  const [scorrimento, setScorrimento] = useState(0)
+  const [altezza, setAltezza] = useState(320)
+  const { da, a } = righeVisibili(scorrimento - BORDO_ELENCO, altezza, trovati.length)
+
+  // l'artista evidenziato (frecce della tastiera) resta sempre in vista
   useEffect(() => {
-    lista.current?.querySelector('.evid')?.scrollIntoView({ block: 'nearest' })
-  }, [evid, aperto])
+    const el = lista.current
+    if (!el || !trovati.length) return
+    const y = !segui.current ? null : scorriA(Math.min(evid, trovati.length - 1), el.scrollTop - BORDO_ELENCO, el.clientHeight - 2 * BORDO_ELENCO)
+    if (y !== null) el.scrollTop = y + BORDO_ELENCO
+    setScorrimento(el.scrollTop)
+    setAltezza(el.clientHeight || 320)
+  }, [evid, aperto, trovati])
 
   const scegli = (nome: string): void => {
     onChange(nome)
@@ -350,18 +367,21 @@ function SceltaArtista({
         <input
           value={aperto ? cerca || value : value}
           onChange={(e) => {
+            segui.current = true
             setCerca(e.target.value)
             onChange(e.target.value)
             setEvid(0)
             setAperto(true)
           }}
           onFocus={() => {
+            segui.current = true
             setCerca('')
             setEvid(0)
             setAperto(true)
           }}
           onBlur={() => setAperto(false)}
           onKeyDown={(e) => {
+            segui.current = true
             if (e.key === 'ArrowDown') {
               e.preventDefault()
               setAperto(true)
@@ -388,6 +408,7 @@ function SceltaArtista({
           // mousedown: non togliere il fuoco alla casella (chiuderebbe l'elenco)
           onMouseDown={(e) => {
             e.preventDefault()
+            segui.current = true
             setCerca('')
             setAperto(!aperto)
           }}
@@ -395,24 +416,38 @@ function SceltaArtista({
           ▾
         </button>
         {aperto && (
-          <ul className="elenco-artisti" ref={lista} role="listbox">
+          <ul
+            className="elenco-artisti"
+            ref={lista}
+            role="listbox"
+            onScroll={(e) => setScorrimento(e.currentTarget.scrollTop)}
+          >
             {trovati.length === 0 && <li className="vuoto">Nessun artista con queste lettere</li>}
-            {trovati.map((a, i) => (
-              <li
-                key={a.name}
-                role="option"
-                aria-selected={i === evid}
-                className={i === evid ? 'evid' : ''}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  scegli(a.name)
-                }}
-                onMouseEnter={() => setEvid(i)}
-              >
-                <span>{a.name}</span>
-                <span className="quanti">{a.count}</span>
-              </li>
-            ))}
+            {/* lo spazio delle righe non disegnate, così la barra di scorrimento resta giusta */}
+            {da > 0 && <li className="spazio" aria-hidden style={{ height: da * RIGA_ARTISTA }} />}
+            {trovati.slice(da, a).map((art, j) => {
+              const i = da + j
+              return (
+                <li
+                  key={art.name}
+                  role="option"
+                  aria-selected={i === evid}
+                  className={i === evid ? 'evid' : ''}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    scegli(art.name)
+                  }}
+                  onMouseEnter={() => {
+                    segui.current = false
+                    setEvid(i)
+                  }}
+                >
+                  <span>{art.name}</span>
+                  <span className="quanti">{art.count}</span>
+                </li>
+              )
+            })}
+            {a < trovati.length && <li className="spazio" aria-hidden style={{ height: (trovati.length - a) * RIGA_ARTISTA }} />}
           </ul>
         )}
       </div>

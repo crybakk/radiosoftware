@@ -62,6 +62,7 @@ import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
 import { createHash, randomBytes } from 'node:crypto'
 import { Alarms, DEFAULT_ALARM_CONFIG, type AlarmKey } from './alarms.ts'
+import { ControlloMixer, type StatoMixer } from './controlloMixer.ts'
 import { Notifier } from './notifier.ts'
 import { Relay } from './relay.ts'
 import { eventSections } from './eventiBot.ts'
@@ -105,6 +106,15 @@ import { Attivazione, PAGINA_ATTIVAZIONE } from './attivazione.ts'
 import { AggiornamentoServer } from './aggiornamentoServer.ts'
 import { IconeApp, manifest, nomeIcona } from './installabile.ts'
 import { distanzaDallaDiretta, fraseRitardo, OreDeiPezzi, RitardoHls } from './ritardoHls.ts'
+import { ErroriImprevisti } from './erroriImprevisti.ts'
+
+// errori sfuggiti: si scrivono nel log e si va avanti quando è sicuro (vedi erroriImprevisti.ts)
+const erroriImprevisti = new ErroriImprevisti({
+  log: (testo, errore) => console.error(testo, errore),
+  // un attimo per scrivere il log, poi Docker fa ripartire il controllo
+  esci: (codice) => void setTimeout(() => process.exit(codice), 300)
+})
+erroriImprevisti.installa()
 
 const env = (k: string, d = ''): string => process.env[k] ?? d
 const num = (k: string, d: number): number => {
@@ -169,7 +179,7 @@ const alarms = new Alarms(
     heartbeatSeconds: num('ALLARME_REGIA_MUTA_SECONDI', DEFAULT_ALARM_CONFIG.heartbeatSeconds),
     flapCount: num('ALLARME_RICONNESSIONI', DEFAULT_ALARM_CONFIG.flapCount)
   },
-  (text: string, key: AlarmKey | 'esterna', open: boolean) => {
+  (text: string, key: AlarmKey | 'esterna' | 'mixer', open: boolean) => {
     console.log(`[allarme] ${open ? 'APERTO' : 'chiuso'} ${key}: ${text}`)
     void notifier.send(text)
     // il pannello vede gli allarmi aggiornati (dopo che la classe ha aggiornato il suo stato)
@@ -189,6 +199,8 @@ setInterval(() => relay.pingStudio(), 15_000)
 
 await mkdir(DATA_DIR, { recursive: true })
 let guests: Guests | null = null
+/** Posti voce (microfono e ospiti), per nome nel mixer: li usa il controllo del mixer (controlloMixer.ts). */
+let voiceSlots: { name: string; hub: VoiceHub }[] = []
 
 // ---------- microfono remoto e ospiti (WebRTC) ----------
 
@@ -231,6 +243,7 @@ if (env('MICROFONO_REMOTO', 'si') !== 'no') {
     })
     return hub
   })
+  voiceSlots = slots.map((hub, n) => ({ name: SLOT_NAMES[n], hub }))
   const voice = slots[0]
   voice.onChange = (m) => {
     console.log(`[microfono] ${m.user ? `${m.user}, ${m.onAir ? 'IN ONDA' : 'fuori onda'}` : 'chiuso'}`)
@@ -602,6 +615,36 @@ setTimeout(() => {
 
 // all'avvio la diretta autonoma è ferma: se Liquidsoap era rimasto acceso la spegniamo
 setTimeout(() => void lqPost('/autonoma', { on: false }), 3000)
+
+// mixer riavviato da solo (impostazioni audio, preset di Stereo Tool, crash): ogni 10 secondi si confronta lo stato
+// di Liquidsoap con quello del controllo e si rimette in onda quello che c'era (vedi controlloMixer.ts)
+const controlloMixer = new ControlloMixer({
+  leggi: () =>
+    fetch(`${LIQUIDSOAP}/stato`, { signal: AbortSignal.timeout(3000) })
+      .then((r) => (r.ok ? (r.json() as Promise<StatoMixer>) : null))
+      .catch(() => null),
+  controllo: () => {
+    const app = appEsterna.onda()
+    return {
+      autonoma: auto.state().active,
+      voci: voiceSlots.filter((v) => v.hub.inOnda()).map((v) => v.name),
+      app: app.inOnda,
+      appDavvero: app.davvero
+    }
+  },
+  riaccendiAutonoma: async () => {
+    // il brano che suonava è finito con il mixer
+    playLog.end(['autonoma'])
+    return auto.mixerRiavviato()
+  },
+  riprendiAutonoma: () => auto.riprendi(),
+  voce: (name) => voiceSlots.find((v) => v.name === name)?.hub.riallinea() ?? Promise.resolve(true),
+  app: () => appEsterna.riallinea(),
+  allarme: (text) => alarms.mixerRiavviato(text),
+  log: (text) => console.warn(text)
+})
+// dopo i comandi di avvio qui sopra (voci e diretta autonoma spente)
+setTimeout(() => controlloMixer.avvia(), 15_000).unref()
 const rescan = (): void =>
   void library
     .scan()
@@ -2452,8 +2495,19 @@ const internalServer = createServer(async (req, res) => {
   }
 })
 
-publicServer.listen(PUBLIC_PORT, () => console.log(`Controllo in ascolto sulla porta ${PUBLIC_PORT}${tls ? ' (HTTPS)' : ''}`))
-internalServer.listen(INTERNAL_PORT, () => console.log(`Eventi interni sulla porta ${INTERNAL_PORT}`))
+// avvio finito quando sono aperte tutte e due le porte: da lì un errore imprevisto non fa più ripartire il controllo
+let porteAperte = 0
+const portaAperta = (): void => {
+  if (++porteAperte === 2) erroriImprevisti.pronto()
+}
+publicServer.listen(PUBLIC_PORT, () => {
+  console.log(`Controllo in ascolto sulla porta ${PUBLIC_PORT}${tls ? ' (HTTPS)' : ''}`)
+  portaAperta()
+})
+internalServer.listen(INTERNAL_PORT, () => {
+  console.log(`Eventi interni sulla porta ${INTERNAL_PORT}`)
+  portaAperta()
+})
 
 const shutdown = async (): Promise<void> => {
   video?.stop()

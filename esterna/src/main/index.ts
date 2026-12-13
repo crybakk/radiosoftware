@@ -144,11 +144,14 @@ app.whenReady().then(async () => {
   salvate = carica()
 
   let eraCollegato = false
+  // "Aggiorna" spento in onda e mentre si registra (si crea più sotto: qui solo il segnale che qualcosa è cambiato)
+  let aggiornamentiPronti: Aggiornamenti | null = null
   const collegamento = new Collegamento({
     riavviaInvio: () => manda('riavvia-invio'),
     onRtc: (m) => manda('rtc', m),
     onStato: (s) => {
       manda('stato', s)
+      aggiornamentiPronti?.ricontrolla()
       // appena collegati si rilegge l'elenco dei programmi (per le puntate)
       const ora = s.collegamento === 'collegato'
       if (ora && !eraCollegato) void registrazioni.aggiornaProgrammi().catch(() => {})
@@ -163,7 +166,11 @@ app.whenReady().then(async () => {
   }
 
   // ---------- registrazioni ----------
-  const registratore = new Registratore({ ffmpeg: ffmpegPath(), pezzi: (on) => manda('pezzi', on), log: (s) => console.log(`[registrazione] ${s}`) })
+  const registratore = new Registratore({ ffmpeg: ffmpegPath(), pezzi: (on) => {
+      manda('pezzi', on)
+      // subito dopo: al "ferma" il registratore si segna fermo appena dopo questo avviso
+      queueMicrotask(() => aggiornamentiPronti?.ricontrolla())
+    }, log: (s) => console.log(`[registrazione] ${s}`) })
   /** "solo sul computer" o puntata del programma */
   let modo: 'puntata' | 'locale' | null = null
   let ultimoLocale: string | null = null
@@ -216,7 +223,13 @@ app.whenReady().then(async () => {
   let ultimoFuoriOnda: number | null = null
 
   // ---------- aggiornamenti ----------
-  const aggiornamenti = new Aggiornamenti((s) => manda('aggiornamento', s))
+  const aggiornamenti = new Aggiornamenti(
+    (s) => manda('aggiornamento', s),
+    () => (collegamento.stato().esterna?.inOnda ? 'onda' : registratore.attivo() ? 'registrazione' : null)
+  )
+  aggiornamentiPronti = aggiornamenti
+  // per sicurezza (es. registrazione interrotta da sola) si ricontrolla anche ogni tanto
+  setInterval(() => aggiornamenti.ricontrolla(), 3000)
   aggiornamenti.avvia()
 
   // ---------- sessione e pannello nella scheda Regia ----------
