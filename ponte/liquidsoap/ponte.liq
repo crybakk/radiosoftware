@@ -18,6 +18,11 @@ end
 srt_port = int_of_string(default=9000, env("SRT_PORT", "9000"))
 srt_passphrase = env("SRT_PASSPHRASE", "")
 srt_buffer = float_of_string(default=10., env("SRT_BUFFER_SECONDS", "10"))
+# Secondi senza audio dalla regia prima di chiudere il collegamento. Liquidsoap di suo aspetta 1 secondo: ogni salto
+# del 4G più lungo faceva cadere la regia, che si ricollegava ("Mi collego al server") con 3-4 secondi di silenzio.
+srt_attesa = float_of_string(default=10., env("SRT_ATTESA_SECONDI", "10"))
+# Audio della regia tenuto da parte prima di andare in onda (anche dopo un salto): assorbe i piccoli ritardi.
+srt_riempimento = float_of_string(default=0.5, env("SRT_RIEMPIMENTO_SECONDI", "0.5"))
 processing = env("PROCESSORE_AUDIO", "medio")
 silence_seconds = float_of_string(default=20., env("ALLARME_SILENZIO_SECONDI", "20"))
 controllo = env("CONTROLLO_INTERNO", "http://controllo:8091")
@@ -71,6 +76,7 @@ studio =
       id="studio",
       port=srt_port,
       max=srt_buffer,
+      read_timeout=srt_attesa,
       on_connect=fun () -> notify("studio_connesso", ""),
       on_disconnect=fun () -> notify("studio_scollegato", "")
     )
@@ -79,12 +85,17 @@ studio =
       id="studio",
       port=srt_port,
       max=srt_buffer,
+      read_timeout=srt_attesa,
       passphrase=srt_passphrase,
       enforced_encryption=true,
       on_connect=fun () -> notify("studio_connesso", ""),
       on_disconnect=fun () -> notify("studio_scollegato", "")
     )
   end
+
+# La regia passa da un buffer: se per un attimo non arriva audio (salto del 4G, PC dello studio occupato) si
+# aspetta senza fermare il resto del ponte (riserva, esterne, ospiti, uscite) e senza buttare giù il collegamento.
+studio = buffer(id="buffer_studio", buffer=srt_riempimento, max=srt_buffer, studio)
 
 # --- titolo e artista in onda, inviati dalla regia tramite il controllo ---
 titoli = insert_metadata(studio)

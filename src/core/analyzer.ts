@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { bassaPriorita } from './priorita'
 import type { AnalysisResult } from './db'
 import { BOUNDS_SAMPLE_RATE, findMusicBounds } from './musicBounds'
 
@@ -120,6 +121,7 @@ export function analyzeFile(
         ]
       : [...input, '-vn', '-af', 'ebur128', '-f', 'null', '-']
     const proc = spawn(ffmpegPath, args, { windowsHide: true, signal, killSignal: 'SIGKILL' })
+    bassaPriorita(proc.pid)
     let stderr = ''
     const chunks: Buffer[] = []
     let timedOut = false

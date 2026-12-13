@@ -17,21 +17,76 @@ export function impostaLettore(fn: (url: string) => Promise<Uint8Array>): void {
   lettore = fn
 }
 
+const leggibile = (url: string): boolean => url.startsWith('media:') && !url.startsWith('media://stream')
+
+/**
+ * Brani già letti in memoria: il prossimo (e quello dopo) si leggono dal disco un minuto prima del cambio.
+ * Al cambio e mentre suonano non si tocca più il disco né il processo principale: un disco lento o occupato
+ * (analisi in sottofondo, cartella sincronizzata, antivirus) o la regia ferma qualche secondo non fanno più buchi.
+ */
+const IN_MEMORIA_MAX = 6
+/** Oltre questa grandezza (puntate lunghe) il file resta sul disco. */
+const IN_MEMORIA_MAX_BYTES = 80 * 1024 * 1024
+const inMemoria = new Map<string, { bytes: Uint8Array | null; lettura: Promise<Uint8Array | null> }>()
+
+/** Comincia a leggere in memoria il file di `url` (se non c'è già): per il prossimo cambio. */
+export function precarica(url: string): void {
+  if (!lettore || !leggibile(url) || inMemoria.has(url)) return
+  const leggiFile = lettore
+  const voce: { bytes: Uint8Array | null; lettura: Promise<Uint8Array | null> } = { bytes: null, lettura: Promise.resolve(null) }
+  voce.lettura = leggiFile(url).then(
+    (u8) => {
+      if (u8.byteLength > IN_MEMORIA_MAX_BYTES) {
+        if (inMemoria.get(url) === voce) inMemoria.delete(url)
+        return null
+      }
+      voce.bytes = u8
+      return u8
+    },
+    () => {
+      if (inMemoria.get(url) === voce) inMemoria.delete(url)
+      return null
+    }
+  )
+  inMemoria.set(url, voce)
+  while (inMemoria.size > IN_MEMORIA_MAX) inMemoria.delete(inMemoria.keys().next().value as string)
+}
+
+/** Il file di `url` se è già tutto in memoria. */
+export function giaInMemoria(url: string): Uint8Array | null {
+  return inMemoria.get(url)?.bytes ?? null
+}
+
+/** Svuota i brani in memoria (prove). */
+export function svuotaMemoria(): void {
+  inMemoria.clear()
+}
+
 async function leggi(url: string): Promise<ArrayBuffer> {
-  if (lettore && url.startsWith('media:') && !url.startsWith('media://stream')) {
-    const u8 = await lettore(url)
+  if (lettore && leggibile(url)) {
+    // già in memoria, o in lettura proprio adesso: non si legge una seconda volta
+    const u8 = (await inMemoria.get(url)?.lettura) ?? (await lettore(url))
+    // una copia: decodeAudioData si "prende" il buffer che riceve
     return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer
   }
   return (await fetch(url)).arrayBuffer()
 }
 
-/** Legge e decodifica tutto un brano in memoria, senza mai restare appesi. */
-async function decodeFile(ctx: BaseAudioContext, url: string): Promise<AudioBuffer> {
+/** Legge e decodifica tutto un brano in memoria, senza mai restare appesi (al massimo `ms` millisecondi). */
+async function decodeFile(ctx: BaseAudioContext, url: string, ms = DECODE_TIMEOUT_MS): Promise<AudioBuffer> {
+  if (ms <= 0) throw new Error('lettura del brano in memoria: non c\'è più tempo')
   return withTimeout(
     (async () => ctx.decodeAudioData(await leggi(url)))(),
-    DECODE_TIMEOUT_MS,
+    Math.max(0, Math.min(DECODE_TIMEOUT_MS, ms)),
     'lettura del brano in memoria'
   )
+}
+
+/** Tipo del file per il lettore, dall'estensione (vuoto = lo capisce da solo). */
+function tipoAudio(path: string): string {
+  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? ''
+  const tipi: Record<string, string> = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg' }
+  return tipi[ext] ?? ''
 }
 
 type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void> }
@@ -68,9 +123,12 @@ export class WebAudioBackend implements AudioBackend {
     if (!(from instanceof WebPlayer) || !(to instanceof WebPlayer)) throw new Error('lettori non adatti al Mix DJ')
     // il brano che esce decodificato in memoria: serve per il loop e per sapere dove si trova davvero
     const needBuf = !!plan.loop || BUFFER_STYLES.includes(plan.style)
+    // tempo che resta prima del punto del mix: la lettura non deve mai mangiarselo tutto (poi non ci sarebbe più
+    // tempo per il cambio normale e in onda resterebbe un buco)
+    const finoAlMix = (): number => (plan.aStart - from.position()) / Math.max(0.5, from.rate())
     let buf: AudioBuffer | null = null
     try {
-      buf = await decodeFile(this.ctx, from.url)
+      buf = await decodeFile(this.ctx, from.url, (finoAlMix() - 1.5) * 1000)
     } catch (e) {
       if (needBuf) throw e
     }
@@ -166,6 +224,8 @@ export class WebPlayer implements Player {
   private done = false
   private fadeTimer: ReturnType<typeof setTimeout> | null = null
   private timers: ReturnType<typeof setTimeout | typeof setInterval>[] = []
+  /** Indirizzo del file già in memoria (da liberare alla fine). */
+  private blobUrl: string | null = null
 
   constructor(
     private ctx: AudioContext,
@@ -177,7 +237,13 @@ export class WebPlayer implements Player {
     this.audio = new Audio()
     this.audio.crossOrigin = 'anonymous'
     this.audio.preload = 'auto'
-    this.audio.src = url
+    // il file già letto in memoria suona da lì: niente disco, niente attese al cambio
+    const bytes = giaInMemoria(url)
+    if (bytes) {
+      const tipo = tipoAudio(track.path)
+      this.blobUrl = URL.createObjectURL(new Blob([bytes as BlobPart], tipo ? { type: tipo } : {}))
+    }
+    this.audio.src = this.blobUrl ?? url
     this.mediaGain = ctx.createGain()
     this.bass = ctx.createBiquadFilter()
     this.bass.type = 'lowshelf'
@@ -286,7 +352,7 @@ export class WebPlayer implements Player {
     const tH = plan.bLoop && synced ? t0 + plan.bLoop.until / rateA : tB
     try {
       let introBuf: AudioBuffer | null = null
-      if (plan.bLoop && synced) introBuf = await decodeFile(this.ctx, this.url)
+      if (plan.bLoop && synced) introBuf = await decodeFile(this.ctx, this.url, (t0 - this.ctx.currentTime - 0.5) * 1000)
       await this.load()
       this.audio.preservesPitch = true
       if (introBuf && plan.bLoop) {
@@ -751,6 +817,13 @@ export class WebPlayer implements Player {
     this.gain.disconnect()
     this.audio.removeAttribute('src')
     this.audio.load()
+    if (this.blobUrl) URL.revokeObjectURL(this.blobUrl)
+    this.blobUrl = null
+  }
+
+  /** Vero se suona dal file già in memoria. */
+  inMemoria(): boolean {
+    return this.blobUrl !== null
   }
 }
 

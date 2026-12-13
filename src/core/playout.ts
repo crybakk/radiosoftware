@@ -30,6 +30,12 @@ export interface AudioBackend {
  */
 export const DJ_LEAD_SECONDS = 8
 
+/**
+ * Secondi dopo il punto del Mix DJ oltre i quali, se il brano che entra non è ancora agganciato, si rinuncia al mix
+ * e si fa subito il cambio normale (mai oltre 1,5 secondi prima della fine del brano che esce).
+ */
+export const DJ_LATE_SECONDS = 2
+
 /** Sovrapposizione minima tra due canzoni nei cambi automatici (secondi). */
 export const MIN_MUSIC_OVERLAP_SECONDS = 4
 
@@ -415,12 +421,12 @@ export class PlayoutEngine {
       }
     }
 
-    // 2b. il prossimo brano si prepara un minuto prima (file letto dal disco: niente attese al cambio)
-    const nextItem = this.queue[0]
+    // 2b. il prossimo brano (e quello dopo, se il prossimo non partisse) si prepara un minuto prima
+    // (file letto dal disco in memoria: niente attese al cambio)
     const curNow = this.current()
-    if (nextItem && this.host.prepare && !this.prepared.has(nextItem.uid)) {
-      const at = curNow ? this.secondsToChange(curNow) : 0
-      if (at <= PREPARE_AHEAD_SECONDS) {
+    if (this.host.prepare && this.queue.length && (curNow ? this.secondsToChange(curNow) : 0) <= PREPARE_AHEAD_SECONDS) {
+      for (const nextItem of this.queue.slice(0, 2)) {
+        if (this.prepared.has(nextItem.uid)) continue
         this.prepared.add(nextItem.uid)
         if (this.prepared.size > 50) this.prepared.delete(this.prepared.values().next().value as string)
         try {
@@ -680,6 +686,22 @@ export class PlayoutEngine {
       done: new Promise<void>((r) => (settled = r))
     }
     this.djStarting = token
+    // Guardia: se poco dopo il punto del mix il brano che entra non è ancora agganciato (disco lento, PC occupato)
+    // si rinuncia subito al Mix DJ e si fa il cambio normale finché il brano che esce suona ancora. Prima si
+    // aspettava fino a 20-38 secondi e, se intanto il brano finiva, in onda restava il silenzio.
+    const limite = Math.max(plan.aStart + 0.3, Math.min(plan.aStart + DJ_LATE_SECONDS, this.endPoint(cur.item.track) - 1.5))
+    let tardi = false
+    const guardia = setInterval(() => {
+      let pos: number
+      try {
+        pos = cur.player.position()
+      } catch {
+        return
+      }
+      if (aborted || (!cur.ended && pos < limite)) return
+      tardi = true
+      token.abort()
+    }, 250)
     try {
       await this.busy(async () => {
         const gen = this.generation
@@ -703,7 +725,8 @@ export class PlayoutEngine {
           this.djLast = plan.style
           this.djSinceShowy = isShowy(plan.style) ? 0 : this.djSinceShowy + 1
         } else if (aborted) {
-          // annullato con "Avanti": il brano parte subito con il cambio normale
+          // annullato con "Avanti" (o dalla guardia): il brano parte subito con il cambio normale
+          if (tardi) this.warn(`Mix DJ non pronto in tempo per "${item.track.artist} - ${item.track.title}": cambio normale`)
           this.queue.unshift(item)
           cur.noDj = true
           // se il brano che esce non viene sfumato subito (evento "hard" senza brani davanti) il cambio normale
@@ -733,6 +756,7 @@ export class PlayoutEngine {
         }
       })
     } finally {
+      clearInterval(guardia)
       if (this.djStarting === token) this.djStarting = null
       settled()
     }

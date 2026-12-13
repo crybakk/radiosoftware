@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { bassaPriorita } from '../core/priorita'
 import { dirname, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { DjAnalysis } from '../core/djAnalysis'
@@ -17,6 +18,7 @@ export function decodeMono(ffmpegPath: string, file: string, signal?: AbortSigna
       ['-hide_banner', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file', '-i', file, '-vn', '-ac', '1', '-ar', String(DJ_SAMPLE_RATE), '-f', 'f32le', '-'],
       { windowsHide: true, signal, killSignal: 'SIGKILL' }
     )
+    bassaPriorita(proc.pid)
     const chunks: Buffer[] = []
     let err = ''
     const timer = setTimeout(() => proc.kill('SIGKILL'), timeoutMs)
