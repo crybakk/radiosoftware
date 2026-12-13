@@ -56,12 +56,12 @@ export class Alarms {
   private reconnects: number[] = []
   private lastIcecastError: string | null = null
   private config: AlarmConfig
-  private notify: (text: string, alarm: AlarmKey | 'esterna', open: boolean) => void
+  private notify: (text: string, alarm: AlarmKey | 'esterna' | 'mixer', open: boolean) => void
   private now: () => number
 
   constructor(
     config: AlarmConfig,
-    notify: (text: string, alarm: AlarmKey | 'esterna', open: boolean) => void,
+    notify: (text: string, alarm: AlarmKey | 'esterna' | 'mixer', open: boolean) => void,
     now: () => number = () => Date.now()
   ) {
     this.config = config
@@ -169,6 +169,14 @@ export class Alarms {
       this.close('studio_scollegato')
     }
     if (external) this.externalConnected = true
+  }
+
+  /**
+   * Il mixer (Liquidsoap) si è riavviato da solo e il controllo ha rimesso in onda quello che c'era
+   * (vedi controlloMixer.ts): un avviso, non un allarme che resta aperto.
+   */
+  mixerRiavviato(text: string): void {
+    this.notify(text, 'mixer', true)
   }
 
   /** Spazio sul disco del server sotto la soglia (true) o tornato (false). */

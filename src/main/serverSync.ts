@@ -495,6 +495,28 @@ export class ServerLibrarySync {
         this.addBudget(got || u.size)
         downloaded = true
       }
+      // sul server il brano prende il percorso della regia
+      const sposta = async (): Promise<void> => {
+        const sid = serverId(target, folders)
+        if (!sid) return
+        try {
+          await c.moveUploaded(u.id, sid)
+        } catch (e) {
+          // 409: sul server c'è già un file diverso con quel nome; il brano resta in regia, si va avanti
+          if (!(e instanceof PonteError && e.status === 409)) throw e
+          this.emit({ progress: `sul server esiste già un file diverso: ${sid}` })
+        }
+      }
+      // già presente e uguale (stesso file sul disco e in libreria): il brano non si tocca, niente
+      // analisi rifatte né MusicBrainz di nuovo; il server prende solo il percorso della regia
+      const st0 = downloaded ? null : await stat(target)
+      const prima = st0 ? this.db.fileState(target) : null
+      const uguale = !!st0 && !!prima && !prima.missing && prima.size === st0.size && Math.abs(prima.mtime - st0.mtimeMs) < 1
+      if (uguale) {
+        await sposta()
+        done++
+        continue
+      }
       // nella libreria della regia, con i dati del server se il file non ha i tag
       let info: Awaited<ReturnType<typeof readFileInfo>>
       try {
@@ -513,16 +535,7 @@ export class ServerLibrarySync {
       // caricato apposta per il server: resta sul server anche se la regola lo escluderebbe
       // (per esempio sotto i 192 kbps), altrimenti l'invio dopo lo toglierebbe
       if (downloaded) this.db.setServerChoice(id, true)
-      const sid = serverId(target, folders)
-      if (sid) {
-        try {
-          await c.moveUploaded(u.id, sid)
-        } catch (e) {
-          // 409: sul server c'è già un file diverso con quel nome; il brano resta in regia, si va avanti
-          if (!(e instanceof PonteError && e.status === 409)) throw e
-          this.emit({ progress: `sul server esiste già un file diverso: ${sid}` })
-        }
-      }
+      await sposta()
       this.onCatalogued([id])
       done++
     }

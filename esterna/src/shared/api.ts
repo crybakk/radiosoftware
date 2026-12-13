@@ -95,6 +95,9 @@ export interface StatoRegistrazioneLocale {
   ultimo: string | null
 }
 
+/** Perché adesso non si può aggiornare: si è IN ONDA o si sta registrando. */
+export type BloccoAggiornamento = 'onda' | 'registrazione'
+
 export interface AggiornamentoStato {
   stato: 'nessuno' | 'disponibile' | 'scarico' | 'pronto' | 'errore'
   attuale: string
@@ -105,6 +108,8 @@ export interface AggiornamentoStato {
   scarica?: string
   novita?: { versione: string; novita: string[] }[]
   controllo?: string
+  /** In onda o in registrazione: "Aggiorna" è spento e non si installa niente. */
+  bloccato?: BloccoAggiornamento
 }
 
 export interface EsternaApi {

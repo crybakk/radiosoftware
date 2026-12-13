@@ -12,10 +12,18 @@ const waiting = new Map()
 let ended = false
 let inside = false
 let retry = null
+// ricollegamento automatico se la rete dell'ospite cade (stesso link, si rimanda il nome e si ripassa dalla sala d'attesa)
+let joinedName = null
+let everOpened = false
+let reconnecting = false
+let attempts = 0
+let refused = 0
+let reconnectTimer = null
+const RETRY_SECONDS = [1, 2, 4, 8, 15, 30]
 
 function show(id) {
-  for (const s of ['g-join', 'g-wait', 'g-in', 'g-end']) $(s).hidden = s !== id
-  $('g-leave').hidden = !(id === 'g-wait' || id === 'g-in')
+  for (const s of ['g-join', 'g-wait', 'g-in', 'g-retry', 'g-end']) $(s).hidden = s !== id
+  $('g-leave').hidden = !(id === 'g-wait' || id === 'g-in' || id === 'g-retry')
 }
 function error(text) {
   $('g-error').textContent = text
@@ -122,7 +130,8 @@ function audioFailed(text, again = true) {
   }, 5000)
 }
 
-function cleanup() {
+/** Chiude audio WebRTC e microfono (alla fine, o prima di ricollegarsi: al rientro si riapre tutto da capo). */
+function closeAudio() {
   clearTimeout(retry)
   retry = null
   if (pc) pc.close()
@@ -131,14 +140,27 @@ function cleanup() {
   stream = null
   if (meterCtx) meterCtx.close().catch(() => {})
   meterCtx = null
+  $('g-ret').srcObject = null
+}
+
+function cleanup() {
+  closeAudio()
   $('g-radio').pause()
   $('g-radio').removeAttribute('src')
-  $('g-ret').srcObject = null
+}
+
+/** Le richieste ancora senza risposta non l'avranno più (connessione chiusa). */
+function failPending() {
+  for (const w of waiting.values()) w.reject(new Error('non collegato'))
+  waiting.clear()
 }
 
 function finish(text) {
   ended = true
+  clearTimeout(reconnectTimer)
+  reconnectTimer = null
   cleanup()
+  if (ws && ws.readyState <= 1) ws.close()
   $('g-end-text').textContent = text
   show('g-end')
 }
@@ -146,7 +168,13 @@ function finish(text) {
 function onState(m) {
   inside = m.state === 'dentro'
   if (m.state === 'attesa') {
+    // (di nuovo) in sala d'attesa: il ricollegamento è riuscito
+    reconnecting = false
+    attempts = 0
+    refused = 0
+    error('')
     show('g-wait')
+    if ($('g-radio').src && $('g-radio').paused) $('g-radio').play().catch(() => {})
   } else if (m.state === 'dentro') {
     $('g-radio').pause()
     show('g-in')
@@ -156,27 +184,45 @@ function onState(m) {
   } else if (m.state === 'rifiutato') {
     finish('Il conduttore non può farti entrare adesso')
   } else if (m.state === 'pieno') {
-    finish("La sala d'attesa è piena: riprova tra poco")
     // il ponte chiude la connessione: la si chiude anche da qui
-    ws.close()
+    // (mentre ci si ricollega si riprova da soli più tardi)
+    if (reconnecting) return ws.close()
+    finish("La sala d'attesa è piena: riprova tra poco")
+  } else if (reconnecting) {
+    finish('Il conduttore ha chiuso il link: se vuoi rientrare chiedigli un nuovo link')
   } else {
     finish('Collegamento chiuso')
   }
 }
 
 function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/ospite?t=${encodeURIComponent(token)}`)
+  const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/ospite?t=${encodeURIComponent(token)}`)
+  ws = sock
   let opened = false
-  ws.onopen = () => (opened = true)
-  ws.onmessage = (e) => {
+  sock.onopen = () => {
+    opened = true
+    everOpened = true
+    refused = 0
+  }
+  sock.onmessage = (e) => {
+    if (ws !== sock) return
     const m = JSON.parse(e.data)
     if (m.t === 'hello') {
       document.title = `Ospite · ${m.station}`
       $('g-station').textContent = m.station
       $('g-label').textContent = m.label ? `Invito: ${m.label}` : ''
-      if (m.listenUrl) $('g-radio').src = m.listenUrl
+      if (m.listenUrl && $('g-radio').src !== m.listenUrl) $('g-radio').src = m.listenUrl
       $('g-listen-hint').hidden = !m.listenUrl
-      show('g-join')
+      if (joinedName !== null) {
+        // rientro dopo una caduta: si rimanda il nome da soli, si ripassa dalla sala d'attesa
+        $('g-retry-text').textContent = "Ricollegato: rientro in sala d'attesa…"
+        sock.send(JSON.stringify({ t: 'join', name: joinedName }))
+      } else {
+        reconnecting = false
+        attempts = 0
+        refused = 0
+        show('g-join')
+      }
     } else if (m.t === 'state') {
       onState(m)
     } else if (m.t === 'linea') {
@@ -192,11 +238,58 @@ function connect() {
       }
     }
   }
-  ws.onclose = () => {
+  sock.onclose = () => {
+    if (ws !== sock) return
+    ws = null
+    failPending()
     if (ended) return
-    if (!opened) return finish('Link non valido o scaduto: chiedi un nuovo link al conduttore')
-    finish('Collegamento con la radio perso: ricarica la pagina per rientrare')
+    if (!everOpened) return finish('Link non valido o scaduto: chiedi un nuovo link al conduttore')
+    lost(opened)
   }
+}
+
+/** La connessione con la radio è caduta: si chiude l'audio vecchio e ci si ricollega da soli con lo stesso link. */
+function lost(opened) {
+  inside = false
+  closeAudio()
+  if (!reconnecting) {
+    reconnecting = true
+    attempts = 0
+    refused = 0
+  }
+  error('')
+  show('g-retry')
+  $('g-retry-text').textContent = 'Collegamento perso, mi ricollego…'
+  if (opened) return scheduleReconnect()
+  // la connessione non si è nemmeno aperta: se la radio risponde, il link non vale più (chiuso o scaduto)
+  radioReachable().then((ok) => {
+    if (ended || ws || reconnectTimer) return
+    if (ok && ++refused >= 2) return finish('Il conduttore ha chiuso il link (o è scaduto): se vuoi rientrare chiedigli un nuovo link')
+    scheduleReconnect()
+  })
+}
+
+function radioReachable() {
+  return fetch(location.pathname, { cache: 'no-store' }).then(
+    (r) => r.ok,
+    () => false
+  )
+}
+
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer)
+  const s = RETRY_SECONDS[Math.min(attempts, RETRY_SECONDS.length - 1)]
+  attempts++
+  $('g-retry-text').textContent = `Collegamento perso, mi ricollego… (nuovo tentativo tra ${s} secondi)`
+  reconnectTimer = setTimeout(reconnectNow, s * 1000)
+}
+
+function reconnectNow() {
+  clearTimeout(reconnectTimer)
+  reconnectTimer = null
+  if (ended || ws) return
+  $('g-retry-text').textContent = 'Collegamento perso, mi ricollego…'
+  connect()
 }
 
 $('g-test').addEventListener('click', () => getMic().then(() => ($('g-meter').hidden = false), (e) => error(e.name === 'NotAllowedError' ? 'Il browser non ha dato il permesso per il microfono.' : e.message)))
@@ -208,8 +301,10 @@ $('g-join').addEventListener('submit', async (e) => {
   } catch (err) {
     return error(err.name === 'NotAllowedError' ? 'Il browser non ha dato il permesso per il microfono.' : err.message)
   }
+  if (!ws || ws.readyState !== 1) return error('Mi sto ricollegando alla radio: riprova tra qualche secondo.')
   localStorage.setItem('nome-ospite', $('g-name').value)
-  ws.send(JSON.stringify({ t: 'join', name: $('g-name').value }))
+  joinedName = $('g-name').value
+  ws.send(JSON.stringify({ t: 'join', name: joinedName }))
   if ($('g-radio').src) $('g-radio').play().catch(() => {})
 })
 $('g-leave').addEventListener('click', () => {
@@ -218,5 +313,9 @@ $('g-leave').addEventListener('click', () => {
 })
 $('g-vol').addEventListener('input', () => ($('g-ret').volume = Number($('g-vol').value)))
 $('g-name').value = localStorage.getItem('nome-ospite') || ''
+// la rete è tornata: si riprova subito, senza aspettare il prossimo tentativo
+window.addEventListener('online', () => {
+  if (reconnectTimer) reconnectNow()
+})
 if (!token) finish('Link non valido: manca il codice di invito')
 else connect()

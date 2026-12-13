@@ -70,7 +70,7 @@ export function ImpostazioniView({
             ))}
             <button
               className="primario"
-              disabled={agg.stato === 'scarico' || inOnda}
+              disabled={agg.stato === 'scarico' || inOnda || !!agg.bloccato}
               onClick={() => {
                 setErrore(null)
                 api.installaAggiornamento().catch((e: unknown) => setErrore(testoErrore(e)))
@@ -78,8 +78,11 @@ export function ImpostazioniView({
             >
               {agg.stato === 'scarico' ? `Scarico… ${agg.percentuale ?? 0}%` : api.piattaforma === 'darwin' ? 'Scarica la versione nuova' : 'Aggiorna adesso'}
             </button>
-            {inOnda ? (
-              <p className="nota">Mentre sei in onda non si aggiorna: prima vai FUORI ONDA.</p>
+            {inOnda || agg.bloccato ? (
+              <p className="nota">
+                {inOnda || agg.bloccato === 'onda' ? 'Mentre sei in onda non si aggiorna: prima vai FUORI ONDA.' : 'Mentre registri non si aggiorna: prima ferma la registrazione.'}
+                {agg.stato === 'pronto' && ' La versione nuova è già scaricata: dopo premi "Aggiorna adesso".'}
+              </p>
             ) : (
               <p className="nota">
                 {api.piattaforma === 'darwin'

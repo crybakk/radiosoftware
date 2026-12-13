@@ -12,6 +12,7 @@
 import { app } from 'electron'
 import electronUpdater from 'electron-updater'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { valuta } from '../../ponte/controllo/src/novita.ts'
 import type { AggiornamentoStato, NovitaInstallate } from '../shared/api'
@@ -19,6 +20,53 @@ import type { AggiornamentoStato, NovitaInstallate } from '../shared/api'
 const { autoUpdater } = electronUpdater
 const OGNI = 6 * 3600_000
 const RELEASE_URL = 'https://api.github.com/repos/crybakk/radiosoftware/releases?per_page=30'
+/** Se lo scaricamento non va avanti per 2 minuti (4G debole) si interrompe e si mostra "Riprova". */
+export const FERMO_MS = 2 * 60_000
+export const MSG_FERMO = 'Lo scaricamento si è fermato (rete lenta?). Premi Riprova.'
+// lo stesso modulo che usa electron-updater, per poter interrompere lo scaricamento
+const { CancellationToken } = createRequire(import.meta.url)('builder-util-runtime') as typeof import('builder-util-runtime')
+
+/**
+ * Sorveglia uno scaricamento: se la percentuale (passata con `avanza`) non sale per `ms`, chiama `interrompi`
+ * e `fatto` finisce con l'errore MSG_FERMO, senza aspettare uno scaricamento che magari non risponde più.
+ * Se lo scaricamento finisce (bene o male) prima, `fatto` finisce come lui.
+ */
+export function sorvegliaScaricamento<T>(lavoro: Promise<T>, interrompi: () => void, ms = FERMO_MS): { fatto: Promise<T>; avanza: (percentuale: number) => void } {
+  let ultima = -1
+  let finito = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let fermo: (e: Error) => void = () => {}
+  const fermato = new Promise<never>((_, rifiuta) => (fermo = rifiuta))
+  const attendi = (): void => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      if (finito) return
+      finito = true
+      // prima l'errore chiaro, poi l'interruzione (che fa finire lo scaricamento con un suo errore)
+      fermo(new Error(MSG_FERMO))
+      try {
+        interrompi()
+      } catch {
+        // l'errore per chi guarda c'è già
+      }
+    }, ms)
+  }
+  // l'errore che arriva dopo l'interruzione non resta "non gestito"
+  lavoro.catch(() => undefined)
+  attendi()
+  const fatto = Promise.race([lavoro, fermato]).finally(() => {
+    finito = true
+    clearTimeout(timer)
+  })
+  return {
+    fatto,
+    avanza: (percentuale) => {
+      if (finito || percentuale <= ultima) return
+      ultima = percentuale
+      attendi()
+    }
+  }
+}
 
 /** Elenco delle release da GitHub (senza chiave: 60 richieste l'ora bastano, si controlla ogni 6 ore). */
 async function scaricaRelease(): Promise<unknown> {
@@ -32,6 +80,8 @@ export class Aggiornamenti {
   private readonly avvisa: (s: AggiornamentoStato) => void
   /** valutazione in corso delle note delle release, dopo che electron-updater ha trovato una versione nuova */
   private valutazione: Promise<void> | null = null
+  /** scaricamento in corso: gli si passa la percentuale a ogni pezzo arrivato */
+  private sorveglia: ((percentuale: number) => void) | null = null
 
   constructor(avvisa: (s: AggiornamentoStato) => void) {
     this.avvisa = avvisa
@@ -45,7 +95,12 @@ export class Aggiornamenti {
     autoUpdater.on('update-not-available', () => {
       if (this.stato.stato !== 'scarico') this.cambia({ stato: 'nessuno', novita: undefined, soloServer: undefined })
     })
-    autoUpdater.on('download-progress', (p) => this.cambia({ stato: 'scarico', percentuale: Math.round(p.percent) }))
+    autoUpdater.on('download-progress', (p) => {
+      // dopo un'interruzione arrivano a volte gli ultimi pezzi: non rimettono "Scarico…"
+      if (this.stato.stato !== 'scarico') return
+      this.sorveglia?.(Math.round(p.percent))
+      this.cambia({ stato: 'scarico', percentuale: Math.round(p.percent) })
+    })
     autoUpdater.on('update-downloaded', (i) => this.cambia({ stato: 'pronto', versione: i.version }))
     autoUpdater.on('error', (e) => {
       // senza rete o senza release: si riprova al prossimo controllo, senza disturbare
@@ -128,7 +183,7 @@ export class Aggiornamenti {
     if (!app.isPackaged) throw new Error('Il programma non è installato: aggiornalo dal codice')
     if (this.stato.stato !== 'pronto') {
       this.cambia({ stato: 'scarico', percentuale: 0 })
-      await autoUpdater.downloadUpdate()
+      await this.scarica()
     }
     // le novità si mostrano alla prima apertura con la versione nuova
     try {
@@ -139,6 +194,21 @@ export class Aggiornamenti {
     }
     // installazione silenziosa e riapertura della regia
     autoUpdater.quitAndInstall(true, true)
+  }
+
+  /** Scarica la versione nuova; se la percentuale resta ferma per FERMO_MS, interrompe e lascia "Riprova". */
+  private async scarica(): Promise<void> {
+    const token = new CancellationToken()
+    const s = sorvegliaScaricamento(autoUpdater.downloadUpdate(token), () => {
+      this.cambia({ stato: 'errore', errore: MSG_FERMO })
+      token.cancel()
+    })
+    this.sorveglia = s.avanza
+    try {
+      await s.fatto
+    } finally {
+      this.sorveglia = null
+    }
   }
 
   private cambia(s: Partial<AggiornamentoStato>): void {
