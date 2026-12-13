@@ -312,7 +312,7 @@ export class ServerLibrarySync {
       // brani caricati dal pannello: scendono in regia e vengono catalogati
       const down = await this.downloadUploaded(c, ac.signal, manual)
       // impronte audio per il riconoscimento nelle esterne
-      const fpSent = await this.syncFingerprints(c, manual)
+      const { sent: fpSent, note: fpNote } = await this.syncFingerprints(c, manual)
 
       const pending = plan.upload
       this.emit({
@@ -389,6 +389,7 @@ export class ServerLibrarySync {
         (tooBig ? `; ${tooBig} saltati perché troppo grandi (oltre ${Math.round(Math.min(SERVER_MAX_FILE, s.ponte.libraryDailyMb * MB) / MB)} MB)` : '') +
         (refused ? `; ${refused} rifiutati dal server (${refusedMsg})` : '') +
         (this.pendingRemove.length ? `; ${this.pendingRemove.length} brani da togliere dal server aspettano la tua conferma` : '') +
+        (fpNote ? `; ${fpNote}` : '') +
         '.'
       this.emit({ lastResult: result, lastRun: new Date().toISOString() })
       return result
@@ -542,19 +543,32 @@ export class ServerLibrarySync {
     return { done, left: 0 }
   }
 
-  /** Allinea le impronte audio del server a quelle della regia (solo i brani cambiati o mancanti). */
-  async syncFingerprints(c: PonteClient, manual: boolean): Promise<number> {
+  /**
+   * Allinea le impronte audio del server a quelle della regia (solo i brani cambiati o mancanti).
+   * Le impronte non fermano mai l'invio dei brani: se sembra che se ne debbano togliere troppe, non se ne toglie
+   * nessuna e si va avanti (note dice perché).
+   */
+  async syncFingerprints(c: PonteClient, manual: boolean): Promise<{ sent: number; note: string }> {
     const folders = this.db.listFolders()
     const local = new Map<string, { track: Track; n: number }>()
     for (const { track, bytes } of this.db.fingerprinted()) {
       const id = serverId(track.path, folders)
       if (id && !local.has(id)) local.set(id, { track, n: bytes / 4 })
     }
+    // brani ancora in libreria senza impronta da mandare adesso (cartella scollegata, impronta da rifare):
+    // la loro impronta sul server resta
+    const keep = new Set<string>()
+    for (const path of this.db.fingerprintKeepPaths()) {
+      const id = serverId(path, folders)
+      if (id) keep.add(id)
+    }
     const remote = await c.listFingerprints()
     const there = new Map(remote.map((r) => [r.id, r.n]))
-    const toRemove = remote.filter((r) => !local.has(r.id)).map((r) => r.id)
+    let toRemove = remote.filter((r) => !local.has(r.id) && !keep.has(r.id)).map((r) => r.id)
+    let note = ''
     if (toRemove.length > 50 && toRemove.length > remote.length * MAX_REMOVE_SHARE) {
-      throw new Error(`l'invio toglierebbe ${toRemove.length} impronte dal server su ${remote.length}: controlla che le cartelle della libreria siano collegate`)
+      note = `${toRemove.length} impronte sul server non corrispondono a brani della libreria: per sicurezza le lascio`
+      toRemove = []
     }
     if (toRemove.length) await c.deleteFingerprints(toRemove)
     const todo = [...local.entries()].filter(([id, l]) => there.get(id) !== l.n)
@@ -592,7 +606,7 @@ export class ServerLibrarySync {
     }
     await flush()
     this.emit({ fingerprintsOnServer: remote.length - toRemove.length + todo.filter(([id]) => !there.has(id)).length })
-    return sent
+    return { sent, note }
   }
 }
 

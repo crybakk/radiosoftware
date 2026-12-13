@@ -218,6 +218,25 @@ describe('copia della libreria sul server', () => {
     expect(await sync.syncNow(true)).not.toMatch(/impronte/)
   })
 
+  it('le impronte non bloccano mai l\'invio dei brani; quelle dei brani ancora in libreria restano', async () => {
+    const c = new FakeClient()
+    db.saveSettings({ ponte: { ...db.getSettings().ponte, libraryDailyMb: 100 } })
+    // impronta da rifare (file cambiato): quella sul server resta
+    const vita = db.searchTracks({ text: 'Vita spericolata' }).tracks[0]
+    expect(db.fingerprintKeepPaths()).toContain(vita.path)
+    c.fps.set('regia/Musica/d.mp3', 7)
+    // 127 impronte che la regia non conosce: troppe da togliere in una volta, si lasciano e si va avanti
+    for (let i = 0; i < 127; i++) c.fps.set(`regia/Altro/z${i}.mp3`, 3)
+    const sync = new ServerLibrarySync(db, dir, () => c as unknown as PonteClient, () => {})
+    const res = await sync.syncNow(true)
+    expect(res).toMatch(/127 impronte sul server non corrispondono.*le lascio/)
+    expect(res).not.toMatch(/ne restano/)
+    expect(c.files.has('regia/Musica/d.mp3')).toBe(true)
+    expect(c.fps.get('regia/Musica/d.mp3')).toBe(7)
+    expect(c.fps.size).toBeGreaterThanOrEqual(128)
+    expect(sync.status().lastError).toBeNull()
+  })
+
   it('oltre 20 brani da togliere non toglie nulla finché non confermi, poi li toglie una volta', async () => {
     const c = new FakeClient()
     for (let i = 0; i < 21; i++) c.files.set(`regia/Musica/x${i}.mp3`, 1)
