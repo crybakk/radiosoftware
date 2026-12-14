@@ -215,7 +215,8 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
           // registrazione in regia dei programmi fatti dallo studio, con lo stesso margine del ponte
           studio: p.studio === true,
           marginMinutes: P.settings().marginMinutes,
-          episodes: eps.map((e) => ({ id: e.id, title: e.title, length: e.length, path: `/api/station/${st}/public/podcast/${p.id}/episode/${e.id}/download.mp3` }))
+          // recordedFrom: per riconoscere le puntate quando in regia se ne sceglie una da replicare
+          episodes: eps.map((e) => ({ id: e.id, title: e.title, length: e.length, recordedFrom: e.recordedFrom, path: `/api/station/${st}/public/podcast/${p.id}/episode/${e.id}/download.mp3` }))
         }
       })
     )

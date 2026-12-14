@@ -188,9 +188,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding:
 button.danger { background: #7f1d1d; color: #fecaca; border-color: #991b1b; }
 .hint.warn { color: #fde68a; }
 .ep-list { margin-left: 66px !important; }
+.replay-chooser { margin-left: 66px; flex-wrap: wrap; }
+.replay-chooser select { flex: 1; min-width: 180px; }
 .ep-list li { font-size: 14px; }
 .rec { color: var(--red); font-weight: 700; }
-@media (max-width: 600px) { .cut { grid-template-columns: 1fr; } .ep-list { margin-left: 0 !important; } }
+@media (max-width: 600px) { .cut { grid-template-columns: 1fr; } .ep-list { margin-left: 0 !important; } .replay-chooser { margin-left: 0; } }
 
 /* ascoltatori */
 .pill.listeners { background: transparent; cursor: pointer; border-color: #3987e5; color: #bfdbfe; padding: 6px 8px; }

@@ -262,9 +262,10 @@ export async function expandEvent(db: RadioDb, event: ScheduledEvent, fx: EventE
         break
       case 'replay': {
         let t: Track | null = null
-        let why = 'nessuna puntata pubblicata'
+        // puntata scelta: se non c'è più (ritirata o eliminata) non se ne manda un'altra al suo posto
+        let why = a.episodeId ? `puntata "${a.episodeTitle || a.episodeId}" non più pubblicata` : 'nessuna puntata pubblicata'
         try {
-          t = fx.replay ? await fx.replay(a.programId) : null
+          t = fx.replay ? await fx.replay(a.programId, a.episodeId || undefined) : null
         } catch (err) {
           why = err instanceof Error ? err.message : String(err)
         }

@@ -620,7 +620,7 @@ Un evento fa una serie di cose, in ordine, a un orario. Il modo più semplice: s
 | Ferma tutto | ferma la messa in onda |
 | Regole di rotazione | da quel momento la rotazione usa solo certi generi, anni o una fascia di **energia** (es. "dalle 22 musica tranquilla, energia 2-5"); "Torna alla rotazione normale" la riporta come prima |
 | Comando esterno | avvia un programma o uno script sul PC |
-| Replica di un programma | l'ultima puntata pubblicata del programma ([sezione 13](#13-programmi-puntate-e-repliche)) |
+| Replica di un programma | l'ultima puntata pubblicata del programma, o una puntata scelta ([sezione 13](#13-programmi-puntate-e-repliche)) |
 | Notiziario | l'ultima edizione di un notiziario scaricato da internet ([Notiziari](#notiziari)) |
 | Annuncio vocale | un testo letto dalla voce sintetica ([Voce sintetica](#voce-sintetica)) |
 | Mix DJ | accende o spegne i cambi a tempo in automatico, anche con il livello per quella fascia (Conservativo, Morbido, DJ, Remix) ([Mix DJ](#mix-dj-cambi-a-tempo)); resta così fino a un evento che lo cambia |
@@ -1109,8 +1109,13 @@ inizio e fine rispondi al messaggio con, per esempio, `inizio 0:02:10 fine 1:01:
 
 Una puntata pubblicata si può rimandare in onda dalla regia:
 
-- **dal pannello**: pulsante **Replica** accanto alla puntata: va in coda nella regia dopo il brano in onda;
-- **con un evento**: azione **Replica di un programma**: all'ora dell'evento va in onda l'**ultima** puntata.
+- **dalla regia**: scheda **Programmi** → **🔁 Replica…** sul programma: la puntata pronta è l'ultima, ma puoi
+  sceglierne un'altra dall'elenco; poi **Dopo il brano in corso** o **In fondo alla coda**;
+- **dal pannello**: ☰ → Programmi → **Replica…** sul programma (stessa scelta), oppure il pulsante **Replica**
+  accanto a una puntata: va in coda nella regia dopo il brano in onda;
+- **con un evento**: azione **Replica di un programma**: all'ora dell'evento va in onda l'**ultima** puntata
+  pubblicata. Nel campo **Puntata** puoi invece sceglierne una precisa: va in onda sempre quella (se viene ritirata o
+  eliminata la replica non parte e la regia lo segnala in alto).
 
 L'audio arriva in streaming dal server (circa 58 MB all'ora sul 4G). La musica dentro le repliche non entra nel
 report SIAE.

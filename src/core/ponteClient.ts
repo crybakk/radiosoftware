@@ -412,7 +412,7 @@ export interface PonteProgram {
   /** Minuti registrati dopo la fascia (impostazione del pannello). */
   marginMinutes?: number
   /** Puntate pubblicate; path è l'indirizzo completo dell'audio. */
-  episodes: { id: string; title: string; length: number; path: string }[]
+  episodes: { id: string; title: string; length: number; path: string; recordedFrom?: number }[]
 }
 
 export interface UploadedTrack {

@@ -565,7 +565,7 @@ if (primary) app.whenReady().then(async () => {
       voice: (text, at) => speakTrack(text, ctx, undefined, at),
       now: () => new Date(),
       startAt: ctx.startAt ? new Date(ctx.startAt) : undefined,
-      replay: (programId) => ponte.replayTrack(programId),
+      replay: (programId, episodeId) => ponte.replayTrack(programId, episodeId),
       news: async (sourceId, at) => {
         const src = db.getSettings().news.find((n) => n.id === sourceId)
         if (!src) return { track: null, note: 'fonte non trovata (tolta dalle impostazioni?)' }

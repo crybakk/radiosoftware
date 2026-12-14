@@ -195,8 +195,16 @@ function programItem(p, episodes) {
   const info = [p.author, p.slots.map(slotText).join(', ') || 'nessuna fascia', p.record ? 'registrazione automatica' : 'non si registra', p.studio ? 'dallo studio' : '']
   main.append(el('div', 't-artist', info.filter(Boolean).join(' · ')))
   head.append(img, main)
+  // replica: l'ultima puntata o una scelta (richiesta del 14/12/2026); "episodes" è dalla più recente
+  const published = p.published ? episodes.filter((e) => e.status === 'pubblicata') : []
+  let chooser = null
+  if (progs.canEdit && published.length) {
+    chooser = replayChooser(p, published)
+    chooser.hidden = true
+  }
   if (progs.canAdmin) {
     const actions = el('div', 't-actions')
+    if (chooser) actions.append(button('Replica…', "Manda in onda una puntata: l'ultima o quella che scegli", () => (chooser.hidden = !chooser.hidden), 'small'))
     const file = el('input')
     file.type = 'file'
     file.accept = 'image/png,image/jpeg'
@@ -227,14 +235,47 @@ function programItem(p, episodes) {
       }, 'small ghost')
     )
     head.append(actions)
+  } else if (chooser) {
+    const actions = el('div', 't-actions')
+    actions.append(button('Replica…', "Manda in onda una puntata: l'ultima o quella che scegli", () => (chooser.hidden = !chooser.hidden), 'small'))
+    head.append(actions)
   }
   li.append(head)
+  if (chooser) li.append(chooser)
   if (episodes.length) {
     const ul = el('ul', 'list ep-list')
     for (const e of episodes) ul.append(episodeItem(e, p))
     li.append(ul)
   }
   return li
+}
+
+/** Scelta della puntata da replicare: di solito l'ultima. */
+function replayChooser(p, published) {
+  const box = el('div', 'row replay-chooser')
+  const sel = el('select')
+  sel.append(
+    Object.assign(el('option', null, `L'ultima: ${published[0].title} · ${dayTime(published[0].recordedFrom)}`), { value: published[0].id }),
+    ...published.slice(1).map((e) => Object.assign(el('option', null, `${e.title} · ${dayTime(e.recordedFrom)}`), { value: e.id }))
+  )
+  const go = async (where) => {
+    if (!studio) return notice('La regia è scollegata: la replica si manda dalla regia')
+    try {
+      await send({ type: 'replay', programId: p.id, episodeId: sel.value, where })
+      notice(where === 'next' ? 'Replica messa in coda nella regia, dopo il brano in corso' : 'Replica messa in fondo alla coda della regia')
+      box.hidden = true
+    } catch (err) {
+      notice(err.message)
+    }
+  }
+  box.append(
+    el('span', null, 'Puntata'),
+    sel,
+    button('Dopo il brano in corso', '', () => void go('next'), 'small primary'),
+    button('In fondo alla coda', '', () => void go('end'), 'small'),
+    button('Annulla', '', () => (box.hidden = true), 'small ghost')
+  )
+  return box
 }
 
 function episodeItem(e, p) {

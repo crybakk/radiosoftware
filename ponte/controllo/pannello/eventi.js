@@ -34,6 +34,8 @@ let evInfo = null
 let evDraft = null
 let evTracks = new Map()
 let evPrograms = []
+/** Puntate pubblicate dei programmi (per scegliere quale mandare in replica), dalla più recente. */
+let evEpisodes = []
 
 const evAdmin = () => has('eventi')
 
@@ -133,7 +135,11 @@ function evActionText(a) {
     case 'command':
       return 'si vede e si cambia solo in regia'
     case 'replay':
-      return a.programId ? `ultima puntata di "${a.title || a.programId}"` : 'nessun programma scelto'
+      return !a.programId
+        ? 'nessun programma scelto'
+        : a.episodeId
+          ? `puntata "${a.episodeTitle || a.episodeId}" di "${a.title || a.programId}"`
+          : `ultima puntata di "${a.title || a.programId}"`
     case 'news':
       return a.sourceId ? `ultima edizione di "${a.title || a.sourceId}"` : 'nessuna fonte scelta'
     case 'voice':
@@ -356,6 +362,7 @@ async function openEvForm(d) {
     api('/api/programmi')
       .then((s) => {
         evPrograms = s.programs
+        evEpisodes = (s.episodes || []).filter((e) => e.status === 'pubblicata').sort((x, y) => y.recordedFrom - x.recordedFrom)
         if (evDraft === d) drawEvActions()
       })
       .catch(() => {})
@@ -393,6 +400,7 @@ function evSelect(options, value) {
   s.value = value
   return s
 }
+const evDay = (ms) => new Date(ms).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 const evNum = (v) => (v === '' || v == null ? null : Number(v))
 
 function drawEvActions() {
@@ -510,12 +518,44 @@ function evActionFields(a) {
     case 'replay': {
       const opts = [['', '— scegli —'], ...evPrograms.map((p) => [p.id, p.title])]
       if (a.programId && !evPrograms.some((p) => p.id === a.programId)) opts.push([a.programId, a.title || a.programId])
-      return [
-        evField("Programma (va in onda l'ultima puntata pubblicata)", evSelect(opts, a.programId), (i) => {
+      const fields = [
+        evField('Programma', evSelect(opts, a.programId), (i) => {
           a.programId = i.value
           a.title = i.selectedOptions[0]?.textContent || ''
+          // cambiando programma si torna all'ultima puntata
+          delete a.episodeId
+          delete a.episodeTitle
+          drawEvActions()
         })
       ]
+      if (a.programId) {
+        const eps = evEpisodes.filter((e) => e.programId === a.programId)
+        const epOpts = [['', "L'ultima pubblicata (consigliato)"], ...eps.map((e) => [e.id, `${e.title} · ${evDay(e.recordedFrom)}`])]
+        if (a.episodeId && !eps.some((e) => e.id === a.episodeId)) epOpts.push([a.episodeId, `${a.episodeTitle || a.episodeId} (non più pubblicata)`])
+        fields.push(
+          evField('Puntata', evSelect(epOpts, a.episodeId || ''), (i) => {
+            const e = eps.find((x) => x.id === i.value)
+            if (e) Object.assign(a, { episodeId: e.id, episodeTitle: e.title })
+            else {
+              delete a.episodeId
+              delete a.episodeTitle
+            }
+            drawEvActions()
+          })
+        )
+        fields.push(
+          el(
+            'p',
+            'hint',
+            a.episodeId
+              ? 'Va in onda sempre questa puntata. Se viene ritirata o eliminata, la replica non parte.'
+              : eps.length
+                ? `Adesso andrebbe in onda: ${eps[0].title}. Quando esce una puntata nuova va in onda quella.`
+                : 'Questo programma non ha ancora puntate pubblicate.'
+          )
+        )
+      }
+      return fields
     }
     case 'rotation': {
       const box = el('div', 'ev-profile')
