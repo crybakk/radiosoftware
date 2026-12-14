@@ -493,6 +493,7 @@ button.modello span { font-size: 13px; color: var(--muted); }
 .titolo-parlato form.row { margin: 0; }
 .registrazione { padding: 6px 12px; gap: 4px; }
 .registrazione .hint { margin: 0; }
+.registrazione .row { margin: 0; }
 .queue { padding: 8px 10px; }
 .queue .section-title { margin-bottom: 4px; }
 .queue-list li, .selettore .track-list li { padding: 5px 6px; cursor: default; user-select: none; }
