@@ -12,6 +12,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { join } from 'node:path'
 import { setAsideBroken } from './statoFile.ts'
 
+/** Identificativo del programma delle dirette esterne registrate fuori fascia (vedi ensureEsterne). */
+export const ESTERNE_ID = 'dirette-esterne'
+
 export interface Slot {
   /** Giorni della settimana, 0 = domenica … 6 = sabato. */
   days: number[]
@@ -380,6 +383,33 @@ export class Programs {
     return { ...p }
   }
 
+  /**
+   * Programma che raccoglie le dirette esterne registrate fuori dagli orari dei programmi (scelta di cristian,
+   * 14/12/2026). Lo crea il server la prima volta che serve: non pubblicato, senza fasce e senza registrazione
+   * automatica delle fasce. Dal pannello si può rinominare o pubblicare come gli altri; se lo si elimina, alla
+   * prossima esterna si ricrea.
+   */
+  ensureEsterne(): Program {
+    const old = this.get(ESTERNE_ID)
+    if (old) return { ...old }
+    const p: Program = {
+      id: ESTERNE_ID,
+      title: 'Dirette esterne',
+      description: 'Dirette da fuori registrate dal server fuori dagli orari dei programmi.',
+      author: '',
+      slots: [],
+      record: false,
+      studio: false,
+      published: false,
+      art: '',
+      artUpdatedAt: 0,
+      createdAt: this.now()
+    }
+    this.data.programs.push(p)
+    this.save()
+    return { ...p }
+  }
+
   /** Toglie il programma con tutte le sue puntate. */
   removeProgram(id: string): void {
     const p = this.get(id)
@@ -460,14 +490,14 @@ export class Programs {
   }
 
   /** Nuova registrazione in corso. */
-  startRecording(programId: string, from: number): Episode {
+  startRecording(programId: string, from: number, title?: string): Episode {
     const p = this.get(programId)
     if (!p) throw new Error('programma non trovato')
     const d = new Date(from)
     const e: Episode = {
       id: randomUUID(),
       programId,
-      title: `${p.title} del ${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}`,
+      title: title ?? `${p.title} del ${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}`,
       description: '',
       status: 'registrazione',
       recordedFrom: from,
@@ -591,6 +621,29 @@ export class Programs {
     if (!e) throw new Error('puntata non trovata')
     if (meta.title?.trim()) e.title = meta.title.trim().slice(0, 300)
     if (meta.description !== undefined) e.description = meta.description.trim().slice(0, 4000)
+    this.save()
+    return { ...e }
+  }
+
+  /**
+   * Sposta una bozza in un altro programma (es. una diretta esterna registrata fuori orario, 14/12/2026). Se il
+   * titolo è ancora quello automatico ("<programma> del …" o "Diretta esterna del …") prende il nome del nuovo programma.
+   */
+  moveEpisode(id: string, programId: string): Episode {
+    const e = this.episode(id)
+    if (!e) throw new Error('puntata non trovata')
+    if (e.status !== 'bozza') throw new Error('si possono spostare solo le puntate da rivedere')
+    const to = this.get(programId)
+    if (!to) throw new Error('programma non trovato')
+    if (e.programId === to.id) return { ...e }
+    const from = this.get(e.programId)
+    for (const prefix of [from ? `${from.title} del ` : null, 'Diretta esterna del ']) {
+      if (prefix && e.title.startsWith(prefix)) {
+        e.title = `${to.title} del ${e.title.slice(prefix.length)}`.slice(0, 300)
+        break
+      }
+    }
+    e.programId = to.id
     this.save()
     return { ...e }
   }

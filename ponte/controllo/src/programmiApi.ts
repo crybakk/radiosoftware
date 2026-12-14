@@ -15,7 +15,7 @@
  *   PUT  /api/programmi/copertina?id=           copertina PNG o JPG                    (amministratori)
  *   GET  /api/puntate/audio?id=                 audio della bozza o della puntata (con Range; bozze e
  *                                               registrazioni in corso solo per chi può comandare)
- *   POST /api/puntate                           {azione: pubblica|modifica|ritira|ripubblica|elimina} (conduttori)
+ *   POST /api/puntate                           {azione: pubblica|modifica|sposta|ritira|ripubblica|elimina} (conduttori)
  *   PUT  /api/puntate/carica?programma=&titolo=&descrizione=&data=AAAA-MM-GG
  *                                               puntata registrata fuori (qualsiasi audio): subito pubblicata (conduttori)
  *   POST /api/programmi {azione: importa-azuracast, indirizzo}
@@ -419,6 +419,13 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
     case 'modifica':
       P.editEpisode(id, { title, description })
       break
+    case 'sposta': {
+      const p = P.get(String(b.programId ?? ''))
+      if (!p) return json(res, 404, { error: 'programma non trovato' }), true
+      P.moveEpisode(id, p.id)
+      log(`${me.name} ha spostato ${e.title} in ${p.title}`)
+      break
+    }
     case 'ritira':
     case 'ripubblica':
       P.setVisible(id, b.azione === 'ripubblica')

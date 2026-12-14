@@ -609,6 +609,8 @@ setTimeout(() => {
         spoken.esternaAppTitle()
       }
       if (riconoscimentoAttivo) esterne.setActive(!!st?.esterna)
+      // esterna già in onda alla ripartenza del controllo: si ricomincia a registrarla
+      if (st?.esterna) recorder?.setEsterna(true)
     })
     .catch(() => {})
 }, 4000)
@@ -786,6 +788,7 @@ if (env('REGISTRAZIONE_PUNTATE', 'si') !== 'no') {
     url: env('PUNTATE_AUDIO_URL', 'http://liquidsoap:8093/programma'),
     bitrate: env('PUNTATE_BITRATE', '128k'),
     noSpace: () => disk.check(DATA_DIR),
+    esterne: env('REGISTRA_ESTERNE', 'si') !== 'no',
     onDraft: (e) => {
       // programma dallo studio: ci pensa la regia (pubblicazione diretta, sostituzione o revisione)
       if (puntateRegia.dopoRegistrazione(e)) return
@@ -2451,6 +2454,8 @@ function onLqEvent(kind: string, detail: string): void {
   }
   if (riconoscimentoAttivo && kind === 'esterna_collegata') esterne.setActive(true)
   if (kind === 'esterna_scollegata') esterne.setActive(false)
+  // ogni esterna in onda si registra da sola, anche fuori dagli orari dei programmi (vedi puntate.ts)
+  if (kind === 'esterna_collegata' || kind === 'esterna_scollegata') recorder?.setEsterna(kind === 'esterna_collegata')
   if (kind === 'esterna_collegata') esternaSince = Date.now()
   if (kind === 'esterna_collegata') esternaDj = detail || null
   // la sorgente del server non è più in onda: il brano in corso finisce qui
