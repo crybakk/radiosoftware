@@ -203,3 +203,17 @@ describe('playlist da remoto: solo dischi del PC di regia (audit 08/12/2026)', (
     expect(cleanAction({ type: 'playlist', path: 'C:\\Musica\\sigle.m3u' })).toMatchObject({ type: 'playlist', path: 'C:\\Musica\\sigle.m3u' })
   })
 })
+
+describe('replica da remoto: ultima puntata o una scelta (14/12/2026)', () => {
+  it('tiene la puntata scelta solo se c’è', async () => {
+    const { cleanAction } = await import('../src/core/remoteEvents')
+    expect(cleanAction({ type: 'replay', programId: 'sera', title: 'La sera', episodeId: '' })).toEqual({ type: 'replay', programId: 'sera', title: 'La sera' })
+    expect(cleanAction({ type: 'replay', programId: 'sera', title: 'La sera', episodeId: 'e1', episodeTitle: 'Puntata 1', x: 1 })).toEqual({
+      type: 'replay',
+      programId: 'sera',
+      title: 'La sera',
+      episodeId: 'e1',
+      episodeTitle: 'Puntata 1'
+    })
+  })
+})

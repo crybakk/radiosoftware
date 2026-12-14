@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
-import type { ManagedProgram, ManagedProgramInput, ManagedPrograms } from '../../core/ponteClient'
+import type { ManagedProgram, ManagedProgramInput, ManagedPrograms, PonteProgram } from '../../core/ponteClient'
 import { Riquadri } from './Riquadri'
+import { episodeLabel } from './puntate'
+import type { Radio } from './useRadio'
 
 /**
  * Programmi del server gestiti dalla regia (richiesta di cristian, 24/11/2026): come nel pannello
  * (☰ → Programmi), ma senza la revisione delle puntate, che resta nel pannello e su Telegram.
+ * Da qui si manda anche in replica una puntata (l'ultima o una scelta, richiesta del 14/12/2026).
  */
 
 const DAYS = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab']
@@ -31,13 +34,18 @@ const emptyProgram = (): ManagedProgramInput => ({
   published: true
 })
 
-export function ProgramsView() {
+export function ProgramsView({ radio }: { radio: Radio }) {
   const api = window.radio
   const [data, setData] = useState<ManagedPrograms | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState<ManagedProgramInput | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [art, setArt] = useState<Record<string, string | null>>({})
+  /** Puntate pubblicate di ogni programma (dalla più recente), per le repliche. */
+  const [episodes, setEpisodes] = useState<Record<string, PonteProgram['episodes']>>({})
+  const [replay, setReplay] = useState<{ program: ManagedProgram; episodeId: string } | null>(null)
+  const [replayError, setReplayError] = useState<string | null>(null)
+  const [replayBusy, setReplayBusy] = useState(false)
 
   const load = async (): Promise<void> => {
     try {
@@ -45,6 +53,26 @@ export function ProgramsView() {
       setError(null)
     } catch (e) {
       setError(clean(e))
+    }
+    api.ponteListPrograms().then(
+      (list) => setEpisodes(Object.fromEntries(list.map((p) => [p.id, p.episodes]))),
+      () => {}
+    )
+  }
+
+  const sendReplay = async (where: 'next' | 'end'): Promise<void> => {
+    if (!replay) return
+    setReplayBusy(true)
+    setReplayError(null)
+    try {
+      const t = await api.ponteReplay(replay.program.id, replay.episodeId || undefined)
+      if (!t) throw new Error('Puntata non trovata sul server: premi "Aggiorna" e riprova.')
+      radio.engine.enqueue(t, where === 'next' ? 0 : undefined)
+      setReplay(null)
+    } catch (e) {
+      setReplayError(clean(e))
+    } finally {
+      setReplayBusy(false)
     }
   }
   useEffect(() => {
@@ -123,7 +151,8 @@ export function ProgramsView() {
         <p className="hint">
           I programmi stanno sul server: sono gli stessi del pannello (☰ → Programmi) e quello che cambi qui si vede subito anche lì.
           Le fasce servono per la registrazione automatica delle puntate, per i titoli quando si parla e per gli annunci. Le puntate
-          da rivedere e pubblicare si gestiscono dal pannello o da Telegram.
+          da rivedere e pubblicare si gestiscono dal pannello o da Telegram. Con "🔁 Replica…" mandi in onda una puntata già
+          pubblicata: di solito l'ultima, ma puoi sceglierne un'altra.
         </p>
         {error && <div className="banner error inline-banner">{error}</div>}
         {!data && !error && <p className="hint">Carico i programmi dal server…</p>}
@@ -155,6 +184,17 @@ export function ProgramsView() {
                         .join(' · ')}
                     </td>
                     <td className="t-actions">
+                      <button
+                        className="small"
+                        disabled={!episodes[p.id]?.length}
+                        title={episodes[p.id]?.length ? 'Manda in onda una puntata: l\'ultima o quella che scegli' : 'Nessuna puntata pubblicata'}
+                        onClick={() => {
+                          setReplayError(null)
+                          setReplay({ program: p, episodeId: '' })
+                        }}
+                      >
+                        🔁 Replica…
+                      </button>
                       <button
                         className="small"
                         onClick={() => {
@@ -194,6 +234,38 @@ export function ProgramsView() {
           </table>
         )}
       </section>
+
+      {replay && (
+        <div className="modal" onClick={() => setReplay(null)}>
+          <div className="modal-body editor" onClick={(e) => e.stopPropagation()}>
+            <div className="section-title">Replica di {replay.program.title}</div>
+            <label className="block-label">
+              <span>Puntata</span>
+              <select value={replay.episodeId} autoFocus onChange={(e) => setReplay({ ...replay, episodeId: e.target.value })}>
+                <option value="">
+                  L'ultima{episodes[replay.program.id]?.[0] ? `: ${episodeLabel(episodes[replay.program.id][0])}` : ''}
+                </option>
+                {episodes[replay.program.id]?.slice(1).map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {episodeLabel(e)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="hint">L'audio arriva in streaming dal server (serve internet).</p>
+            {replayError && <div className="banner error inline-banner">{replayError}</div>}
+            <div className="row">
+              <button className="primary" disabled={replayBusy} onClick={() => void sendReplay('next')}>
+                Dopo il brano in corso
+              </button>
+              <button disabled={replayBusy} onClick={() => void sendReplay('end')}>
+                In fondo alla coda
+              </button>
+              <button onClick={() => setReplay(null)}>Annulla</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {draft && (
         <div className="modal" onClick={() => setDraft(null)}>

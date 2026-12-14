@@ -240,8 +240,15 @@ export function cleanAction(a: unknown): EventAction {
       return { type: 'stop' }
     case 'rotation':
       return { type: 'rotation', profile: cleanProfile(x.profile) }
-    case 'replay':
-      return { type: 'replay', programId: str(x.programId, 200), title: str(x.title, 200) }
+    case 'replay': {
+      const episodeId = str(x.episodeId, 200)
+      return {
+        type: 'replay',
+        programId: str(x.programId, 200),
+        title: str(x.title, 200),
+        ...(episodeId ? { episodeId, episodeTitle: str(x.episodeTitle, 300) } : {})
+      }
+    }
     case 'news':
       return { type: 'news', sourceId: str(x.sourceId, 200), title: str(x.title, 200) }
     case 'voice': {

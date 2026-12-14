@@ -257,8 +257,11 @@ export type EventAction =
   | { type: 'stop' }
   | { type: 'rotation'; profile: RotationProfile | null }
   | { type: 'command'; command: string }
-  /** Replica: l'ultima puntata pubblicata del programma (dal server). */
-  | { type: 'replay'; programId: string; title: string }
+  /**
+   * Replica di un programma (dal server): l'ultima puntata pubblicata, oppure una puntata scelta
+   * (episodeId, con il suo titolo in episodeTitle per mostrarla anche senza server).
+   */
+  | { type: 'replay'; programId: string; title: string; episodeId?: string; episodeTitle?: string }
   /** Notiziario: l'ultima edizione di una fonte (impostazioni → Notiziari), scaricata al momento. */
   | { type: 'news'; sourceId: string; title: string }
   /** Annuncio con la voce sintetica: testo con le parti che si riempiono da sole ({ora}, {brano}, ...). */

@@ -99,7 +99,8 @@ export type RemoteEventAction =
   | { type: 'rotation'; profile: RemoteRotationProfile | null }
   /** Il testo del comando non esce dalla regia: arriva vuoto. */
   | { type: 'command'; command: string }
-  | { type: 'replay'; programId: string; title: string }
+  /** Senza episodeId va in onda l'ultima puntata pubblicata. */
+  | { type: 'replay'; programId: string; title: string; episodeId?: string; episodeTitle?: string }
   | { type: 'news'; sourceId: string; title: string }
   | { type: 'voice'; text: string }
   | { type: 'djMix'; on: boolean; level?: 'conservativo' | 'morbido' | 'dj' | 'remix' }

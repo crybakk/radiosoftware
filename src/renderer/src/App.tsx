@@ -188,7 +188,7 @@ function Regia() {
           {tab === 'onair' && <OnAirView radio={radio} />}
           {tab === 'library' && <LibraryView radio={radio} />}
           {tab === 'events' && <EventsView radio={radio} />}
-          {tab === 'programs' && <ProgramsView />}
+          {tab === 'programs' && <ProgramsView radio={radio} />}
           {tab === 'log' && <LogView />}
           {tab === 'stats' && <StatsView />}
           {tab === 'link' && <ConnectionView radio={radio} />}

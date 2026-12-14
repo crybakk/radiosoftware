@@ -87,9 +87,15 @@ describe('azioni degli eventi', () => {
     expect(pickReplay(programs, 'altro')).toBeNull()
 
     const db = new RadioDb(':memory:')
-    const fx = { now: () => new Date(), runCommand: () => {}, replay: async (id: string) => pickReplay(programs, id) }
+    const fx = { now: () => new Date(), runCommand: () => {}, replay: async (id: string, ep?: string) => pickReplay(programs, id, ep) }
     const ok = await expandEvent(db, ev([{ type: 'replay', programId: 'sera', title: 'La sera' }]), fx)
     expect((ok[0] as { tracks: { title: string }[] }).tracks[0].title).toBe('Replica: Puntata 2')
+    // puntata scelta nell'evento (14/12/2026)
+    const fixed = await expandEvent(db, ev([{ type: 'replay', programId: 'sera', title: 'La sera', episodeId: 'e1', episodeTitle: 'Puntata 1' }]), fx)
+    expect((fixed[0] as { tracks: { title: string }[] }).tracks[0].title).toBe('Replica: Puntata 1')
+    // puntata scelta non più pubblicata: nessuna altra puntata al suo posto
+    const gone = await expandEvent(db, ev([{ type: 'replay', programId: 'sera', title: 'La sera', episodeId: 'e9', episodeTitle: 'Puntata 9' }]), fx)
+    expect(gone[0]).toMatchObject({ kind: 'error', message: 'replica di "La sera" non disponibile: puntata "Puntata 9" non più pubblicata' })
     const none = await expandEvent(db, ev([{ type: 'replay', programId: 'vuoto', title: 'Vuoto' }]), fx)
     expect(none[0]).toMatchObject({ kind: 'error', message: 'replica di "Vuoto" non disponibile: nessuna puntata pubblicata' })
     const offline = await expandEvent(db, ev([{ type: 'replay', programId: 'sera', title: 'La sera' }]), {

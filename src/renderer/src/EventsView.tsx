@@ -14,6 +14,7 @@ import {
 import type { PonteProgram } from '../../core/ponteClient'
 import type { NewsSource } from '../../core/news'
 import { AnnounceTester } from './VoiceSection'
+import { episodeLabel } from './puntate'
 import { hhmm, KIND_LABEL } from './format'
 import { TrackSearch } from './TrackSearch'
 import type { Radio } from './useRadio'
@@ -172,7 +173,11 @@ function actionSummary(a: EventAction, tracks: Map<number, Track>): string {
     case 'command':
       return a.command
     case 'replay':
-      return a.programId ? `ultima puntata di "${a.title || a.programId}"` : 'nessun programma scelto'
+      return !a.programId
+        ? 'nessun programma scelto'
+        : a.episodeId
+          ? `puntata "${a.episodeTitle || a.episodeId}" di "${a.title || a.programId}"`
+          : `ultima puntata di "${a.title || a.programId}"`
     case 'news':
       return a.sourceId ? `ultima edizione di "${a.title || a.sourceId}"` : 'nessuna fonte scelta'
     case 'voice':
@@ -1090,7 +1095,10 @@ function ActionForm({
   }
 }
 
-/** Replica: si sceglie il programma tra quelli del server; all'ora dell'evento va in onda la sua ultima puntata. */
+/**
+ * Replica: si sceglie il programma tra quelli del server; all'ora dell'evento va in onda la sua ultima puntata
+ * oppure, se si sceglie (richiesta del 14/12/2026), sempre la stessa puntata.
+ */
 function ReplayForm({
   action: a,
   onChange
@@ -1108,6 +1116,7 @@ function ReplayForm({
   }, [])
   const known = programs?.some((p) => p.id === a.programId)
   const chosen = programs?.find((p) => p.id === a.programId)
+  const episode = a.episodeId ? chosen?.episodes.find((e) => e.id === a.episodeId) : undefined
   return (
     <div className="form-grid">
       <label>
@@ -1116,7 +1125,8 @@ function ReplayForm({
           value={a.programId}
           onChange={(e) => {
             const p = programs?.find((x) => x.id === e.target.value)
-            onChange({ ...a, programId: e.target.value, title: p?.title ?? '' })
+            // cambiando programma si torna all'ultima puntata
+            onChange({ type: 'replay', programId: e.target.value, title: p?.title ?? '' })
           }}
         >
           <option value="">Scegli…</option>
@@ -1128,14 +1138,42 @@ function ReplayForm({
           ))}
         </select>
       </label>
+      {a.programId && (
+        <label>
+          <span>Puntata</span>
+          <select
+            value={a.episodeId ?? ''}
+            onChange={(e) => {
+              const ep = chosen?.episodes.find((x) => x.id === e.target.value)
+              onChange(
+                ep
+                  ? { type: 'replay', programId: a.programId, title: a.title, episodeId: ep.id, episodeTitle: ep.title }
+                  : { type: 'replay', programId: a.programId, title: a.title }
+              )
+            }}
+          >
+            <option value="">L'ultima pubblicata (consigliato)</option>
+            {a.episodeId && !episode && <option value={a.episodeId}>{a.episodeTitle || a.episodeId} (non più pubblicata)</option>}
+            {chosen?.episodes.map((e) => (
+              <option key={e.id} value={e.id}>
+                {episodeLabel(e)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="hint">
         {error
           ? `Elenco dei programmi non disponibile: ${error}`
-          : chosen
-            ? chosen.episodes[0]
-              ? `Adesso andrebbe in onda: ${chosen.episodes[0].title}. L'audio arriva in streaming dal server (serve internet).`
-              : 'Questo programma non ha ancora puntate pubblicate.'
-            : "All'ora dell'evento va in onda l'ultima puntata pubblicata del programma, in streaming dal server."}
+          : !chosen
+            ? "All'ora dell'evento va in onda l'ultima puntata pubblicata del programma, in streaming dal server."
+            : a.episodeId
+              ? episode
+                ? `Va in onda sempre questa puntata: ${episode.title}. L'audio arriva in streaming dal server (serve internet).`
+                : 'Questa puntata non è più pubblicata: scegline un\'altra, altrimenti la replica non parte.'
+              : chosen.episodes[0]
+                ? `Adesso andrebbe in onda: ${chosen.episodes[0].title}. Quando esce una puntata nuova va in onda quella. L'audio arriva in streaming dal server (serve internet).`
+                : 'Questo programma non ha ancora puntate pubblicate.'}
       </div>
     </div>
   )
