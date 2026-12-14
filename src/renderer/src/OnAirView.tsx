@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Track } from '../../core/types'
 import { MIX_STYLES, type MixStyle } from '../../core/djMix'
 import { introLeft, introSeconds } from '../../core/intro'
@@ -12,6 +12,7 @@ import { TitoloParlatoBox } from './TitoloParlatoBox'
 import { useConferma } from './Conferma'
 import { PlaylistBox, StellaPlaylist, usePlaylists } from './Playlists'
 import { AvvisoLibreria, useLibreriaViva } from './AvvisoLibreria'
+import { useDoppioClic } from './doppioClic'
 
 function Meter({ radio }: { radio: Radio }) {
   const [level, setLevel] = useState(0)
@@ -79,6 +80,27 @@ export function OnAirView({ radio }: { radio: Radio }) {
     })
     if (ok) engine.stop()
   }
+  // doppio clic su un brano in coda: va in onda adesso, dopo una conferma (scelta di cristian, 14/12/2026)
+  const inOndaSubito = async (uid: string): Promise<void> => {
+    const q = engine.snapshot().queue.find((x) => x.uid === uid)
+    if (!q) return
+    // se non suona nulla parte senza domande; se c'è un brano in onda chiede prima di tagliarlo
+    const ok =
+      !main ||
+      (await conferma({
+        titolo: 'Mandare in onda adesso?',
+        testo: `"${q.track.title}" parte subito e il brano in onda sfuma, come con AVANTI.`,
+        si: 'Sì, manda in onda'
+      }))
+    if (ok) await engine.playNow(uid)
+  }
+  const dcCoda = useDoppioClic<string>((uid) => void inOndaSubito(uid))
+  // doppio clic su un brano del selettore a destra: va in fondo alla coda
+  const trovati = useRef<Track[]>([])
+  const dcCerca = useDoppioClic<number>((id) => {
+    const t = trovati.current.find((x) => x.id === id)
+    if (t) engine.enqueue(t)
+  })
   const svuota = async (): Promise<void> => {
     const ok = await conferma({
       titolo: 'Togliere tutti i brani dalla coda?',
@@ -105,18 +127,19 @@ export function OnAirView({ radio }: { radio: Radio }) {
               <div className="progress">
                 <div className="progress-fill" style={{ width: `${progress}%` }} />
               </div>
+              {/* tutto su una riga per lasciare spazio alla coda (14/12/2026) */}
               <div className="now-times">
                 <span>{mmss(main.position)}</span>
+                {intro !== null && (
+                  <span className={`now-intro ${intro <= 3 ? 'last' : ''}`} title="Tempo che resta prima che parta la voce o il pezzo pieno">
+                    🎙 Intro {Math.ceil(intro)} s
+                  </span>
+                )}
+                {(s.mode === 'auto' || s.dj.once) && s.queue.length > 0 && (
+                  <span className="now-mix">Prossimo tra {mmss(main.toMix)}</span>
+                )}
                 <span className="remaining">-{mmss(main.remaining)}</span>
               </div>
-              {intro !== null && (
-                <div className={`now-intro ${intro <= 3 ? 'last' : ''}`} title="Tempo che resta prima che parta la voce o il pezzo pieno">
-                  🎙 Intro {Math.ceil(intro)} s
-                </div>
-              )}
-              {(s.mode === 'auto' || s.dj.once) && s.queue.length > 0 && (
-                <div className="now-mix">Prossimo tra {mmss(main.toMix)}</div>
-              )}
             </>
           ) : (
             <div className="now-empty">Nessun brano in onda</div>
@@ -182,6 +205,7 @@ export function OnAirView({ radio }: { radio: Radio }) {
         <div className="queue" data-sezione="queue" data-titolo="In coda">
           <div className="section-title">
             In coda
+            {s.queue.length > 0 && <span className="hint-dc">doppio clic su un brano = in onda adesso</span>}
             {s.queue.length > 0 && (
               <button className="small" onClick={() => void svuota()}>
                 Svuota
@@ -197,7 +221,12 @@ export function OnAirView({ radio }: { radio: Radio }) {
           )}
           <ul className="track-list queue-list">
             {s.queue.map((q, i) => (
-              <li key={q.uid} className={q.origin === 'event' ? 'event' : ''}>
+              <li
+                key={q.uid}
+                className={`${q.origin === 'event' ? 'event' : ''} ${dcCoda.fatto === q.uid ? 'doppio-fatto' : ''}`}
+                title="Doppio clic: manda in onda adesso"
+                onDoubleClick={dcCoda.gestore(q.uid)}
+              >
                 {/* in MANUALE la coda non parte da sola: l'orario previsto non avrebbe senso */}
                 <div className="t-eta">{s.mode === 'auto' || q.origin === 'event' ? hhmm(q.eta) : ''}</div>
                 <div className="t-main">
@@ -252,6 +281,8 @@ export function OnAirView({ radio }: { radio: Radio }) {
             <TrackSearch
               sceltaRapida
               refreshKey={lib.changes}
+              onResult={(r) => (trovati.current = r.tracks)}
+              doppioClic={{ gestore: dcCerca.gestore, fatto: dcCerca.fatto, suggerimento: 'doppio clic su un brano = in coda' }}
               actions={(t) => (
                 <>
                   <PreviewButton radio={radio} track={t} />

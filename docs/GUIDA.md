@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 06/12/2026, playlist tue anche negli eventi a orario e nel pannello dal telefono.
+**Ultimo aggiornamento:** 14/12/2026, pagina In onda tutta in uno schermo e doppio clic sui brani.
 
 ## Indice
 
@@ -89,9 +89,11 @@ dopo**.
 3. **⏭ AVANTI** sfuma il brano in onda e passa al successivo.
 4. **■ STOP** sfuma e ferma tutto (e passa in manuale).
 5. **In coda**: i prossimi brani con l'orario previsto. Con le frecce li sposti, con la ✕ li togli, con 🎧 li
-   ascolti in cuffia. **Svuota** toglie tutto.
+   ascolti in cuffia. **Svuota** toglie tutto. **Doppio clic** su un brano: va in onda adesso (se sta già
+   suonando qualcosa, la regia prima chiede conferma e poi lo sfuma come con AVANTI; se non suona nulla parte e basta).
 6. **Ricerca**: scrivi titolo o artista. **Prossimo** lo mette subito dopo, **+ Coda** in fondo, 🎧 lo ascolti in
-   cuffia (preascolto). Con **Tutte le categorie** vedi solo i brani di una categoria o di una tua etichetta (★);
+   cuffia (preascolto). **Doppio clic** su un brano lo mette in fondo alla coda (la riga si illumina di verde
+   per un attimo); vale anche nelle playlist. Con **Tutte le categorie** vedi solo i brani di una categoria o di una tua etichetta (★);
    la ✕ accanto toglie il filtro. Sotto ci sono anche i filtri per **artista** e **cartella**, e accanto la scheda
    **★ Le mie playlist**: vedi [Scegliere i brani: artista, cartella e playlist](#scegliere-i-brani-artista-cartella-e-playlist).
 7. **Jingle istantanei**: un clic e il jingle parte sopra la musica (un secondo clic mentre suona non fa niente,
@@ -1704,3 +1706,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 07/12/2026 | Ritardo HLS misurato davvero dai player degli ascoltatori: annunci a orario di server e regia e titoli del player si regolano da soli; il ritardo si vede in **Annunci vocali del server** |
 | 09/12/2026 | Utenti del pannello: ruolo, funzioni su misura e password si cambiano dalla riga di ogni persona |
 | 09/12/2026 | Radio Esterna: con le casse invece della cuffia, a microfono aperto lo studio e la tua voce si spengono (niente eco); IN ONDA chiede due conferme |
+| 14/12/2026 | In onda: tutto in uno schermo, doppio clic sui brani in coda e nella ricerca. |

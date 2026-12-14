@@ -466,3 +466,48 @@ button.modello span { font-size: 13px; color: var(--muted); }
 
 /* brani appena arrivati e chiavette staccate, sopra la selezione brani */
 .avviso-libreria { font-size: 13px; margin: 4px 0 8px; padding: 6px 10px; border-radius: 6px; background: rgba(120, 160, 255, 0.12); display: grid; gap: 4px; }
+
+/* In onda compatta, tutto in uno schermo senza scorrere, stile RadioDJ (richiesta di cristian, 14/12/2026):
+   brano in onda e PLAY/AVANTI/STOP più bassi, jingle più piccoli, coda e selettore brani prendono tutto lo spazio che resta. */
+.onair-view { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 10px; }
+.left, .right { gap: 8px; }
+.left > .queue, .right > .selettore { min-height: 150px; flex: 1 1 0; }
+.now { padding: 10px 16px; }
+.now-kind { font-size: 11px; }
+.now-title { font-size: 24px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-artist { font-size: 16px; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-empty { font-size: 20px; padding: 12px 0; }
+.now-times { align-items: center; gap: 12px; font-size: 16px; margin-top: 4px; }
+.now-times .remaining { font-size: 24px; margin-left: auto; }
+.now-times .now-intro { margin-top: 0; font-size: 15px; padding: 1px 8px; }
+.now-times .now-mix { margin-top: 0; }
+.progress { height: 8px; }
+.meter { margin-top: 6px; height: 6px; }
+.transport { gap: 8px; }
+.big { font-size: 17px; padding: 8px; border-radius: 10px; }
+.titolo-parlato { padding: 6px 12px; }
+.titolo-parlato .tp-testa { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-bottom: 4px; }
+.titolo-parlato .tp-testa .section-title { margin: 0; flex: 0 0 auto; }
+.titolo-parlato .tp-anteprima { margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.titolo-parlato .tp-onda { margin-left: 0; }
+.titolo-parlato form.row { margin: 0; }
+.registrazione { padding: 6px 12px; gap: 4px; }
+.registrazione .hint { margin: 0; }
+.registrazione .row { margin: 0; }
+.queue { padding: 8px 10px; }
+.queue .section-title { margin-bottom: 4px; }
+.queue-list li, .selettore .track-list li { padding: 5px 6px; cursor: default; user-select: none; }
+.hint-dc { font-size: 11px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); opacity: 0.8; margin-left: 8px; }
+.track-list li.doppio-fatto { background: #1f4d2e; transition: background 0.2s; }
+.selettore { padding: 8px 10px; }
+.selettore-schede { margin-bottom: 6px; }
+.selettore-schede button { padding: 5px 10px; font-size: 14px; }
+.selettore .search-rapida { gap: 4px; margin-top: 4px; }
+.selettore .search-count { margin: 4px 0; }
+.cartwall { padding: 8px 10px; }
+.cartwall .section-title { margin-bottom: 4px; }
+.cart-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.cart-play { height: 34px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 5px; padding: 2px 16px 2px 6px; }
+.cart-name { font-size: 12px; }
+.cart-n { flex: 0 0 auto; }
+.cart-edit { top: 50%; transform: translateY(-50%); right: 0; padding: 0 4px; }

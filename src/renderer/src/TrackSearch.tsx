@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { CartellaLibreria } from '../../core/db'
 import type { Track, TrackKind } from '../../core/types'
 import { KIND_LABEL, mmss } from './format'
@@ -29,7 +29,8 @@ export function TrackSearch({
   selected,
   onToggle,
   sezione,
-  sceltaRapida
+  sceltaRapida,
+  doppioClic
 }: {
   kind?: TrackKind
   actions: (t: Track) => ReactNode
@@ -51,6 +52,8 @@ export function TrackSearch({
   onToggle?: (t: Track) => void
   /** Filtri sempre in vista per artista e cartella (selezione brani della pagina In onda). */
   sceltaRapida?: boolean
+  /** Doppio clic su una riga (pagina In onda: mette il brano in coda), vedi doppioClic.ts. */
+  doppioClic?: { gestore: (id: number) => (e: MouseEvent) => void; fatto: number | null; suggerimento: string }
 }) {
   const [f, setF] = useState<Filtri>(VUOTI)
   const [showFilters, setShowFilters] = useState(false)
@@ -215,10 +218,16 @@ export function TrackSearch({
       )}
       <div className="search-count">
         {result.total > result.tracks.length ? `${result.tracks.length} di ${result.total}` : `${result.total} brani`}
+        {doppioClic && result.tracks.length > 0 && <span className="hint-dc">{doppioClic.suggerimento}</span>}
       </div>
       <ul className="track-list">
         {result.tracks.map((t) => (
-          <li key={t.id} className={selected?.has(t.id) ? 'selected' : ''}>
+          <li
+            key={t.id}
+            className={`${selected?.has(t.id) ? 'selected' : ''} ${doppioClic?.fatto === t.id ? 'doppio-fatto' : ''}`}
+            title={doppioClic?.suggerimento ? doppioClic.suggerimento.replace(/^doppio clic su un brano/, 'Doppio clic') : undefined}
+            onDoubleClick={doppioClic ? doppioClic.gestore(t.id) : undefined}
+          >
             {onToggle && (
               <input type="checkbox" checked={!!selected?.has(t.id)} onChange={() => onToggle(t)} aria-label={`Seleziona ${t.title}`} />
             )}

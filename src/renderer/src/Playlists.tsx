@@ -6,6 +6,7 @@ import type { Track } from '../../core/types'
 import { KIND_LABEL, mmss } from './format'
 import type { Radio } from './useRadio'
 import { useConferma } from './Conferma'
+import { useDoppioClic } from './doppioClic'
 
 const SCELTA = 'regia-playlist-scelta'
 
@@ -92,6 +93,11 @@ export function PlaylistBox({
   const [nome, setNome] = useState<{ modo: 'nuova' | 'rinomina'; testo: string } | null>(null)
   const [msg, setMsg] = useState('')
   const current = pl.current
+  // doppio clic su un brano della playlist: va in fondo alla coda (come nel selettore "Tutti i brani")
+  const dc = useDoppioClic<number>((itemId) => {
+    const it = items.find((x) => x.itemId === itemId)
+    if (it) engine.enqueue(it.track)
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -210,6 +216,7 @@ export function PlaylistBox({
           {current && (
             <div className="search-count">
               {items.length} brani{items.length ? ` · ${mmss(items.reduce((s, it) => s + it.track.duration, 0))}` : ''}
+              {items.length > 0 && <span className="hint-dc">doppio clic su un brano = in coda</span>}
             </div>
           )}
           {current && items.length === 0 && (
@@ -217,7 +224,12 @@ export function PlaylistBox({
           )}
           <ul className="track-list">
             {items.map((it, i) => (
-              <li key={it.itemId}>
+              <li
+                key={it.itemId}
+                className={dc.fatto === it.itemId ? 'doppio-fatto' : ''}
+                title="Doppio clic: in coda"
+                onDoubleClick={dc.gestore(it.itemId)}
+              >
                 <div className="t-main">
                   <div className="t-title">{it.track.title}</div>
                   <div className="t-artist">
