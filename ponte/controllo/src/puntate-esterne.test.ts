@@ -141,3 +141,28 @@ describe('registrazione automatica delle dirette esterne (scelta del 14/12/2026)
     expect(p.episodes()[0]).toMatchObject({ programId: ESTERNE_ID, status: 'bozza' })
   })
 })
+
+describe('spostare una bozza in un altro programma', () => {
+  it('la diretta esterna va nel programma scelto e prende il suo nome', async () => {
+    const { rec, p, audio } = setup('2026-12-14T23:10:00')
+    const prog = p.saveProgram({ title: 'Notte', slots: [] })
+    rec.setEsterna(true)
+    await audio()
+    await rec.stop()
+    const id = p.episodes()[0].id
+    const e = p.moveEpisode(id, prog.id)
+    expect(e).toMatchObject({ programId: prog.id, title: 'Notte del 14 dicembre 2026, ore 23:10', status: 'bozza' })
+    // titolo scritto a mano: resta com'è
+    p.editEpisode(id, { title: 'Speciale dal festival' })
+    const altro = p.saveProgram({ title: 'Giorno', slots: [] })
+    expect(p.moveEpisode(id, altro.id).title).toBe('Speciale dal festival')
+    expect(() => p.moveEpisode(id, 'non-esiste')).toThrow('programma non trovato')
+  })
+
+  it('le puntate già pubblicate o in registrazione non si spostano', () => {
+    const { rec, p } = setup('2026-12-14T23:10:00')
+    const prog = p.saveProgram({ title: 'Notte', slots: [] })
+    rec.setEsterna(true)
+    expect(() => p.moveEpisode(p.episodes()[0].id, prog.id)).toThrow('solo le puntate da rivedere')
+  })
+})

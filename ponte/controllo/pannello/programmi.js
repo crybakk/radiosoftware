@@ -162,7 +162,26 @@ function draftItem(e, p) {
       }
     }, 'ghost')
   )
-  form.append(fromBox, toBox, listen, ...(marks.childNodes.length ? [marks] : []), title, desc, row)
+  // programma della puntata: si può spostare (es. una diretta esterna registrata fuori orario)
+  const progBox = el('label', null, 'Programma')
+  const prog = el('select')
+  for (const x of progs.programs) {
+    const o = el('option', null, x.title)
+    o.value = x.id
+    o.selected = x.id === e.programId
+    prog.append(o)
+  }
+  prog.addEventListener('change', async () => {
+    try {
+      drawProgs(await progApi('/api/puntate', { azione: 'sposta', id: e.id, programId: prog.value }))
+      notice(`Spostata in ${prog.selectedOptions[0]?.textContent ?? 'un altro programma'}`)
+    } catch (err) {
+      prog.value = e.programId
+      notice(err.message)
+    }
+  })
+  progBox.append(prog)
+  form.append(progBox, fromBox, toBox, listen, ...(marks.childNodes.length ? [marks] : []), title, desc, row)
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault()
     const a = parseHms(from.value)

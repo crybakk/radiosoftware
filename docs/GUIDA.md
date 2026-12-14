@@ -440,6 +440,8 @@ finisce, anche fuori dagli orari dei programmi. Non devi premere niente.
 - La trovi nel pannello, in **Programmi**, nel programma **Dirette esterne** (lo crea il server la prima volta, non
   è visibile agli ascoltatori), come **bozza** "Diretta esterna del … , ore …". Da lì la ascolti, la tagli, la
   sposti nel titolo che vuoi e la pubblichi, oppure la elimini.
+- Per metterla in un altro programma scegli il programma giusto in **Programma**, in cima alla bozza: la puntata si
+  sposta lì e, se non hai cambiato il titolo, prende il nome del programma.
 - Se l'esterna è dentro l'orario di un programma, vale la registrazione del programma (niente doppioni).
 - Se la linea cade per meno di un minuto e mezzo e torna, la registrazione continua nello stesso file.
 

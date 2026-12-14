@@ -625,6 +625,29 @@ export class Programs {
     return { ...e }
   }
 
+  /**
+   * Sposta una bozza in un altro programma (es. una diretta esterna registrata fuori orario, 14/12/2026). Se il
+   * titolo è ancora quello automatico ("<programma> del …" o "Diretta esterna del …") prende il nome del nuovo programma.
+   */
+  moveEpisode(id: string, programId: string): Episode {
+    const e = this.episode(id)
+    if (!e) throw new Error('puntata non trovata')
+    if (e.status !== 'bozza') throw new Error('si possono spostare solo le puntate da rivedere')
+    const to = this.get(programId)
+    if (!to) throw new Error('programma non trovato')
+    if (e.programId === to.id) return { ...e }
+    const from = this.get(e.programId)
+    for (const prefix of [from ? `${from.title} del ` : null, 'Diretta esterna del ']) {
+      if (prefix && e.title.startsWith(prefix)) {
+        e.title = `${to.title} del ${e.title.slice(prefix.length)}`.slice(0, 300)
+        break
+      }
+    }
+    e.programId = to.id
+    this.save()
+    return { ...e }
+  }
+
   /** Ritira una puntata pubblicata (non si vede più, il file resta) o la rimette in pubblico. */
   setVisible(id: string, visible: boolean): Episode {
     const e = this.episode(id)
