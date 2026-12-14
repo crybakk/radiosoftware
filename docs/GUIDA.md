@@ -432,6 +432,17 @@ Con BUTT, Larix e le altre app Icecast (con Radio Esterna vedi [sopra](#con-lapp
 - In cuffia ascolta l'app o il mixer, **non la radio**: la radio arriva con qualche secondo di ritardo e ti
   confonde.
 
+### Ogni esterna si registra da sola
+
+Il server registra **ogni diretta esterna** (BUTT, Larix o app Radio Esterna) da quando va in onda a quando
+finisce, anche fuori dagli orari dei programmi. Non devi premere niente.
+
+- La trovi nel pannello, in **Programmi**, nel programma **Dirette esterne** (lo crea il server la prima volta, non
+  è visibile agli ascoltatori), come **bozza** "Diretta esterna del … , ore …". Da lì la ascolti, la tagli, la
+  sposti nel titolo che vuoi e la pubblichi, oppure la elimini.
+- Se l'esterna è dentro l'orario di un programma, vale la registrazione del programma (niente doppioni).
+- Se la linea cade per meno di un minuto e mezzo e torna, la registrazione continua nello stesso file.
+
 ### I brani vengono riconosciuti da soli
 
 Durante l'esterna il server ascolta il programma e **riconosce i brani**, così finiscono nel registro (fonte
@@ -1707,3 +1718,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 09/12/2026 | Utenti del pannello: ruolo, funzioni su misura e password si cambiano dalla riga di ogni persona |
 | 09/12/2026 | Radio Esterna: con le casse invece della cuffia, a microfono aperto lo studio e la tua voce si spengono (niente eco); IN ONDA chiede due conferme |
 | 14/12/2026 | In onda: tutto in uno schermo, doppio clic sui brani in coda e nella ricerca. |
+| 14/12/2026 | Ogni diretta esterna si registra da sola sul server, anche fuori dagli orari dei programmi (programma **Dirette esterne** nel pannello) |

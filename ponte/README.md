@@ -148,6 +148,8 @@ registrazione attiva, il controllo registra il programma in onda dal flusso inte
 (`PUNTATE_BITRATE`, di base 128 kbit/s, circa 58 MB all'ora) nella cartella dati `programmi/registrazioni/`.
 A fine fascia la registrazione diventa una bozza: dal pannello si scelgono inizio e fine, titolo e descrizione,
 e si pubblica (taglio senza ricodifica in `programmi/puntate/`). `REGISTRAZIONE_PUNTATE=no` spegne le registrazioni.
+Ogni diretta esterna in onda fuori dalle fasce si registra da sola nel programma "Dirette esterne" (non pubblicato,
+creato alla prima esterna); `REGISTRA_ESTERNE=no` lo spegne.
 
 API pubbliche, con gli stessi indirizzi e lo stesso formato delle API pubbliche dei podcast di AzuraCast
 (per l'app della radio), senza accesso e con CORS aperto:

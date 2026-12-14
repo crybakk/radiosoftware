@@ -9,12 +9,19 @@
  * la puntata continua nello stesso file; altrimenti la registrazione interrotta resta una bozza con la durata
  * letta dal file. Una registrazione in fascia fermata a mano (app Radio Esterna) non riparte fino alla fascia dopo.
  * Con il disco quasi pieno (noSpace) non si avvia nessuna registrazione nuova.
+ *
+ * Dirette esterne (scelta di cristian, 14/12/2026): ogni esterna in onda (BUTT, Larix, app Radio Esterna) si
+ * registra da sola anche fuori dagli orari dei programmi, nel programma "Dirette esterne" (vedi
+ * Programs.ensureEsterne). Se in quel momento si sta già registrando un programma, basta quella. Se durante
+ * l'esterna parte la fascia di un programma (o la registrazione a mano dall'app), la registrazione dell'esterna si
+ * chiude e prosegue quella del programma; a fine fascia, se l'esterna è ancora in onda, ne riparte una nuova.
+ * Se l'esterna cade per pochi secondi (4G) e rientra entro ESTERNA_ATTESA_MS si continua lo stesso file.
  */
 import { spawn as nodeSpawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { createWriteStream, existsSync, renameSync, rmSync, type WriteStream } from 'node:fs'
 import { parseFile } from 'music-metadata'
-import { activeSlot, type Episode, type Programs } from './programmi.ts'
+import { activeSlot, ESTERNE_ID, type Episode, type Programs } from './programmi.ts'
 
 export interface Proc {
   stdout: NodeJS.ReadableStream | null
@@ -103,6 +110,8 @@ export interface RecorderDeps {
   onChange?: () => void
   /** Motivo per non registrare (disco quasi pieno), null se si può. Si ricontrolla a ogni giro. */
   noSpace?: () => string | null
+  /** Registrare le dirette esterne fuori dagli orari dei programmi (predefinito: sì). */
+  esterne?: boolean
 }
 
 /**
@@ -128,10 +137,15 @@ interface Running {
   restart: ReturnType<typeof setTimeout> | null
   /** Avviata a mano (app Radio Esterna): non segue le fasce, finisce con stopManual o dopo `to`. */
   manual?: boolean
+  /** Diretta esterna fuori fascia: finisce quando l'esterna non è più in onda (vedi setEsterna). */
+  esterna?: boolean
 }
 
 /** Durata massima di una registrazione avviata a mano, se nessuno la ferma (ore). */
 export const MANUAL_MAX_HOURS = 8
+
+/** Quanto si aspetta un'esterna caduta prima di chiudere la sua registrazione (rientri del 4G: stesso file). */
+export const ESTERNA_ATTESA_MS = 90_000
 
 export class Recorder {
   private readonly d: RecorderDeps
@@ -147,6 +161,11 @@ export class Recorder {
    * riparte da soli, altrimenti nascerebbe una seconda puntata con il resto della fascia.
    */
   private readonly fermate = new Map<string, number>()
+  /** Diretta esterna in onda adesso. */
+  private esternaOn = false
+  /** Esterna caduta: da quando (ms), per chiudere la registrazione dopo ESTERNA_ATTESA_MS. null = in onda o mai. */
+  private esternaFinita: number | null = null
+  private esternaTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(d: RecorderDeps) {
     this.d = d
@@ -198,6 +217,8 @@ export class Recorder {
       // un errore (disco pieno...) non deve fermare il controllo degli altri programmi né far cadere il server
       try {
         const r = this.running.get(p.id)
+        // diretta esterna fuori fascia: la gestisce tickEsterna
+        if (r?.esterna) continue
         // registrazione a mano: si ferma solo con stopManual o dopo la durata massima
         if (r?.manual) {
           if (now >= r.to) void this.finish(r)
@@ -225,8 +246,71 @@ export class Recorder {
         this.fail(`registrazione di ${p.title}`, err)
       }
     }
-    // programmi eliminati durante la registrazione
-    for (const r of this.running.values()) if (!this.d.programs.get(r.programId)) void this.finish(r, true)
+    // programmi eliminati durante la registrazione (non le esterne: il loro programma si ricrea, il file si tiene)
+    for (const r of this.running.values()) if (!r.esterna && !this.d.programs.get(r.programId)) void this.finish(r, true)
+    try {
+      this.tickEsterna(now)
+    } catch (err) {
+      this.fail('registrazione della diretta esterna', err)
+    }
+  }
+
+  /** La diretta esterna è andata in onda o non lo è più (eventi di Liquidsoap, per BUTT e per l'app). */
+  setEsterna(on: boolean): void {
+    if (on) {
+      this.esternaOn = true
+      this.esternaFinita = null
+    } else if (this.esternaOn) {
+      this.esternaOn = false
+      this.esternaFinita = this.now()
+      // si richiude anche senza aspettare il giro dei 15 secondi
+      if (this.esternaTimer) clearTimeout(this.esternaTimer)
+      this.esternaTimer = setTimeout(() => {
+        this.esternaTimer = null
+        try {
+          this.tickEsterna(this.now())
+        } catch (err) {
+          this.fail('registrazione della diretta esterna', err)
+        }
+      }, ESTERNA_ATTESA_MS + 50)
+      this.esternaTimer.unref?.()
+    }
+    try {
+      this.tickEsterna(this.now())
+    } catch (err) {
+      this.fail('registrazione della diretta esterna', err)
+    }
+  }
+
+  private esternaRunning(): Running | undefined {
+    return [...this.running.values()].find((r) => r.esterna && !r.stopping)
+  }
+
+  private tickEsterna(now: number): void {
+    const r = this.esternaRunning()
+    if (r) {
+      const caduta = !this.esternaOn && this.esternaFinita !== null && now - this.esternaFinita >= ESTERNA_ATTESA_MS
+      // un programma ha cominciato a registrare (fascia o a mano): da qui vale la sua registrazione
+      const altra = [...this.running.values()].some((x) => x !== r && !x.stopping)
+      if (caduta || altra || now >= r.to || this.d.esterne === false) void this.finish(r)
+      return
+    }
+    if (!this.esternaOn || this.d.esterne === false) return
+    // si sta già registrando un programma: l'esterna è già dentro quella registrazione
+    if ([...this.running.values()].some((x) => !x.stopping)) return
+    // registrazione dell'esterna appena chiusa (ffmpeg si sta fermando): si riparte al giro dopo
+    if (this.running.has(ESTERNE_ID)) return
+    const full = this.d.noSpace?.() ?? null
+    if (full) {
+      if (!this.noSpaceLogged.has(ESTERNE_ID)) this.log(`registrazione della diretta esterna non avviata: ${full}`)
+      this.noSpaceLogged.add(ESTERNE_ID)
+      return
+    }
+    this.noSpaceLogged.delete(ESTERNE_ID)
+    this.d.programs.ensureEsterne()
+    const d = new Date(now)
+    const title = `Diretta esterna del ${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}, ore ${d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`
+    this.begin(ESTERNE_ID, now, { from: now, to: now + MANUAL_MAX_HOURS * 3600_000 }, true, title)
   }
 
   /**
@@ -248,6 +332,8 @@ export class Recorder {
     const full = this.d.noSpace?.() ?? null
     if (full) throw new Error(full)
     this.begin(programId, now, { from: now, to: now + MANUAL_MAX_HOURS * 3600_000 }, true)
+    // la registrazione della diretta esterna fuori fascia (se c'era) si chiude: da qui vale questa
+    this.tickEsterna(now)
     return this.running.get(programId)?.episodeId ?? ''
   }
 
@@ -268,12 +354,12 @@ export class Recorder {
     return activeSlot(p.slots, new Date(now), this.d.programs.settings().marginMinutes)
   }
 
-  private begin(programId: string, now: number, slot: { from: number; to: number }, manual = false): void {
+  private begin(programId: string, now: number, slot: { from: number; to: number }, manual = false, esterna?: string): void {
     const to = slot.to
     // server ripartito dopo uno spegnimento improvviso dentro la stessa fascia: si continua la stessa
     // puntata, accodando l'audio allo stesso file (come quando ffmpeg riparte), invece di farne un'altra
     const old = manual ? undefined : this.d.programs.interruptedDrafts().find((x) => x.programId === programId && x.recordedFrom >= slot.from)
-    const e = old ? this.d.programs.resumeRecording(old.id) : this.d.programs.startRecording(programId, now)
+    const e = old ? this.d.programs.resumeRecording(old.id) : this.d.programs.startRecording(programId, now, esterna)
     const r: Running = {
       episodeId: e.id,
       programId,
@@ -283,7 +369,8 @@ export class Recorder {
       stopping: false,
       broken: false,
       restart: null,
-      manual
+      manual,
+      esterna: esterna !== undefined
     }
     r.out.on('error', (err) => {
       if (r.broken) return
@@ -387,6 +474,8 @@ export class Recorder {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    if (this.esternaTimer) clearTimeout(this.esternaTimer)
+    this.esternaTimer = null
     const now = this.now()
     await Promise.all(
       [...this.running.values()].map((r) => {
