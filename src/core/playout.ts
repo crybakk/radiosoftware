@@ -338,6 +338,21 @@ export class PlayoutEngine {
     this.emit()
   }
 
+  /**
+   * Doppio clic su un brano in coda (14/12/2026): va in onda adesso. Sale in cima alla coda e parte come con AVANTI
+   * (il brano in onda sfuma); se non suona nulla parte come con PLAY.
+   */
+  async playNow(uid: string): Promise<void> {
+    const i = this.queue.findIndex((q) => q.uid === uid)
+    if (i < 0) return
+    if (i > 0) {
+      const [item] = this.queue.splice(i, 1)
+      this.queue.unshift(item)
+    }
+    if (this.current()) await this.next()
+    else await this.play()
+  }
+
   clearQueue(): void {
     this.queue = []
     this.eventDeadlines.clear()

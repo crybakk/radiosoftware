@@ -262,3 +262,36 @@ describe('motore di messa in onda', () => {
     expect(backend.players[0].fadingFor).toBe(1)
   })
 })
+
+describe('doppio clic su un brano in coda (14/12/2026)', () => {
+  const pool = [1, 2, 3, 4].map((i) => makeTrack({ cueIn: 1, mixPoint: 20, cueOut: 24, duration: 25, artist: `A${i}` }))
+
+  it('con un brano in onda il brano cliccato sale in cima e parte subito, il resto della coda resta in ordine', async () => {
+    const { engine, run } = setup(pool)
+    for (const t of pool) engine.enqueue(t)
+    await engine.play()
+    await run(2)
+    const terzo = engine.snapshot().queue[2]
+    expect(terzo.track.id).toBe(pool[3].id)
+    await engine.playNow(terzo.uid)
+    expect(engine.snapshot().onAir.at(-1)!.track.id).toBe(pool[3].id)
+    expect(engine.snapshot().queue.map((q) => q.track.id)).toEqual([pool[1].id, pool[2].id])
+  })
+
+  it('senza nulla in onda parte come con PLAY', async () => {
+    const { engine } = setup(pool)
+    engine.enqueue(pool[0])
+    const b = engine.enqueue(pool[1])
+    await engine.playNow(b.uid)
+    expect(engine.snapshot().onAir.at(-1)!.track.id).toBe(pool[1].id)
+    expect(engine.snapshot().queue.map((q) => q.track.id)).toEqual([pool[0].id])
+  })
+
+  it('un brano non più in coda non fa nulla', async () => {
+    const { engine } = setup(pool)
+    engine.enqueue(pool[0])
+    await engine.playNow('sparito')
+    expect(engine.snapshot().onAir).toHaveLength(0)
+    expect(engine.snapshot().queue).toHaveLength(1)
+  })
+})

@@ -37,13 +37,20 @@ export function TitoloParlatoBox() {
   }
 
   return (
-    <div className="card titolo-parlato" data-sezione="titolo-parlato" data-titolo="Titolo quando si parla">
-      <div className="section-title">
-        Titolo quando si parla {s.inOnda && <span className="tp-onda">IN ONDA</span>}
-      </div>
-      <div className="tp-anteprima" title="Va in onda dopo 5 secondi senza brani">
-        {s.artist ? `${s.artist} – ` : ''}
-        {s.title}
+    <div
+      className="card titolo-parlato"
+      data-sezione="titolo-parlato"
+      data-titolo="Titolo quando si parla"
+      title={s.programma ? `Il testo vale fino alla fine di "${s.programma}".` : 'Nessun programma in palinsesto adesso: va il nome della radio.'}
+    >
+      {/* compatto, su due righe, per lasciare spazio alla coda (14/12/2026); la spiegazione è nel suggerimento */}
+      <div className="tp-testa">
+        <span className="section-title">Titolo quando si parla</span>
+        {s.inOnda && <span className="tp-onda">IN ONDA</span>}
+        <span className="tp-anteprima" title="Va in onda dopo 5 secondi senza brani">
+          {s.artist ? `${s.artist} – ` : ''}
+          {s.title}
+        </span>
       </div>
       <form
         className="row"
@@ -70,9 +77,6 @@ export function TitoloParlatoBox() {
           </button>
         )}
       </form>
-      <div className="hint">
-        {s.programma ? `Il testo vale fino alla fine di "${s.programma}".` : 'Nessun programma in palinsesto adesso: va il nome della radio.'}
-      </div>
       {errore && <div className="error-text">⚠️ {errore}</div>}
     </div>
   )
