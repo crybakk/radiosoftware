@@ -74,4 +74,10 @@ if grep -qE '^[[:space:]]*(export[[:space:]]+)?(COMPOSE_|DOCKER_)' .env 2>/dev/n
   echo "Errore: il file .env contiene variabili COMPOSE_ o DOCKER_: toglile e riprova." >&2
   exit 1
 fi
+# lo script dell'audio (Liquidsoap) si legge solo all'avvio e "up -d" non riavvia un contenitore che non è cambiato:
+# con un aggiornamento le correzioni dell'audio restavano ferme fino al riavvio del server (dicembre 2026, la regia
+# continuava a cadere con lo script vecchio). L'impronta dello script cambia l'ambiente del contenitore, che così
+# riparte solo quando lo script è davvero cambiato.
+LIQUIDSOAP_SCRIPT=$(cat liquidsoap/*.liq liquidsoap/*.sdp 2>/dev/null | sha256sum | cut -c1-16)
+export LIQUIDSOAP_SCRIPT
 docker compose -f docker-compose.yml up -d --build --remove-orphans "$@"

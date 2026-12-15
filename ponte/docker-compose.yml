@@ -51,6 +51,8 @@ services:
       # preset nuovo cambia STEREOTOOL_PRESET_CARICATO, così "docker compose up -d" riavvia l'audio
       STEREOTOOL_CHIAVE: ${STEREOTOOL_CHIAVE:-}
       STEREOTOOL_PRESET_CARICATO: ${STEREOTOOL_PRESET_CARICATO:-}
+      # impronta di ponte.liq (la calcola riavvia.sh): script aggiornato = audio riavviato con lo script nuovo
+      LIQUIDSOAP_SCRIPT: ${LIQUIDSOAP_SCRIPT:-}
     volumes:
       - ./liquidsoap:/cfg:ro
       # flusso HLS: pezzi e playlist in memoria

@@ -5,7 +5,7 @@ import { backupDue, parsePonteHost, ritardoAscoltoRegia, PonteClient, ponteContr
 import { SpokenTrigger } from '../core/titoloParlato'
 import { pickReplay } from '../core/eventActions'
 import type { PonteSettings, Track } from '../core/types'
-import { Uplink, type UplinkStatus } from '../core/uplink'
+import { Uplink, type UplinkLike, type UplinkStatus } from '../core/uplink'
 import type { EsternaStatus } from '../../ponte/controllo/src/protocol.ts'
 import { RemoteLink, remoteTrack, remoteUrl, type RemoteCommand, type RemoteLinkStatus, type RemoteState } from '../core/remote'
 
@@ -61,7 +61,7 @@ export function applyPendingRestore(dataDir: string): string | null {
 
 /** Tutto ciò che riguarda il ponte dal lato regia: invio audio, segnali di vita, titoli, backup. */
 export class PonteService {
-  private uplink: Uplink
+  private uplink: UplinkLike
   private settings: PonteSettings | null = null
   private sampleRate = 0
   private capturing = false
@@ -89,10 +89,17 @@ export class PonteService {
   /** Ritardo di chi ascolta in HLS detto dal server (secondi), null se non lo dice. */
   private ritardoServer: number | null = null
 
-  constructor(db: RadioDb, dataDir: string, ffmpegPath: string | null, log: (riga: string) => void = () => {}) {
+  constructor(
+    db: RadioDb,
+    dataDir: string,
+    ffmpegPath: string | null,
+    log: (riga: string) => void = () => {},
+    /** Invio al ponte (nella regia: in un processo a parte, vedi uplinkProcesso.ts). */
+    uplink?: UplinkLike
+  ) {
     this.db = db
     this.dataDir = dataDir
-    this.uplink = new Uplink(ffmpegPath ?? 'ffmpeg', log)
+    this.uplink = uplink ?? new Uplink(ffmpegPath ?? 'ffmpeg', log)
     this.uplink.onStatus(() => this.emit())
     this.remote = new RemoteLink(
       async (cmd, by) => {

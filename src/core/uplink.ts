@@ -56,11 +56,13 @@ export function buildFfmpegArgs(c: UplinkConfig, sampleRate: number): string[] {
 /** Traduce gli errori di ffmpeg/SRT in un messaggio comprensibile. */
 export function explainError(stderr: string): string {
   if (/Incorrect passphrase|passphrase/i.test(stderr) && /REJECT|reject/i.test(stderr)) return 'Il server rifiuta la regia: il codice di collegamento non è giusto. Copialo di nuovo dal pannello.'
-  if (/Unknown encoder|libopus/i.test(stderr) && /not found|Unknown/i.test(stderr)) return 'Manca un pezzo del programma per inviare l\'audio: reinstalla la regia.'
+  // solo il codificatore che manca davvero: "Error submitting a packet" di libopus con "Unknown error occurred"
+  // è una caduta del collegamento, non un pezzo mancante (prima diceva di reinstallare la regia)
+  if (/Unknown encoder ['"]?libopus|Encoder ['"]?libopus['"]? not found|Unknown encoder/i.test(stderr)) return 'Manca un pezzo del programma per inviare l\'audio: reinstalla la regia.'
   if (/Connection setup failure|connection timed out|Connection timed out/i.test(stderr)) return 'Il server non risponde: controlla che internet funzioni. La regia riprova da sola.'
   if (/Connection.*failed|Input\/output error/i.test(stderr)) return 'Il server non risponde: controlla che internet funzioni. La regia riprova da sola.'
   if (/Name or service not known|getaddrinfo|Failed to resolve/i.test(stderr)) return 'Non trovo il server: manca internet oppure l\'indirizzo è sbagliato. La regia riprova da sola.'
-  if (/Connection was broken|Broken pipe|Connection reset/i.test(stderr)) return 'Collegamento interrotto: la regia riprova da sola.'
+  if (/Connection was broken|Broken pipe|Connection reset|Error closing file|Error muxing a packet|Error submitting a packet|All sockets removed/i.test(stderr)) return 'Collegamento interrotto: la regia riprova da sola.'
   const last = stderr.trim().split(/\r?\n/).filter(Boolean).at(-1)
   // l'indirizzo srt:// contiene la frase segreta: non deve finire nei messaggi o nel registro
   const clean = last?.replace(/(passphrase|streamid)=[^&\s'"]*/gi, '$1=***')
@@ -75,13 +77,22 @@ export function backoffSeconds(attempt: number): number {
   return Math.min(30, 2 ** (Math.max(1, attempt) - 1))
 }
 
+/** Quello che serve a chi usa l'invio al ponte (lo stesso processo o un processo a parte). */
+export interface UplinkLike {
+  start(config: UplinkConfig, sampleRate: number): void
+  stop(): void
+  write(pcm: Uint8Array): void
+  getStatus(): UplinkStatus
+  onStatus(cb: (s: UplinkStatus) => void): () => void
+}
+
 /**
  * Invio del programma al ponte. Riceve PCM dall'interfaccia e lo passa a ffmpeg.
  * Se il collegamento cade, riprova da solo con attese crescenti, all'infinito.
  * Durante la riconnessione l'audio non inviato va perso: il ponte nel frattempo
  * suona la sua musica di riserva.
  */
-export class Uplink {
+export class Uplink implements UplinkLike {
   private proc: ChildProcessWithoutNullStreams | null = null
   private config: UplinkConfig | null = null
   private sampleRate = 48000
