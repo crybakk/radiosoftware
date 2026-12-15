@@ -286,6 +286,17 @@ export class LibraryService {
   // ---------- lavoro di fondo, un brano alla volta ----------
 
   /** Giro su una coda di brani; `uno` dice false per fermarsi (analisi interrotta). */
+  /** Cosa sta facendo la libreria adesso (per il registro, quando la regia si ferma). */
+  attivita(): string {
+    const cosa: string[] = []
+    if (this.scanning) cosa.push(this.scanning.folder ? 'rilettura di una cartella della libreria' : 'controllo di tutta la libreria')
+    if (this.analyzing) cosa.push('analisi dei brani')
+    if (this.fingerprinting) cosa.push('impronte audio')
+    if (this.liveChecking) cosa.push('ricerca dei live')
+    if (this.djRunning) cosa.push('analisi per il Mix DJ')
+    return cosa.join(', ')
+  }
+
   /** Fino a quando il lavoro in sottofondo resta in pausa (cambio di brano vicino). */
   private pausaFino = 0
 

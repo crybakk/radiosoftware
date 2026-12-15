@@ -12,6 +12,9 @@ if grep -qE '^[[:space:]]*(export[[:space:]]+)?(COMPOSE_|DOCKER_)' .env 2>/dev/n
   uscita="il file .env contiene variabili COMPOSE_ o DOCKER_ non permesse"
   codice=1
 else
+  # stessa impronta dello script dell'audio di riavvia.sh: senza, ogni impostazione salvata riavvierebbe l'audio
+  LIQUIDSOAP_SCRIPT=$(cat liquidsoap/*.liq liquidsoap/*.sdp 2>/dev/null | sha256sum | cut -c1-16)
+  export LIQUIDSOAP_SCRIPT
   uscita=$(docker compose -f docker-compose.yml up -d --remove-orphans 2>&1)
   codice=$?
 fi

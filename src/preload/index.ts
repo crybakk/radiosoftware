@@ -9,6 +9,14 @@ import type { AiStatus } from '../main/ai'
 import type { RemoteCommand, RemoteState } from '../core/remote'
 import type { AggiornamentoStato, LibraryStatus, RadioApi } from '../shared/api'
 
+/** Porta verso il processo di invio al server (arriva dal processo principale a ogni caricamento della finestra). */
+let portaUplink: MessagePort | null = null
+ipcRenderer.on('uplink:porta', (e) => {
+  portaUplink?.close()
+  portaUplink = e.ports[0] ?? null
+  portaUplink?.start()
+})
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const call = (channel: string): any => (...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
 
@@ -124,7 +132,20 @@ const api: RadioApi = {
   },
   ponteStatus: call('ponteStatus'),
   ponteCapture: call('ponteCapture'),
-  sendPcm: (pcm: ArrayBuffer) => ipcRenderer.send('uplink:pcm', new Uint8Array(pcm)),
+  sendPcm: (pcm: ArrayBuffer) => {
+    const u8 = new Uint8Array(pcm)
+    // diretto al processo di invio al server (non passa dal processo principale, che può fermarsi qualche secondo)
+    let inviato = false
+    if (portaUplink) {
+      try {
+        portaUplink.postMessage(u8)
+        inviato = true
+      } catch {
+        portaUplink = null
+      }
+    }
+    ipcRenderer.send('uplink:pcm', u8, inviato)
+  },
   ponteReport: call('ponteReport'),
   ponteBackupNow: call('ponteBackupNow'),
   ponteListBackups: call('ponteListBackups'),

@@ -266,6 +266,12 @@ export class ServerLibrarySync {
   }
 
   /** Controllo periodico: invia i brani nuovi se è il momento giusto. */
+  /** Cosa sta facendo adesso (per il registro, quando la regia si ferma). */
+  attivita(): string {
+    const r = this.st.running
+    return r ? `brani con il server (${r})` : ''
+  }
+
   async tick(now = new Date()): Promise<void> {
     const p = this.db.getSettings().ponte
     if (!p.librarySync || this.st.running) return

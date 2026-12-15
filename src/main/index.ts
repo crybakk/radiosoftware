@@ -1,6 +1,6 @@
 import type { ManagedProgramInput } from '../core/ponteClient'
 import { rimettiInLibreria, spostaNegliScarti } from './pulizia'
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, MessageChannelMain, net, protocol, shell, utilityProcess } from 'electron'
 import { spawn } from 'node:child_process'
 import { expandEvent, newsTrack, voiceTrack } from '../core/eventActions'
 import { fillTemplate, programContext, Synth, type AnnounceContext, type VoiceSettings } from '../../ponte/controllo/src/sintesi.ts'
@@ -32,6 +32,7 @@ import { RadioDb, type TrackEdit, type TrackSearch } from '../core/db'
 import { RotationService } from '../core/rotationService'
 import type { ScheduledEvent, Settings, Track, TrackKind } from '../core/types'
 import { bassaPriorita } from '../core/priorita'
+import { UplinkProcesso, type FiglioUplink } from './uplinkProcesso'
 import { LibraryService } from './library'
 import { VoiceTuning, type NightChild } from './voceAffina'
 import { leggiTutto, serveFile } from './media'
@@ -81,6 +82,9 @@ const RENDERER_FILE = join(import.meta.dirname, '../renderer/index.html')
 // l'indirizzo di sviluppo vale solo quando il programma non è installato
 const DEV_URL = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL
 
+/** Da chiamare quando la finestra della regia ha finito di caricarsi (la imposta l'avvio). */
+let finestraCaricata: (() => void) | null = null
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1400,
@@ -112,6 +116,8 @@ function createWindow(): void {
   if (DEV_URL) void win.loadURL(DEV_URL)
   else void win.loadFile(RENDERER_FILE)
   win.on('closed', () => (win = null))
+  // finestra (ri)caricata: le serve una porta nuova per mandare l'audio al processo di invio al server
+  win.webContents.on('did-finish-load', () => finestraCaricata?.())
   // finestra bloccata: resta traccia nel registro, per capire cosa la tiene ferma
   win.on('unresponsive', () => regLog?.('la finestra della regia non risponde'))
   win.on('responsive', () => regLog?.('la finestra della regia risponde di nuovo'))
@@ -181,7 +187,29 @@ if (primary) app.whenReady().then(async () => {
   voiceTuning.start()
   app.on('will-quit', () => voiceTuning.stop())
   const rotation = new RotationService(db)
-  const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath(), (riga) => log(riga))
+  // invio dell'audio al server in un processo a parte: la finestra gli parla direttamente, così un fermo del
+  // processo principale (controllo della libreria, database, disco) non fa più cadere il collegamento
+  const collegaPortaUplink = (figlio: FiglioUplink): void => {
+    if (!win || win.isDestroyed()) return
+    try {
+      const { port1, port2 } = new MessageChannelMain()
+      figlio.postMessage({ type: 'porta' }, [port2])
+      win.webContents.postMessage('uplink:porta', null, [port1])
+    } catch (e) {
+      log(`porta per l'invio al server non creata: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  const uplinkProcesso = new UplinkProcesso({
+    avvia: () => {
+      const figlio = utilityProcess.fork(join(import.meta.dirname, 'uplinkWorker.js'), [], { serviceName: 'Radio Regia invio al server' })
+      return figlio as unknown as FiglioUplink
+    },
+    ffmpeg: ffmpegPath() ?? 'ffmpeg',
+    log: (riga) => log(riga),
+    nuovoFiglio: (f) => collegaPortaUplink(f)
+  })
+  finestraCaricata = () => collegaPortaUplink(uplinkProcesso.figlioAttuale())
+  const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath(), (riga) => log(riga), uplinkProcesso)
   // registrazione in regia dei programmi fatti dallo studio (stesso audio che va al ponte)
   // la cartella si può cambiare dalle Impostazioni; se quella scelta non si raggiunge si registra in quella di base
   const cartellaRegistrazioniBase = join(app.getPath('userData'), 'registrazioni')
@@ -281,7 +309,16 @@ if (primary) app.whenReady().then(async () => {
   regLog = log
   // processo principale fermo per più di 2 secondi (l'invio al server passa di qui: è un buco in onda): resta scritto
   // quanto e se c'era una registrazione in corso
-  sentinella(log, () => (studioRecorder.status().active ? 'durante una registrazione' : ''), 2000)
+  /** Passaggi del server in importazione (per il registro, quando la regia si ferma). */
+  let importandoPassaggi = false
+  sentinella(
+    log,
+    () => {
+      const cosa = [studioRecorder.status().active ? 'registrazione' : '', library.attivita(), serverSync.attivita(), importandoPassaggi ? 'passaggi dal server' : ''].filter(Boolean)
+      return cosa.length ? `in corso: ${cosa.join(', ')}` : ''
+    },
+    2000
+  )
   // errori gravi nel registro, senza cambiare cosa fa la regia quando capitano
   process.on('uncaughtExceptionMonitor', (e) => log(`errore non gestito: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
   // la messa in onda gira nella finestra: se la finestra cade (memoria finita, errore grave) si ricarica da sola e
@@ -345,6 +382,15 @@ if (primary) app.whenReady().then(async () => {
   // brani suonati dal server (diretta autonoma, riserva) → registro di trasmissione
   let serverPlaysError: string | null = null
   const importServerPlays = async (): Promise<number> => {
+    if (importandoPassaggi) return 0
+    importandoPassaggi = true
+    try {
+      return await importaPassaggi()
+    } finally {
+      importandoPassaggi = false
+    }
+  }
+  const importaPassaggi = async (): Promise<number> => {
     const c = ponte.client()
     if (!c) {
       serverPlaysError = 'ponte non configurato'
@@ -810,9 +856,11 @@ if (primary) app.whenReady().then(async () => {
     if (res.canceled || !res.filePaths[0]) return null
     return serverSync.exportTo(res.filePaths[0])
   })
-  ipcMain.on('uplink:pcm', (e, pcm: Uint8Array) => {
+  // audio della regia: al server va già per la sua porta (processo di invio); qui serve alla registrazione, e al
+  // server solo se la finestra non ha ancora la porta
+  ipcMain.on('uplink:pcm', (e, pcm: Uint8Array, giaInviato?: boolean) => {
     if (!fromRegia(e)) return
-    ponte.writePcm(pcm)
+    if (giaInviato !== true) ponte.writePcm(pcm)
     studioRecorder.write(pcm)
   })
 
@@ -904,6 +952,7 @@ if (primary) app.whenReady().then(async () => {
     serverSync.stop()
     library.stop()
     ponte.stop()
+    uplinkProcesso.chiudi()
     db.closeDanglingLog(new Date())
   })
 })
