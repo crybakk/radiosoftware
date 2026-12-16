@@ -4,13 +4,15 @@
  * preset (.sts) si regola sul PC con Stereo Tool e si carica dal pannello. La chiave di licenza è facoltativa.
  * Se Stereo Tool non parte, Liquidsoap usa il processore "medio" e arriva un allarme.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { rename, writeFile } from 'node:fs/promises'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { copyFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export const LIBRERIA = 'libStereoTool.so'
 export const PRESET = 'preset.sts'
 const INFO = 'preset.json'
+/** Tutti i preset caricati dal pannello, per sceglierne uno senza ricaricarlo (scelta di cristian 16/12/2026). */
+export const SALVATI = 'preset-salvati'
 export const MAX_PRESET_BYTES = 2 * 1024 * 1024
 
 export interface StatoStereoTool {
@@ -18,6 +20,8 @@ export interface StatoStereoTool {
   disponibile: boolean
   libreria: boolean
   preset: { nome: string; byte: number; quando: string } | null
+  /** Preset caricati in passato, dal più recente; `attivo` è quello in uso adesso. */
+  salvati: { nome: string; byte: number; quando: string; attivo: boolean }[]
 }
 
 export class StereoTool {
@@ -43,19 +47,76 @@ export class StereoTool {
       const st = statSync(f)
       preset = { nome: info.nome || PRESET, byte: st.size, quando: info.quando || st.mtime.toISOString() }
     }
-    return { disponibile, libreria: existsSync(join(this.dir, LIBRERIA)), preset }
+    return { disponibile, libreria: existsSync(join(this.dir, LIBRERIA)), preset, salvati: this.salvati(preset?.nome ?? null) }
+  }
+
+  private salvati(attivo: string | null): StatoStereoTool['salvati'] {
+    const dir = join(this.dir, SALVATI)
+    if (!existsSync(dir)) return []
+    return readdirSync(dir)
+      .filter((f) => /\.sts$/i.test(f))
+      .map((nome) => {
+        const st = statSync(join(dir, nome))
+        return { nome, byte: st.size, quando: st.mtime.toISOString(), attivo: nome === attivo }
+      })
+      .sort((a, b) => b.quando.localeCompare(a.quando) || a.nome.localeCompare(b.nome))
+  }
+
+  /**
+   * Il preset in uso prima che esistesse l'elenco (o messo a mano) entra nell'elenco, così non si perde quando se ne
+   * sceglie un altro. Si chiama all'avvio e prima di ogni cambio.
+   */
+  async conservaAttivo(): Promise<void> {
+    const f = join(this.dir, PRESET)
+    if (!existsSync(f)) return
+    const nome = nomePulito(this.stato().preset?.nome ?? PRESET)
+    const dest = join(this.dir, SALVATI, nome)
+    if (existsSync(dest)) return
+    await mkdir(join(this.dir, SALVATI), { recursive: true })
+    await copyFile(f, dest)
   }
 
   /** Salva il preset caricato dal pannello; restituisce l'ora del caricamento. */
   async salvaPreset(nome: string, dati: Buffer): Promise<string> {
     if (!existsSync(this.dir)) throw new Error('cartella di Stereo Tool non collegata: aggiorna il server')
     controllaPreset(nome, dati)
+    await this.conservaAttivo()
+    // nell'elenco con il suo nome: uno con lo stesso nome viene sostituito
+    await mkdir(join(this.dir, SALVATI), { recursive: true })
+    await writeFile(join(this.dir, SALVATI, nomePulito(nome)), dati, { mode: 0o644 })
+    return this.attiva(nomePulito(nome), dati)
+  }
+
+  /** Mette in uso un preset dell'elenco; restituisce l'ora del cambio. */
+  async usaPreset(nome: string): Promise<string> {
+    const f = this.fileSalvato(nome)
+    await this.conservaAttivo()
+    return this.attiva(nome, await readFile(f))
+  }
+
+  /** Toglie un preset dall'elenco (non quello in uso). */
+  async eliminaPreset(nome: string): Promise<void> {
+    const f = this.fileSalvato(nome)
+    if (this.stato().preset?.nome === nome) throw new Error('è il preset in uso: prima scegline un altro')
+    await unlink(f)
+  }
+
+  private fileSalvato(nome: string): string {
+    if (!existsSync(this.dir)) throw new Error('cartella di Stereo Tool non collegata: aggiorna il server')
+    // solo nomi dell'elenco: niente percorsi
+    if (!nome || nome !== nomePulito(nome) || !/\.sts$/i.test(nome)) throw new Error('preset non trovato')
+    const f = join(this.dir, SALVATI, nome)
+    if (!existsSync(f)) throw new Error('preset non trovato')
+    return f
+  }
+
+  private async attiva(nome: string, dati: Buffer): Promise<string> {
     const quando = new Date(this.now()).toISOString()
     // prima un file temporaneo, poi lo scambio: Liquidsoap non legge mai un preset a metà
     const tmp = join(this.dir, `${PRESET}.nuovo`)
     await writeFile(tmp, dati, { mode: 0o644 })
     await rename(tmp, join(this.dir, PRESET))
-    await writeFile(join(this.dir, INFO), JSON.stringify({ nome: nomePulito(nome), quando }), { mode: 0o644 })
+    await writeFile(join(this.dir, INFO), JSON.stringify({ nome, quando }), { mode: 0o644 })
     return quando
   }
 }

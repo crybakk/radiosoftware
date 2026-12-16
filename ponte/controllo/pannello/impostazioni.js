@@ -269,9 +269,43 @@ function drawStereoTool(r) {
       $('imp-msg').textContent = e.message
     }
   })
+  // preset già caricati: si sceglie quale usare senza ricaricarlo dal PC
+  if ((r.salvati || []).length > 1) {
+    box.append(el('p', 'hint', 'Preset caricati sul server (scegli quale mandare in onda):'))
+    const lista = el('div', 'st-preset')
+    for (const p of r.salvati) {
+      const riga = el('div', 'row')
+      riga.append(el('span', p.attivo ? 'pill ok' : '', p.attivo ? `✓ ${p.nome.replace(/\.sts$/i, '')} (in uso)` : p.nome.replace(/\.sts$/i, '')))
+      if (!p.attivo) {
+        const usa = button('Usa questo', 'Manda in onda questo preset', () => presetAzione('usa', p.nome), 'small')
+        const togli = button('Togli', 'Lo toglie dall\'elenco dei preset sul server', () => confirm(`Togliere il preset "${p.nome}" dal server?`) && presetAzione('togli', p.nome), 'small danger')
+        usa.type = togli.type = 'button'
+        riga.append(usa, togli)
+      }
+      lista.append(riga)
+    }
+    box.append(lista)
+  }
   const carica = button(r.preset ? 'Carica un altro preset (.sts)' : 'Carica il preset (.sts)', '', () => file.click(), 'small')
   carica.type = 'button'
   box.append(file, carica)
+}
+
+async function presetAzione(azione, nome) {
+  const q = `nome=${encodeURIComponent(nome)}`
+  try {
+    if (azione === 'usa') {
+      const body = await api(`/api/impostazioni/stereotool/usa?${q}`, { method: 'POST' })
+      drawStereoTool(body)
+      $('imp-msg').textContent = body.riavvio ? `Preset "${nome}" scelto: l'audio riparte per qualche secondo con questo preset.` : `Preset "${nome}" scelto: si userà quando scegli "stereotool" come processore audio.`
+      if (body.stato) drawImpState(body.stato)
+    } else {
+      drawStereoTool(await api(`/api/impostazioni/stereotool?${q}`, { method: 'DELETE' }))
+      $('imp-msg').textContent = `Preset "${nome}" tolto dal server.`
+    }
+  } catch (e) {
+    $('imp-msg').textContent = e.message
+  }
 }
 
 // ---- aggiornamento del server (si installa solo premendo il pulsante) ----
