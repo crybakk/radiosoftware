@@ -699,7 +699,8 @@ function drawAiResult(r) {
         evField('Anni al', evInput(s.yearTo, { type: 'number', min: 1900, max: 2100 }), (i) => (s.yearTo = evNum(i.value))),
         evField('Energia da (1-10)', evInput(s.energyMin, { type: 'number', min: 1, max: 10 }), (i) => (s.energyMin = evNum(i.value))),
         evField('Energia a (1-10)', evInput(s.energyMax, { type: 'number', min: 1, max: 10 }), (i) => (s.energyMax = evNum(i.value))),
-        evField('Un jingle ogni quanti brani (vuoto = regola generale)', evInput(s.jingleEvery, { type: 'number', min: 0, max: 50 }), (i) => (s.jingleEvery = evNum(i.value)))
+        evField('Un jingle ogni quanti brani (vuoto = regola generale)', evInput(s.jingleEvery, { type: 'number', min: 0, max: 50 }), (i) => (s.jingleEvery = evNum(i.value))),
+        evField('Mix DJ nella fascia', evSelect([['', 'Come adesso'], ...DJ_LIVELLI], s.mixLevel ?? ''), (i) => (s.mixLevel = i.value || null))
       )
       li.append(head, days, fields)
       return li
@@ -768,7 +769,7 @@ function aiParsePlan(text) {
       const v = JSON.parse(t)
       if (v && typeof v === 'object' && Array.isArray(v.slots)) {
         // solo i campi delle fasce (la regia ricontrolla comunque tutto)
-        const keys = ['name', 'days', 'start', 'end', 'genres', 'yearFrom', 'yearTo', 'artistSeparationMinutes', 'jingleEvery', 'energyMin', 'energyMax']
+        const keys = ['name', 'days', 'start', 'end', 'genres', 'yearFrom', 'yearTo', 'artistSeparationMinutes', 'jingleEvery', 'energyMin', 'energyMax', 'mixLevel']
         const pick = (o, ks) => Object.fromEntries(ks.filter((k) => o && k in o).map((k) => [k, o[k]]))
         const plan = { slots: v.slots.slice(0, 30).map((s) => pick(s, keys)) }
         // annunci con la voce (facoltativi): li ricontrolla la regia

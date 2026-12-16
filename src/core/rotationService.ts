@@ -1,5 +1,5 @@
 import type { RadioDb } from './db'
-import { DEFAULT_ENERGY_JUMP, pickJingle, pickMusic, sameTempo, type RotationRules } from './rotation'
+import { airTime, DEFAULT_ENERGY_JUMP, pickJingle, pickMusic, sameTempo, type RotationRules } from './rotation'
 import { inCategory } from './categories'
 import type { RotationProfile, Track } from './types'
 
@@ -32,6 +32,26 @@ export function profileEnergy(p: RotationProfile | null): { min: number; max: nu
 /** Con il Mix DJ acceso, dopo quanti brani sullo stesso tempo si cambia tempo (a caso tra i due valori). */
 export const TEMPO_CHANGE_AFTER = { min: 4, max: 6 }
 
+/** Annuncio a orario: l'ultimo brano prima deve finire entro questi secondi dall'ora (prima o dopo). */
+export const FIT_TOLERANCE_SECONDS = 20
+/** Spazio minimo per un altro brano: se dopo il brano scelto ne avanza meno, si cerca quello della lunghezza giusta. */
+export const FIT_ROOM_SECONDS = 150
+/** Da quanto prima dell'annuncio la rotazione comincia a guardare le lunghezze dei brani. */
+export const FIT_WINDOW_SECONDS = 15 * 60
+
+/**
+ * Brani che portano bene all'ora dell'annuncio (`remaining` secondi da quando partono): finiscono lì (±tolleranza)
+ * oppure lasciano abbastanza spazio per altri brani. Se nessuno va bene, i più vicini come lunghezza.
+ */
+export function fitToTime(music: Track[], remaining: number): Track[] {
+  const fits = music.filter((t) => {
+    const gap = remaining - airTime(t)
+    return Math.abs(gap) <= FIT_TOLERANCE_SECONDS || gap >= FIT_ROOM_SECONDS
+  })
+  if (fits.length) return fits
+  return [...music].sort((a, b) => Math.abs(remaining - airTime(a)) - Math.abs(remaining - airTime(b))).slice(0, 20)
+}
+
 /** Riempie la coda automatica: musica con separazioni + un jingle ogni N brani. */
 export class RotationService {
   private musicSinceJingle = 0
@@ -53,7 +73,8 @@ export class RotationService {
     return min + Math.floor(this.random() * (max - min + 1))
   }
 
-  fill(upcoming: { track: Track; at: Date }[], count: number): Track[] {
+  /** `endBy`: ora del prossimo annuncio a orario; i brani si scelgono perché uno finisca lì (senza sfumare). */
+  fill(upcoming: { track: Track; at: Date }[], count: number, endBy?: Date | null): Track[] {
     const s = this.db.getSettings()
     const profile = s.rotationProfile
     const rules: RotationRules = {
@@ -83,22 +104,33 @@ export class RotationService {
 
     for (let i = 0; i < count; i++) {
       let next: Track | null = null
+      const remaining = endBy ? (endBy.getTime() - at.getTime()) / 1000 : 0
+      const fitting = remaining > FIT_TOLERANCE_SECONDS && remaining <= FIT_WINDOW_SECONDS
       if (jingles.length && this.musicSinceJingle >= rules.jingleEvery) {
         next = pickJingle(jingles, this.lastJingleId)
+        // vicino all'annuncio il jingle non deve lasciare un buco troppo corto per un brano: aspetta dopo l'annuncio
+        if (next && fitting) {
+          const gap = remaining - airTime(next)
+          if (gap > FIT_TOLERANCE_SECONDS && gap < FIT_ROOM_SECONDS) next = null
+        }
         if (next) {
           this.lastJingleId = next.id
           this.musicSinceJingle = 0
         }
       }
       if (!next) {
-        next = pickMusic(music, recent, planned, at, rules, this.random, {
+        const flow = {
           prev,
           djMix: s.djMix,
           maxStretch: s.djMaxStretch,
           maxEnergyJump: DEFAULT_ENERGY_JUMP,
           energyRange: profileEnergy(profile),
           tempoChange: s.djMix && this.sameTempoRun + 1 >= this.tempoChangeAt
-        })
+        }
+        if (fitting) {
+          next = pickMusic(fitToTime(music, remaining), recent, planned, at, rules, this.random, flow)
+        }
+        next ??= pickMusic(music, recent, planned, at, rules, this.random, flow)
         if (next) {
           this.musicSinceJingle++
           if (prev && sameTempo(prev, next, s.djMaxStretch)) this.sameTempoRun++
@@ -112,7 +144,7 @@ export class RotationService {
       if (!next) break
       out.push(next)
       planned.push({ track: next, at })
-      at = new Date(at.getTime() + Math.max(1, (next.mixPoint || next.duration) - next.cueIn) * 1000)
+      at = new Date(at.getTime() + airTime(next) * 1000)
     }
     return out
   }

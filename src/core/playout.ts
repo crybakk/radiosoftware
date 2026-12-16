@@ -1,5 +1,5 @@
 import { DEFAULT_MAX_STRETCH, describePlan, isBreak, isShowy, planTransition, type DjLevel, type MixDecision, type MixPlan, type MixStyle } from './djMix'
-import { dueEvents } from './events'
+import { dueEvents, isPunctual, nextOccurrences } from './events'
 import { airTime } from './rotation'
 import { gainForTrack, type QueueItem, type ScheduledEvent, type Track } from './types'
 
@@ -77,7 +77,7 @@ export function djLeadSeconds(plan: MixPlan): number {
 /** Servizi esterni al motore: database, rotazione, registro. */
 export interface PlayoutHost {
   /** Restituisce `count` brani da accodare in automatico, dati i brani già in coda e il loro orario stimato. */
-  fillQueue(upcoming: { track: Track; at: Date }[], count: number): Promise<Track[]>
+  fillQueue(upcoming: { track: Track; at: Date }[], count: number, endBy?: Date): Promise<Track[]>
   logStart(track: Track, at: Date): Promise<number>
   logEnd(logId: number, at: Date, playedSeconds: number): Promise<void>
   /**
@@ -96,6 +96,10 @@ export interface PlayoutHost {
 
 /** Secondi prima del cambio in cui si prepara il file del prossimo brano. */
 export const PREPARE_AHEAD_SECONDS = 60
+/** Annuncio a orario: entra in anticipo (alla fine del brano in onda) se il brano finisce entro questi secondi dall'ora. */
+export const PUNCTUAL_EARLY_SECONDS = 60
+/** La rotazione sceglie i brani per arrivare all'ora dell'annuncio quando mancano meno di questi secondi. */
+export const PUNCTUAL_FILL_HORIZON_SECONDS = 45 * 60
 
 /** Passo eseguito dal motore per conto di un evento. */
 export type EngineStep =
@@ -222,6 +226,11 @@ export class PlayoutEngine {
   /** Jingle della cartwall che stanno caricando. */
   private cartsStarting = new Set<string>()
   private filling = false
+  /** Cresce a ogni cambio di rotazione: un riempimento partito prima non mette in coda brani della fascia vecchia. */
+  private fillGeneration = 0
+  /** Prossimo annuncio a orario (undefined = da ricalcolare) e quando è stato cercato. */
+  private punctual: { event: ScheduledEvent; at: Date } | null | undefined
+  private punctualCheckedAt = 0
   private lastError: string | null = null
   /** Tolleranza degli eventi soft: uid del brano evento da proteggere -> ora limite. */
   private eventDeadlines = new Map<string, Date>()
@@ -255,6 +264,7 @@ export class PlayoutEngine {
 
   setEvents(events: ScheduledEvent[]): void {
     this.events = events
+    this.punctual = undefined
   }
 
   subscribe(cb: (s: PlayoutSnapshot) => void): () => void {
@@ -360,6 +370,23 @@ export class PlayoutEngine {
   }
 
   /**
+   * Cambio di rotazione: toglie dalla coda i brani messi dalla rotazione automatica (quelli della fascia vecchia),
+   * così la coda si riempie subito con la fascia nuova. Restano i brani messi a mano e quelli degli eventi.
+   * Il prossimo brano resta se il cambio è vicino (è già pronto in memoria per il passaggio).
+   * Restituisce quanti brani ha tolto.
+   */
+  clearAutoQueue(): number {
+    this.fillGeneration++
+    const cur = this.current()
+    const keep = cur && this.queue[0]?.origin === 'auto' && this.secondsToChange(cur) <= PREPARE_AHEAD_SECONDS ? this.queue[0].uid : null
+    const before = this.queue.length
+    this.queue = this.queue.filter((q) => q.origin !== 'auto' || q.uid === keep)
+    const removed = before - this.queue.length
+    if (removed) this.emit()
+    return removed
+  }
+
+  /**
    * Suona un jingle dalla cartwall, sopra a quello che è in onda.
    * Se lo stesso jingle sta già suonando (o sta partendo) il clic viene ignorato: niente due copie sovrapposte.
    */
@@ -399,6 +426,22 @@ export class PlayoutEngine {
       this.firedEvents.set(key, at.getTime())
       // non si aspetta: l'evento si prepara mentre il giro continua, i suoi brani entrano in coda quando è pronto
       void this.runEvent(event, now)
+    }
+
+    // 1a. annuncio a orario: se il brano in onda finisce poco prima dell'ora (la rotazione ha scelto i brani per
+    // arrivarci), l'annuncio entra alla sua fine invece di aspettare tutto il brano dopo
+    const np = this.nextPunctual(now)
+    if (np && this.mode === 'auto') {
+      const left = (np.at.getTime() - now.getTime()) / 1000
+      const key = `${np.event.id}@${np.at.getTime()}`
+      const cur = this.current()
+      const change = cur ? this.secondsToChange(cur) : Infinity
+      // se anche il brano dopo finisce prima dell'ora (o quasi), l'annuncio va dopo quello, non adesso
+      const nextEnds = this.queue[0] ? change + airTime(this.queue[0].track) : Infinity
+      if (cur && left > 0 && left <= PUNCTUAL_EARLY_SECONDS && !this.firedEvents.has(key) && change < left && left - change < nextEnds - left) {
+        this.firedEvents.set(key, np.at.getTime())
+        void this.runEvent(np.event, now)
+      }
     }
 
     // 1b. tolleranza scaduta: l'evento in testa alla coda non aspetta oltre
@@ -458,15 +501,16 @@ export class PlayoutEngine {
     // 4. riempimento della coda in automatico
     if (this.mode === 'auto' && this.queue.length < this.options.autoQueueLength && !this.filling) {
       this.filling = true
+      const generation = this.fillGeneration
       try {
         const etas = this.etas()
         const upcoming = this.queue.map((q, i) => ({ track: q.track, at: etas[i] }))
         const tracks = await withTimeout(
-          this.host.fillQueue(upcoming, this.options.autoQueueLength - this.queue.length),
+          this.host.fillQueue(upcoming, this.options.autoQueueLength - this.queue.length, this.fillEndBy(now)),
           HOST_LIMIT_SECONDS * 1000,
           'scelta dei brani da accodare'
         )
-        for (const t of tracks) this.queue.push({ uid: newUid(), track: t, origin: 'auto' })
+        if (generation === this.fillGeneration) for (const t of tracks) this.queue.push({ uid: newUid(), track: t, origin: 'auto' })
       } catch (err) {
         // coda non riempita: si riprova al prossimo giro, la messa in onda continua con quello che c'è
         this.warn(`riempimento della coda non riuscito: ${err instanceof Error ? err.message : String(err)}`)
@@ -868,6 +912,22 @@ export class PlayoutEngine {
 
   /** Brani in coda il cui file è già stato preparato. */
   private prepared = new Set<string>()
+
+  /** Prossimo annuncio a orario (ricercato ogni 30 s, o quando quello trovato è passato). */
+  private nextPunctual(now: Date): { event: ScheduledEvent; at: Date } | null {
+    const t = now.getTime()
+    if (this.punctual === undefined || t - this.punctualCheckedAt > 30_000 || t < this.punctualCheckedAt || (this.punctual && this.punctual.at.getTime() <= t)) {
+      this.punctual = nextOccurrences(this.events.filter(isPunctual), now, 1)[0] ?? null
+      this.punctualCheckedAt = t
+    }
+    return this.punctual
+  }
+
+  /** Ora a cui la rotazione deve far finire un brano: il prossimo annuncio a orario, se è vicino. */
+  private fillEndBy(now: Date): Date | undefined {
+    const np = this.nextPunctual(now)
+    return np && np.at.getTime() - now.getTime() <= PUNCTUAL_FILL_HORIZON_SECONDS * 1000 ? np.at : undefined
+  }
 
   /** Secondi da adesso al cambio con il prossimo brano (Mix DJ o punto di mix). */
   private secondsToChange(cur: Slot): number {

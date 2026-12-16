@@ -589,13 +589,14 @@ if (primary) app.whenReady().then(async () => {
   })
 
   // rotazione e registro
-  handle('fillQueue', (upcoming: { trackId: number; at: string }[], count: number) => {
+  handle('fillQueue', (upcoming: { trackId: number; at: string }[], count: number, endBy?: string | null) => {
     const tracks = new Map(db.getTracks(upcoming.map((u) => u.trackId)).map((t) => [t.id, t]))
     const planned = upcoming
       .filter((u) => tracks.has(u.trackId))
       .map((u) => ({ track: tracks.get(u.trackId)!, at: new Date(u.at) }))
     // i candidati della rotazione non hanno gli "uno" delle battute (servono al Mix DJ): si rileggono i brani scelti
-    const picked = rotation.fill(planned, count)
+    const end = endBy ? new Date(endBy) : null
+    const picked = rotation.fill(planned, count, end && Number.isFinite(end.getTime()) ? end : null)
     const full = new Map(db.getTracks(picked.filter((t) => t.id > 0).map((t) => t.id)).map((t) => [t.id, t]))
     return picked.map((t) => full.get(t.id) ?? t)
   })

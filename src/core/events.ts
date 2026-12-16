@@ -90,3 +90,11 @@ export function nextOccurrences(events: ScheduledEvent[], from: Date, count: num
   }
   return out.sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, count)
 }
+
+/**
+ * Annuncio a orario "puntuale": un evento con la voce sintetica che va dopo il brano (non lo taglia).
+ * La rotazione sceglie i brani prima perché l'ultimo finisca all'ora dell'annuncio, senza sfumare niente.
+ */
+export function isPunctual(ev: ScheduledEvent): boolean {
+  return ev.enabled && ev.mode === 'soft' && ev.actions.some((a) => a.type === 'voice')
+}
