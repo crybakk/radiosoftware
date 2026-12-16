@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AI_LABEL, daysLabel, type AiPlan, type AiSlot } from '../../core/aiRotation'
+import { DJ_LEVELS, isDjLevel } from '../../core/djMix'
 import type { ScheduledEvent } from '../../core/types'
 import type { AiResult, AiStatus } from '../../main/ai'
 
@@ -218,6 +219,7 @@ export function AiRotationSection({
                     <th title="Energia da 1 (calmo) a 10 (molto energico), dall'analisi per il Mix DJ; vuoto = qualsiasi">Energia</th>
                     <th title="Minuti prima di ripetere lo stesso artista (vuoto = come nelle impostazioni)">Sep. artista</th>
                     <th title="Vuoto = come nelle impostazioni">Jingle ogni</th>
+                    <th title="Livello del Mix DJ in questa fascia (accende il Mix DJ); «come adesso» = non lo cambia">Mix DJ</th>
                     <th>Brani</th>
                     <th />
                   </tr>
@@ -286,6 +288,22 @@ export function AiRotationSection({
                             onChange={(e) => setSlot(i, { jingleEvery: numOrNull(e.target.value) })}
                             onBlur={commit}
                           />
+                        </td>
+                        <td>
+                          <select
+                            value={s.mixLevel ?? ''}
+                            onChange={(e) => {
+                              const v = e.target.value
+                              void update({ ...res.plan, slots: res.plan.slots.map((x, j) => (j === i ? { ...x, mixLevel: isDjLevel(v) ? v : null } : x)) })
+                            }}
+                          >
+                            <option value="">come adesso</option>
+                            {DJ_LEVELS.map((l) => (
+                              <option key={l.id} value={l.id} title={l.help}>
+                                {l.label}
+                              </option>
+                            ))}
+                          </select>
                         </td>
                         <td className={n < 10 ? 'bad' : ''} title={n < 10 ? 'Meno di 10 brani: la regia userà tutta la musica' : ''}>
                           {n}

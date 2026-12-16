@@ -8,7 +8,8 @@
  * Questo file non usa moduli di Node: si può importare anche dall'interfaccia.
  */
 import { categoryOfGenre, inCategory, trackCategories } from './categories'
-import type { RotationProfile, ScheduledEvent, Track } from './types'
+import { DJ_LEVELS, isDjLevel, type DjLevel } from './djMix'
+import type { EventAction, RotationProfile, ScheduledEvent, Track } from './types'
 
 export interface AiSlot {
   /** Nome breve della fascia (es. "Mattina pop"). */
@@ -27,6 +28,8 @@ export interface AiSlot {
   /** Energia voluta da-a (1-10). */
   energyMin?: number | null
   energyMax?: number | null
+  /** Livello del Mix DJ nella fascia (accende il Mix DJ); null o assente = resta quello che c'è. */
+  mixLevel?: DjLevel | null
 }
 
 /** Annuncio vocale a orario (voce sintetica della regia), ripetuto ogni tanti minuti dentro una fascia. */
@@ -198,7 +201,8 @@ export function exportForClaude(description: string, s: LibrarySummary, now = ne
         artistSeparationMinutes: null,
         jingleEvery: null,
         energyMin: 5,
-        energyMax: 8
+        energyMax: 8,
+        mixLevel: null
       }
     ]
   }
@@ -220,6 +224,7 @@ export function exportForClaude(description: string, s: LibrarySummary, now = ne
     '## Regole',
     '',
     regole,
+    `- mixLevel: livello del Mix DJ nella fascia, uno tra ${DJ_LEVELS.map((l) => `"${l.id}" (${l.help})`).join(', ')}; adattalo al ritmo della fascia (calmo = conservativo o morbido, energico = dj, festa = remix); null = resta quello impostato.`,
     '',
     '## Formato della risposta',
     '',
@@ -351,7 +356,8 @@ export function cleanPlan(input: unknown, s: LibrarySummary): { plan: AiPlan; wa
       artistSeparationMinutes: intOrNull(o.artistSeparationMinutes, 0, 600),
       jingleEvery: intOrNull(o.jingleEvery, 0, 20),
       energyMin: intOrNull(o.energyMin, 1, 10),
-      energyMax: intOrNull(o.energyMax, 1, 10)
+      energyMax: intOrNull(o.energyMax, 1, 10),
+      ...mixLevelOf(o.mixLevel, name, warnings)
     })
   }
   slots.sort((a, b) => a.start.localeCompare(b.start) || a.days[0] - b.days[0])
@@ -363,6 +369,15 @@ export function cleanPlan(input: unknown, s: LibrarySummary): { plan: AiPlan; wa
   const announcements = cleanAnnouncements((input as { announcements?: unknown })?.announcements, warnings)
   if (!slots.length && !announcements.length) warnings.push('nessuna fascia valida: prova a descrivere il palinsesto con giorni e orari')
   return { plan: announcements.length ? { slots, announcements } : { slots }, warnings }
+}
+
+/** Livello del Mix DJ della fascia, solo se è uno di quelli che la regia conosce. */
+function mixLevelOf(v: unknown, name: string, warnings: string[]): { mixLevel?: DjLevel } {
+  if (v == null || v === '') return {}
+  const k = String(v).trim().toLowerCase()
+  if (isDjLevel(k)) return { mixLevel: k }
+  warnings.push(`"${name}": il livello del Mix DJ "${String(v)}" non esiste (${DJ_LEVELS.map((l) => l.id).join(', ')}), tolto`)
+  return {}
 }
 
 function cleanAnnouncements(raw: unknown, warnings: string[]): AiAnnouncement[] {
@@ -447,6 +462,13 @@ const baseEvent = (label: string, time: string, days: number[], profile: Rotatio
   enabled: true
 })
 
+/** Azioni all'inizio della fascia: le sue regole e, se la fascia lo chiede, il livello del Mix DJ. */
+function slotActions(s: AiSlot): EventAction[] {
+  const out: EventAction[] = [{ type: 'rotation', profile: slotProfile(s) }]
+  if (s.mixLevel && isDjLevel(s.mixLevel)) out.push({ type: 'djMix', on: true, level: s.mixLevel })
+  return out
+}
+
 /**
  * Gli eventi del piano: all'inizio di ogni fascia le sue regole; alla fine, se non parte subito un'altra fascia,
  * si torna alle regole normali (tutta la musica).
@@ -456,7 +478,7 @@ export function planEvents(plan: AiPlan): NewEvent[] {
   const startsAt = new Set<string>()
   for (const s of plan.slots) for (const d of s.days) startsAt.add(`${d} ${s.start}`)
   for (const s of plan.slots) {
-    out.push(baseEvent(`${AI_LABEL}${s.name}`, s.start, s.days, slotProfile(s)))
+    out.push({ ...baseEvent(`${AI_LABEL}${s.name}`, s.start, s.days, null), actions: slotActions(s) })
     const nextDay = minutes(s.end) <= minutes(s.start)
     const endDays = s.days.map((d) => (nextDay ? (d + 1) % 7 : d)).filter((d) => !startsAt.has(`${d} ${s.end}`))
     if (endDays.length) out.push(baseEvent(`${AI_LABEL}fine ${s.name}`, s.end, [...new Set(endDays)].sort(), null))

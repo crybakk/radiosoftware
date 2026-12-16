@@ -9,6 +9,11 @@ import { tieniSveglia } from './schedaSveglia'
 import { executeRemote, toRemoteState } from '../../core/remote'
 
 const api = window.radio
+
+/** Chiave del profilo di rotazione: cambia quando cambia la fascia (o le sue regole). */
+function rotationKey(s: Pick<Settings, 'rotationProfile'>): string {
+  return JSON.stringify(s.rotationProfile ?? null)
+}
 // Mix DJ: i file interi li legge il processo principale (più affidabile di fetch() sull'indirizzo media://)
 impostaLettore((url) => api.leggiMedia(url))
 
@@ -18,12 +23,27 @@ export function useRadio() {
   const preview = useMemo(() => new PreviewPlayer(), [])
   const capture = useMemo(() => new UplinkCapture(backend.ctx, backend.master, (pcm) => api.sendPcm(pcm)), [backend])
   const engineRef = useRef<PlayoutEngine | null>(null)
+  /** Profilo di rotazione visto per ultimo (null = non ancora letto). */
+  const rotationRef = useRef<string | null>(null)
+  /** Cambio di rotazione: i brani accodati dalla fascia vecchia lasciano il posto a quelli della nuova. */
+  const followRotation = (s: Settings): void => {
+    const key = rotationKey(s)
+    const changed = rotationRef.current != null && rotationRef.current !== key
+    rotationRef.current = key
+    if (!changed) return
+    const removed = engineRef.current?.clearAutoQueue() ?? 0
+    if (removed) {
+      const name = s.rotationProfile?.name || 'rotazione normale'
+      void api.registroRegia(`cambio di rotazione (${name}): tolti dalla coda ${removed} brani della fascia precedente`).catch(() => undefined)
+    }
+  }
   if (!engineRef.current) {
     const host: PlayoutHost = {
-      fillQueue: (upcoming, count) =>
+      fillQueue: (upcoming, count, endBy) =>
         api.fillQueue(
           upcoming.map((u) => ({ trackId: u.track.id, at: u.at.toISOString() })),
-          count
+          count,
+          endBy ? endBy.toISOString() : null
         ),
       logStart: (track, at) => api.logStart(track, at.toISOString()),
       logEnd: (id, at, seconds) => api.logEnd(id, at.toISOString(), seconds),
@@ -49,6 +69,7 @@ export function useRadio() {
         if (event.actions.some((a) => a.type === 'rotation' || a.type === 'djMix')) {
           const s = await api.getSettings()
           setSettings(s)
+          followRotation(s)
           engineRef.current?.setOptions({ djMix: s.djMix, djMaxStretch: s.djMaxStretch, djStyles: s.djStyles, djLevel: s.djLevel })
         }
         return steps
@@ -166,6 +187,7 @@ export function useRadio() {
   const applySettings = useCallback(
     async (s: Settings) => {
       setSettings(s)
+      followRotation(s)
       engine.setOptions({
         crossfadeSeconds: s.crossfadeSeconds,
         targetLoudness: s.targetLoudness,
