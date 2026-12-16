@@ -95,7 +95,7 @@ describe('ricerca in background su Discogs e Last.fm', () => {
     ])
     expect(calls).toEqual(['dc', 'dc', 'track.gettoptags', 'artist.gettoptags', 'track.gettoptags'])
     expect(lfm.status()).toMatchObject({ todo: 0, checked: 2, found: 2 })
-    expect(db.listGenres()).toEqual(['ballad', 'cantautori', 'pop'])
+    expect(db.listGenres()).toEqual(['Cantautori', 'Pop'])
     db.close()
   })
 })

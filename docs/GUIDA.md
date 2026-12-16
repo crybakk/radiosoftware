@@ -804,8 +804,13 @@ risponde per più di mezz'ora.
 
 ![Libreria, categorie ed etichette](immagini/regia-categorie.png)
 
-Nel riquadro **Categorie** della **Libreria** vedi tutte le categorie della musica, con il numero di brani:
-i generi dei file, quelli di MusicBrainz, Discogs e Last.fm, e le **etichette tue** (con la ★).
+Nel riquadro **Categorie** della **Libreria** vedi le categorie della musica, con il numero di brani: 18
+categorie grandi (Rock, Pop, Italiana, Cantautori, Rock progressivo, Dance ed elettronica, Blues, Soul e R&B, Jazz,
+Folk country e world, Disco e funk, Latina, Metal, Atmosfera e relax, Colonne sonore e musical, Hip hop e rap,
+Reggae, Classica) e le **etichette tue** (con la ★). La regia raccoglie da sola nelle categorie grandi i generi dei
+file e quelli trovati da MusicBrainz, Discogs e Last.fm (per esempio "classic rock" e "hard rock" stanno in
+**Rock**); un brano italiano sta anche in **Italiana**. Gli anni ("80s") non sono categorie: c'è già l'anno del
+brano. Cercando un genere preciso nella ricerca dei brani lo trovi ancora.
 
 1. Tocca una categoria: l'elenco **Brani** mostra solo i suoi brani (✕ per tornare a tutti).
 2. Per mettere un'etichetta tua (es. "sera", "estate", "da ballare"): scrivila in **Etichetta i brani** e premi
@@ -1726,3 +1731,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 09/12/2026 | Radio Esterna: con le casse invece della cuffia, a microfono aperto lo studio e la tua voce si spengono (niente eco); IN ONDA chiede due conferme |
 | 14/12/2026 | In onda: tutto in uno schermo, doppio clic sui brani in coda e nella ricerca. |
 | 14/12/2026 | Ogni diretta esterna si registra da sola sul server, anche fuori dagli orari dei programmi (programma **Dirette esterne** nel pannello) |
+| 16/12/2026 | Categorie della musica: 18 categorie grandi al posto di oltre mille generi sparsi (le etichette tue restano) |

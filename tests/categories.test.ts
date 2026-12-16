@@ -15,9 +15,8 @@ describe('categorie ed etichette tue', () => {
     db.upsertScanned({ ...base, path: '/m/j.mp3', title: 'J', artist: '', genre: 'Pop', kind: 'jingle' })
     db.saveMb(b, 'r', { genres: ['pop rock'] })
     expect(db.categories()).toEqual([
-      { name: 'pop', count: 1, mine: false },
-      { name: 'pop rock', count: 1, mine: false },
-      { name: 'rock', count: 1, mine: false }
+      { name: 'Pop', count: 1, mine: false },
+      { name: 'Rock', count: 1, mine: false }
     ])
     expect(db.setUserTag([a, b], '  Da Ballare ', true)).toBe(2)
     expect(db.setUserTag([a], 'da ballare', true)).toBe(0)

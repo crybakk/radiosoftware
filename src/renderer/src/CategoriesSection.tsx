@@ -32,7 +32,7 @@ export function CategoriesSection({
 
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase()
-    const list = f ? cats.filter((c) => c.name.includes(f)) : cats
+    const list = f ? cats.filter((c) => c.name.toLowerCase().includes(f)) : cats
     return all || f ? list : list.slice(0, 60)
   }, [cats, filter, all])
 
@@ -40,8 +40,8 @@ export function CategoriesSection({
     <section className="panel" data-sezione="categorie" data-titolo="Categorie">
       <div className="section-title">Categorie</div>
       <p className="hint">
-        I generi dei file, quelli trovati da MusicBrainz, Discogs e Last.fm, e le <b>etichette tue</b> (★). Tocca una
-        categoria per vedere i suoi brani. Le categorie valgono nelle regole di rotazione e nelle rotazioni con l'AI.
+        Le categorie grandi (raccolte dai generi dei file e da quelli trovati da MusicBrainz, Discogs e Last.fm) e le{' '}
+        <b>etichette tue</b> (★). Tocca una categoria per vedere i suoi brani. Le categorie valgono nelle regole di rotazione e nelle rotazioni con l'AI.
       </p>
       <div className="row">
         <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Cerca una categoria…" />
