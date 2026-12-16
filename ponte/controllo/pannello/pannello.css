@@ -362,3 +362,4 @@ button.danger { border-color: #b91c1c; color: #fca5a5; }
 .feat { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 .feat input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
 .feat .hint { display: block; font-size: .85em; }
+.st-preset { display: grid; gap: 6px; margin: 4px 0 10px; }

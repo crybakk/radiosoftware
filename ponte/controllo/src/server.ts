@@ -35,7 +35,8 @@
  * Player pubblico: GET /api/player (ritardo dei titoli quando si ascolta in HLS).
  * Flusso HLS come AzuraCast: GET /hls/<stazione>/live.m3u8 e le playlist delle tre qualità (i pezzi .ts li
  *   manda Caddy); chi rilegge la playlist di una qualità conta come ascoltatore (vedi hls.ts).
- * Stereo Tool (amministratori): GET /api/impostazioni/stereotool, PUT /api/impostazioni/stereotool?nome=<file.sts>
+ * Stereo Tool (amministratori): GET /api/impostazioni/stereotool, PUT /api/impostazioni/stereotool?nome=<file.sts>,
+ *   POST /api/impostazioni/stereotool/usa?nome=<file.sts> (preset già caricato), DELETE /api/impostazioni/stereotool?nome=
  * Programmi e puntate on demand: vedi programmiApi.ts (API pubbliche come quelle dei podcast di AzuraCast,
  *   player pubblico su / e podcast.html, gestione dal pannello, ultime puntate per le repliche della regia).
  *
@@ -139,6 +140,8 @@ const impostazioni = new Impostazioni(env('IMPOSTAZIONI_FILE', '/impostazioni/.e
 // aggiornamento del server dalle release (solo quando un amministratore preme "Aggiorna server")
 // Stereo Tool: libreria scaricata da riavvia.sh e preset caricato dal pannello (vedi stereotool.ts)
 const stereoTool = new StereoTool(env('STEREOTOOL_CARTELLA', '/stereotool'))
+// il preset in uso entra nell'elenco dei preset da scegliere (server aggiornato da una versione senza elenco)
+if (existsSync(env('STEREOTOOL_CARTELLA', '/stereotool'))) stereoTool.conservaAttivo().catch((e) => console.log(`[stereotool] ${(e as Error).message}`))
 const aggiornamento = new AggiornamentoServer({
   attuale: env('VERSIONE_SERVER'),
   cartellaRichieste: env('IMPOSTAZIONI_RICHIESTE', '/richieste'),
@@ -1908,6 +1911,15 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
           return json(res, 200, aggiornamento.stato())
         }
       }
+      /** Preset nuovo in uso: con Stereo Tool acceso l'audio riparte per leggerlo. */
+      const presetCambiato = (quando: string): void => {
+        const riavvio = impostazioni.valore('PROCESSORE_AUDIO') === 'stereotool'
+        if (riavvio) {
+          impostazioni.segnaInterno('STEREOTOOL_PRESET_CARICATO', quando.replace(/[^0-9TZ]/g, ''))
+          impostazioni.applica()
+        }
+        json(res, 200, { ...stereoTool.stato(), riavvio, stato: impostazioni.stato() })
+      }
       if (url.pathname === '/api/impostazioni/stereotool') {
         if (req.method === 'GET') {
           const ls = await fetch(`${LIQUIDSOAP}/stato`, { signal: AbortSignal.timeout(3000) })
@@ -1924,14 +1936,27 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
             return json(res, 400, { error: (e as Error).message })
           }
           console.log(`[stereotool] ${me.name} ha caricato il preset ${url.searchParams.get('nome') ?? ''}`)
-          // con Stereo Tool in uso l'audio riparte per leggere il preset nuovo
-          const riavvio = impostazioni.valore('PROCESSORE_AUDIO') === 'stereotool'
-          if (riavvio) {
-            impostazioni.segnaInterno('STEREOTOOL_PRESET_CARICATO', quando.replace(/[^0-9TZ]/g, ''))
-            impostazioni.applica()
-          }
-          return json(res, 200, { ...stereoTool.stato(), riavvio, stato: impostazioni.stato() })
+          return presetCambiato(quando)
         }
+        if (req.method === 'DELETE') {
+          try {
+            await stereoTool.eliminaPreset(url.searchParams.get('nome') ?? '')
+          } catch (e) {
+            return json(res, 400, { error: (e as Error).message })
+          }
+          console.log(`[stereotool] ${me.name} ha tolto dall'elenco il preset ${url.searchParams.get('nome') ?? ''}`)
+          return json(res, 200, stereoTool.stato())
+        }
+      }
+      if (req.method === 'POST' && url.pathname === '/api/impostazioni/stereotool/usa') {
+        let quando: string
+        try {
+          quando = await stereoTool.usaPreset(url.searchParams.get('nome') ?? '')
+        } catch (e) {
+          return json(res, 400, { error: (e as Error).message })
+        }
+        console.log(`[stereotool] ${me.name} ha scelto il preset ${url.searchParams.get('nome') ?? ''}`)
+        return presetCambiato(quando)
       }
       if (req.method === 'POST' && url.pathname === '/api/impostazioni/applica') {
         impostazioni.annullaRichiesta()
