@@ -1,6 +1,6 @@
 import type { RadioDb } from './db'
 import { DEFAULT_ENERGY_JUMP, pickJingle, pickMusic, sameTempo, type RotationRules } from './rotation'
-import { genreText } from './aiRotation'
+import { inCategory } from './categories'
 import type { RotationProfile, Track } from './types'
 
 /**
@@ -9,13 +9,10 @@ import type { RotationProfile, Track } from './types'
  */
 export function applyProfile(tracks: Track[], profile: RotationProfile | null): Track[] {
   if (!profile) return tracks
-  const genres = profile.genres.map((g) => g.trim().toLowerCase()).filter(Boolean)
+  const genres = profile.genres.map((g) => g.trim()).filter(Boolean)
   const filtered = tracks.filter((t) => {
-    if (genres.length) {
-      // genere del file e generi dei servizi (MusicBrainz, Discogs, Last.fm) insieme
-      const g = genreText(t).toLowerCase()
-      if (!genres.some((x) => g.includes(x))) return false
-    }
+    // categorie grandi o etichette tue; i generi dettagliati delle rotazioni salvate prima valgono ancora
+    if (genres.length && !genres.some((x) => inCategory(t, x))) return false
     if (profile.yearFrom != null && (t.year == null || t.year < profile.yearFrom)) return false
     if (profile.yearTo != null && (t.year == null || t.year > profile.yearTo)) return false
     return true

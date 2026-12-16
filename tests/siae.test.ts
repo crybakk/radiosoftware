@@ -181,7 +181,7 @@ describe('MusicBrainz nel database', () => {
     db.saveMb(a, 'rec-a', { genres: ['pop rock', 'rock'], year: 1990 })
     expect(db.mbPending()).toEqual([])
     expect(db.getTrack(a)).toMatchObject({ mbGenres: 'pop rock, rock', year: 1990 })
-    expect(db.listGenres()).toEqual(['Pop', 'pop rock', 'rock'])
+    expect(db.listGenres()).toEqual(['Pop', 'Rock'])
     db.saveMbArtistGenres('art', ['jazz'])
     expect(db.mbArtistGenres('art')).toEqual(['jazz'])
     expect(db.mbArtistGenres('altro')).toBeNull()

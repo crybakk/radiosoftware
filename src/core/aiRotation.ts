@@ -7,6 +7,7 @@
  * vincola la risposta li elenca uno per uno, e qui il piano viene comunque ricontrollato.
  * Questo file non usa moduli di Node: si può importare anche dall'interfaccia.
  */
+import { categoryOfGenre, inCategory, trackCategories } from './categories'
 import type { RotationProfile, ScheduledEvent, Track } from './types'
 
 export interface AiSlot {
@@ -54,7 +55,7 @@ const MAX_ANNOUNCEMENTS = 20
 const MAX_VOICE_CHARS = 300
 
 export interface LibrarySummary {
-  /** Generi della musica attiva (file e MusicBrainz, in minuscolo), dal più frequente. */
+  /** Categorie della musica attiva (le 18 grandi ed etichette tue), dalla più frequente. */
   genres: { name: string; count: number }[]
   yearMin: number | null
   yearMax: number | null
@@ -94,7 +95,8 @@ export function summarize(tracks: Track[]): LibrarySummary {
   let yearMin: number | null = null
   let yearMax: number | null = null
   for (const t of tracks) {
-    for (const g of trackGenres(t)) if (usableGenre(g)) counts.set(g, (counts.get(g) ?? 0) + 1)
+    // le 18 categorie grandi più le etichette tue: con mille generi dettagliati il modello piccolo si confondeva
+    for (const g of trackCategories(t)) if (usableGenre(g)) counts.set(g, (counts.get(g) ?? 0) + 1)
     if (t.year != null) {
       yearMin = yearMin == null ? t.year : Math.min(yearMin, t.year)
       yearMax = yearMax == null ? t.year : Math.max(yearMax, t.year)
@@ -159,7 +161,7 @@ export function buildPrompt(description: string, s: LibrarySummary): { system: s
     'Regole:',
     `- giorni: 0=${DAY_NAMES[0]}, 1=${DAY_NAMES[1]}, 2=${DAY_NAMES[2]}, 3=${DAY_NAMES[3]}, 4=${DAY_NAMES[4]}, 5=${DAY_NAMES[5]}, 6=${DAY_NAMES[6]}. "Tutti i giorni" = 0..6; "feriali" = 1..5; "weekend" = 0 e 6.`,
     '- orari "HH:MM" a 24 ore; "end" è l\'ora in cui la fascia finisce; se "end" è prima di "start" la fascia passa la mezzanotte.',
-    '- genres: SOLO generi presi dall\'elenco della libreria, scritti esattamente così. Se la descrizione della fascia nomina generi, stili o tipi di musica, metti SEMPRE quelli dell\'elenco che corrispondono, anche se nell\'elenco sono scritti in inglese o in modo simile ("elettronica" → electronic, "italiana" → i generi italiani, "acustico" → acoustic, "musica tranquilla" → generi lenti o acustici). Lascia la lista vuota solo se la fascia non dice nulla sul tipo di musica.',
+    '- genres: SOLO generi presi dall\'elenco della libreria, scritti esattamente così. Se la descrizione della fascia nomina generi, stili o tipi di musica, metti SEMPRE quelli dell\'elenco che corrispondono, anche se nell\'elenco sono scritti in inglese o in modo simile ("elettronica" → Dance ed elettronica, "italiana" → Italiana, "anni 80 rock" → Rock con gli anni, "musica tranquilla" → Atmosfera e relax). Lascia la lista vuota solo se la fascia non dice nulla sul tipo di musica.',
     '- yearFrom / yearTo: solo se la descrizione parla di anni o decenni ("anni 80" = 1980-1989), altrimenti null.',
     '- artistSeparationMinutes e jingleEvery: solo se la descrizione li chiede, altrimenti null.',
     '- energyMin / energyMax (da 1 = molto calmo a 10 = molto energico): solo se la descrizione parla di energia o ritmo ("tranquilla" = 1-4, "media" = 4-7, "carica" o "energica" = 6-10), altrimenti null.',
@@ -330,7 +332,8 @@ export function cleanPlan(input: unknown, s: LibrarySummary): { plan: AiPlan; wa
     }
     const genres: string[] = []
     for (const g of Array.isArray(o.genres) ? o.genres : []) {
-      const k = known.get(String(g).trim().toLowerCase())
+      // un genere dettagliato ("classic rock") diventa la sua categoria grande ("Rock")
+      const k = known.get(String(g).trim().toLowerCase()) ?? known.get(categoryOfGenre(String(g).trim())?.toLowerCase() ?? '')
       if (k && !genres.includes(k)) genres.push(k)
       else if (!k && String(g).trim()) warnings.push(`"${name}": il genere "${String(g).trim()}" non è nella libreria, tolto`)
     }
@@ -417,13 +420,10 @@ export function slotProfile(s: AiSlot): RotationProfile {
 
 /** Brani di musica che rispettano la fascia (senza il ripiego su tutta la musica). */
 export function matchCount(s: AiSlot, tracks: Track[]): number {
-  const want = s.genres.map((g) => g.toLowerCase())
+  const want = s.genres.map((g) => g.trim()).filter(Boolean)
   let n = 0
   for (const t of tracks) {
-    if (want.length) {
-      const g = genreText(t).toLowerCase()
-      if (!want.some((x) => g.includes(x))) continue
-    }
+    if (want.length && !want.some((x) => inCategory(t, x))) continue
     if (s.yearFrom != null && (t.year == null || t.year < s.yearFrom)) continue
     if (s.yearTo != null && (t.year == null || t.year > s.yearTo)) continue
     n++

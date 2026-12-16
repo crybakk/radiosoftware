@@ -115,7 +115,8 @@ describe('azioni degli eventi', () => {
     expect(db.randomTrack({ genre: 'jazz' })!.path).toBe('/b/y.mp3')
     expect(db.randomTrack({ folder: '/a/' })!.path).toBe('/a/x.mp3')
     expect(db.randomTrack({ kind: 'jingle' })).toBeNull()
-    expect(db.listGenres()).toEqual(['Jazz', 'Rock', 'Swing'])
+    expect(db.listGenres()).toEqual(['Jazz', 'Rock'])
+    expect(db.randomTrack({ genre: 'swing' })!.path).toBe('/b/y.mp3')
     db.close()
   })
 

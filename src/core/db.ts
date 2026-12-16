@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import { bigCategoriesOf, inCategory, userTagsOf } from './categories'
 import { DJ_ANALYSIS_VERSION, type DjAnalysis } from './djAnalysis'
 import type { SongPart } from './sezioni'
 import { isDjLevel } from './djMix'
@@ -414,6 +415,10 @@ export class RadioDb {
     // minuscolo() di SQLite tocca solo le lettere ASCII: per la ricerca serve anche "À" → "à",
     // e senza accenti ("citta" trova "città" e "CITTÀ")
     this.db.function('minuscolo', { deterministic: true }, (v) => (typeof v === 'string' ? perRicerca(v) : v))
+    // in_categoria(genre, mb_genres, dc_genres, lfm_tags, user_tags, nome): 1 se il brano sta nella categoria (vedi categories.ts)
+    this.db.function('in_categoria', { deterministic: true }, (genre, mb, dc, lfm, user, name) =>
+      inCategory({ genre: String(genre ?? ''), mbGenres: String(mb ?? ''), dcGenres: String(dc ?? ''), lfmTags: String(lfm ?? ''), userTags: String(user ?? '') }, String(name ?? '')) ? 1 : 0
+    )
     this.db.exec(SCHEMA)
     this.migrate()
     const heavy = new Set(['dj_beats', 'dj_vocals', 'dj_parts'])
@@ -982,9 +987,9 @@ export class RadioDb {
       params.push(Number(q.yearTo))
     }
     if (q.category?.trim()) {
-      where.push("minuscolo(genre || ',' || mb_genres || ',' || dc_genres || ',' || lfm_tags || ',' || user_tags) LIKE ? ESCAPE '\\'")
-      // come minuscolo(): senza accenti, altrimenti un'etichetta come "novità" non trova i suoi brani
-      params.push(`%${escapeLike(perRicerca(q.category.trim()))}%`)
+      // categoria grande o etichetta tua (senza badare a maiuscole e accenti)
+      where.push('in_categoria(genre, mb_genres, dc_genres, lfm_tags, user_tags, ?) = 1')
+      params.push(q.category.trim())
     }
     if (q.artistExact?.trim()) {
       where.push('minuscolo(trim(artist)) = ?')
@@ -1531,10 +1536,10 @@ export class RadioDb {
       where.push("(path LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')")
       params.push(`${escapeLike(dir + '\\')}%`, `${escapeLike(dir + '/')}%`)
     }
-    if (f.genre) {
-      // genere del file, dei servizi o etichetta tua, senza badare a maiuscole e accenti (come minuscolo())
-      where.push("minuscolo(genre || ',' || mb_genres || ',' || dc_genres || ',' || lfm_tags || ',' || user_tags) LIKE ? ESCAPE '\\'")
-      params.push(`%${escapeLike(perRicerca(f.genre))}%`)
+    if (f.genre?.trim()) {
+      // categoria grande, etichetta tua o (negli eventi salvati prima) un genere dettagliato
+      where.push('in_categoria(genre, mb_genres, dc_genres, lfm_tags, user_tags, ?) = 1')
+      params.push(f.genre.trim())
     }
     const clause = where.join(' AND ')
     if (avoidSince) {
@@ -1560,26 +1565,11 @@ export class RadioDb {
     return r ? rowToTrack(r) : null
   }
 
-  /** Generi presenti nella libreria (per i menu delle regole di rotazione). */
+  /** Categorie presenti nella libreria (le grandi ed etichette tue), per i menu delle regole di rotazione e degli eventi. */
   listGenres(): string[] {
-    const ok = this.short()
-    const rows = this.db
-      .prepare(
-        `SELECT genre AS g FROM tracks WHERE enabled = 1 AND ${ok} AND genre != '' UNION SELECT mb_genres FROM tracks WHERE enabled = 1 AND ${ok} AND mb_genres != '' ` +
-          `UNION SELECT dc_genres FROM tracks WHERE enabled = 1 AND ${ok} AND dc_genres != '' UNION SELECT lfm_tags FROM tracks WHERE enabled = 1 AND ${ok} AND lfm_tags != '' ` +
-          `UNION SELECT user_tags FROM tracks WHERE enabled = 1 AND ${ok} AND user_tags != ''`
-      )
-      .all() as Row[]
-    // senza distinguere maiuscole: "Pop" del file e "pop" di MusicBrainz sono lo stesso genere
-    const seen = new Map<string, string>()
-    for (const r of rows) {
-      for (const g of String(r.g).split(/[,;/]/)) {
-        const t = g.trim()
-        if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t)
-      }
-    }
-    const set = new Set(seen.values())
-    return [...set].sort((a, b) => a.localeCompare(b, 'it'))
+    return this.categories()
+      .map((c) => c.name)
+      .sort((a, b) => a.localeCompare(b, 'it'))
   }
 
   // ---------- registro di trasmissione ----------
@@ -1748,26 +1738,29 @@ export class RadioDb {
 
   // ---------- categorie ed etichette ----------
 
-  /** Categorie della musica attiva con il numero di brani; mine = c'è almeno un brano con l'etichetta scritta a mano. */
+  /**
+   * Categorie della musica attiva con il numero di brani: le 18 grandi (vedi categories.ts) e le etichette tue.
+   * mine = c'è almeno un brano con l'etichetta scritta a mano con quel nome.
+   */
   categories(): { name: string; count: number; mine: boolean }[] {
     const rows = this.db
       .prepare(`SELECT genre, mb_genres, dc_genres, lfm_tags, user_tags FROM tracks WHERE kind = 'music' AND enabled = 1 AND ${this.short()}`)
       .all() as Row[]
     const map = new Map<string, { name: string; count: number; mine: boolean }>()
+    const add = (name: string, mine: boolean): void => {
+      const k = name.toLowerCase()
+      const c = map.get(k) ?? { name, count: 0, mine: false }
+      c.count++
+      if (mine) c.mine = true
+      map.set(k, c)
+    }
     for (const r of rows) {
-      const seen = new Set<string>()
-      const mine = new Set(String(r.user_tags).split(',').map((x) => x.trim().toLowerCase()).filter(Boolean))
-      for (const col of [r.genre, r.mb_genres, r.dc_genres, r.lfm_tags, r.user_tags]) {
-        for (const g of String(col ?? '').split(/[,;/]/)) {
-          const k = g.trim().toLowerCase()
-          if (!k || seen.has(k)) continue
-          seen.add(k)
-          const c = map.get(k) ?? { name: k, count: 0, mine: false }
-          c.count++
-          if (mine.has(k)) c.mine = true
-          map.set(k, c)
-        }
-      }
+      const t = { genre: String(r.genre ?? ''), mbGenres: String(r.mb_genres ?? ''), dcGenres: String(r.dc_genres ?? ''), lfmTags: String(r.lfm_tags ?? ''), userTags: String(r.user_tags ?? '') }
+      const big = bigCategoriesOf(t)
+      const mine = userTagsOf(t)
+      for (const c of big) add(c, mine.includes(c.toLowerCase()))
+      const bigKeys = new Set(big.map((c) => c.toLowerCase()))
+      for (const u of mine) if (!bigKeys.has(u)) add(u, true)
     }
     return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'it'))
   }
