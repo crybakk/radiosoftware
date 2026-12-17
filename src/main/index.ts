@@ -259,7 +259,7 @@ if (primary) app.whenReady().then(async () => {
     log: (riga) => log(riga)
   })
   app.on('will-quit', () => ttsEngine.stop())
-  const synth = new Synth({ voicesDir, outDir: announceDir, ffmpeg: ffmpegPath() ?? 'ffmpeg', engine: ttsEngine })
+  const synth = new Synth({ voicesDir, outDir: announceDir, ffmpeg: ffmpegPath() ?? 'ffmpeg', engine: ttsEngine, log: (riga) => log(riga) })
   type Ctx = Pick<AnnounceContext, 'track' | 'nextTrack'> & { radio?: string; startAt?: string }
   /**
    * Annuncio pronto da mandare in onda: riempie le parti tra graffe e produce l'audio.
@@ -285,7 +285,9 @@ if (primary) app.whenReady().then(async () => {
     const r = await synth.speak(filled.text, voice ?? s.voice)
     return {
       track: voiceTrack(filled.text, r.file, r.seconds),
-      note: filled.missing.length ? `non so ancora ${filled.missing.map((m) => `{${m}}`).join(', ')}: detto senza` : ''
+      note: [filled.missing.length ? `non so ancora ${filled.missing.map((m) => `{${m}}`).join(', ')}: detto senza` : '', r.fallback ? `⚠ ${r.fallback}` : '']
+        .filter(Boolean)
+        .join(' · ')
     }
   }
   const newsForAir = async (src: NewsSource, ctx: Ctx = {}, at?: Date): Promise<{ track: Track | null; note: string }> => {

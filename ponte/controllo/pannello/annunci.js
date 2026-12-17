@@ -3,6 +3,9 @@
 
 const ANN_TAGS = ['ora', 'data', 'radio', 'brano', 'artista', 'prossimo_brano', 'prossimo_artista', 'programma', 'prossimo_programma', 'ora_prossimo_programma']
 const ANN_DEFAULT = { speed: 1, expressiveness: 0.667, rhythm: 0.8, sentencePause: 0.4, pitch: 0, volumeDb: 0 }
+/** Regolazioni che le voci Google non usano (si nascondono per non confondere). */
+const ANN_LOCAL_ONLY = ['expressiveness', 'rhythm']
+const annCloud = () => !!ann?.voices.find((x) => x.id === annVoice.voice)?.cloud
 const ANN_SLIDERS = [
   { key: 'speed', label: 'Velocità', min: 0.5, max: 2, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
   { key: 'expressiveness', label: 'Espressività (intonazione)', min: 0, max: 1, step: 0.05, fmt: (v) => v.toFixed(2) },
@@ -37,19 +40,35 @@ async function loadAnn() {
 function drawVoices(voices) {
   ann.voices = voices
   const sel = $('ann-voice')
+  const opt = (v) => {
+    const o = el('option', null, `${v.name}, ${v.description}${v.installed ? '' : v.downloading ? ' (la sto scaricando…)' : ` (da scaricare, ${v.sizeMb} MB)`}`)
+    o.value = v.id
+    return o
+  }
+  const group = (label, list) => {
+    const g = el('optgroup')
+    g.label = label
+    g.append(...list.map(opt))
+    return g
+  }
   sel.replaceChildren(
-    ...voices.map((v) => {
-      const o = el('option', null, `${v.name}, ${v.description}${v.installed ? '' : v.downloading ? ' (la sto scaricando…)' : ` (da scaricare, ${v.sizeMb} MB)`}`)
-      o.value = v.id
-      return o
-    })
+    group('Voci Google (in internet, più naturali)', voices.filter((v) => v.cloud)),
+    group('Voci sul server (senza internet)', voices.filter((v) => !v.cloud))
   )
   sel.value = annVoice.voice
-  const v = voices.find((x) => x.id === annVoice.voice)
+  const fb = $('ann-fallback')
+  fb.replaceChildren(...voices.filter((v) => !v.cloud).map(opt))
+  fb.value = annVoice.fallbackVoice || 'it_IT-paola-medium'
+  const cloud = annCloud()
+  $('ann-google').hidden = !cloud
+  $('ann-gkey-clear').hidden = !ann.googleKeySet || !!annVoice.clearGoogleKey
+  $('ann-gkey').placeholder = ann.googleKeySet && !annVoice.clearGoogleKey ? 'chiave già inserita (scrivi qui solo per cambiarla)' : 'incolla qui la chiave di Google'
+  // con una voce Google si scarica la voce di riserva
+  const v = voices.find((x) => x.id === (cloud ? fb.value : annVoice.voice))
   const b = $('ann-voice-get')
   b.hidden = !v || v.installed
   b.disabled = !!v?.downloading
-  if (v) b.textContent = v.downloading ? 'Scarico la voce…' : `Scarica ${v.name} adesso`
+  if (v) b.textContent = v.downloading ? 'Scarico la voce…' : cloud ? `Scarica adesso la voce di riserva ${v.name}` : `Scarica ${v.name} adesso`
   // durante lo scaricamento si ricontrolla ogni pochi secondi
   clearTimeout(annPoll)
   if (voices.some((x) => x.downloading)) {
@@ -68,6 +87,8 @@ function drawVoices(voices) {
 function drawAnn(s) {
   ann = s
   annVoice = { ...s.voice }
+  $('ann-gkey').value = ''
+  $('ann-gkey-msg').textContent = ''
   $('ann-status').textContent = s.waiting ? `${s.waiting} annuncio pronto in attesa di andare in onda.` : ''
   // ritardo di chi ascolta in HLS: misurato dai player, l'ora detta dagli annunci ne tiene conto da sola
   $('ann-ritardo').textContent = s.ritardo || ''
@@ -82,7 +103,7 @@ function drawAnn(s) {
 
 function drawSliders() {
   $('ann-sliders').replaceChildren(
-    ...ANN_SLIDERS.map((d) => {
+    ...ANN_SLIDERS.filter((d) => !(annCloud() && ANN_LOCAL_ONLY.includes(d.key))).map((d) => {
       const l = el('label', null, '')
       const t = el('span', null, `${d.label} · ${d.fmt(annVoice[d.key])}`)
       const i = el('input')
@@ -100,16 +121,33 @@ function drawSliders() {
 $('ann-voice').addEventListener('change', (e) => {
   annVoice.voice = e.target.value
   drawVoices(ann.voices)
+  drawSliders()
+})
+$('ann-fallback').addEventListener('change', (e) => {
+  annVoice.fallbackVoice = e.target.value
+  drawVoices(ann.voices)
+})
+$('ann-gkey').addEventListener('input', (e) => {
+  annVoice.googleKey = e.target.value.trim()
+  if (annVoice.googleKey) delete annVoice.clearGoogleKey
+})
+$('ann-gkey-clear').addEventListener('click', () => {
+  annVoice.clearGoogleKey = true
+  annVoice.googleKey = ''
+  $('ann-gkey').value = ''
+  $('ann-gkey-msg').textContent = 'La chiave si toglie quando premi Salva.'
+  drawVoices(ann.voices)
 })
 $('ann-voice-get').addEventListener('click', async () => {
   try {
-    drawVoices((await api('/api/annunci/voce', { method: 'POST', body: JSON.stringify({ id: annVoice.voice }) })).voices)
+    const id = annCloud() ? annVoice.fallbackVoice || 'it_IT-paola-medium' : annVoice.voice
+    drawVoices((await api('/api/annunci/voce', { method: 'POST', body: JSON.stringify({ id }) })).voices)
   } catch (e) {
     $('ann-voice-msg').textContent = e.message
   }
 })
 $('ann-reset').addEventListener('click', () => {
-  annVoice = { ...ANN_DEFAULT, voice: annVoice.voice }
+  annVoice = { ...annVoice, ...ANN_DEFAULT }
   drawSliders()
 })
 
@@ -157,7 +195,7 @@ function annRow(a) {
     msg.textContent = 'Preparo la voce… (la prima volta la scarica: può volerci qualche minuto)'
     try {
       const r = await api('/api/annunci/prova', { method: 'POST', body: JSON.stringify({ text: text.value, voice: annVoice, radio: $('ann-radio').value }) })
-      msg.textContent = `"${r.text}"${r.missing.length ? ` · adesso non so: ${r.missing.map((m) => `{${m}}`).join(', ')}` : ''}`
+      msg.textContent = `"${r.text}"${r.missing.length ? ` · adesso non so: ${r.missing.map((m) => `{${m}}`).join(', ')}` : ''}${r.fallback ? ` · ⚠ ${r.fallback}` : ''}`
       player.src = r.url
       player.hidden = false
       void player.play()

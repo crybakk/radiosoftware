@@ -8,20 +8,53 @@ export interface VoiceInfo {
   id: string
   name: string
   description: string
-  /** MB circa da scaricare. */
+  /** MB circa da scaricare (0 per le voci in internet). */
   sizeMb: number
+  /** true = voce di Google in internet (serve la chiave), false/assente = voce sul computer. */
+  cloud?: boolean
 }
 
-export const VOICES: VoiceInfo[] = [
+/** Voci sul computer (Piper): gratis e senza internet, fanno anche da riserva per le voci in internet. */
+export const LOCAL_VOICES: VoiceInfo[] = [
   { id: 'it_IT-paola-medium', name: 'Paola', description: 'donna', sizeMb: 65 },
   { id: 'it_IT-riccardo-x_low', name: 'Riccardo', description: 'uomo (qualità più bassa)', sizeMb: 30 }
 ]
+
+/**
+ * Voci Google "Chirp 3 HD" in italiano: molto più naturali ed espressive, in internet (scelta di cristian 17/12/2026).
+ * Gratis fino a 1 milione di caratteri al mese: gli annunci della radio ne usano molti meno.
+ */
+const GOOGLE_NAMES: [string, string][] = [
+  ['Kore', 'donna'],
+  ['Aoede', 'donna'],
+  ['Leda', 'donna'],
+  ['Zephyr', 'donna'],
+  ['Despina', 'donna'],
+  ['Sulafat', 'donna'],
+  ['Charon', 'uomo'],
+  ['Puck', 'uomo'],
+  ['Fenrir', 'uomo'],
+  ['Orus', 'uomo'],
+  ['Alnilam', 'uomo'],
+  ['Iapetus', 'uomo']
+]
+export const GOOGLE_VOICES: VoiceInfo[] = GOOGLE_NAMES.map(([n, d]) => ({ id: `google:${n}`, name: `Google ${n}`, description: `${d}, in internet`, sizeMb: 0, cloud: true }))
+
+export const VOICES: VoiceInfo[] = [...GOOGLE_VOICES, ...LOCAL_VOICES]
+
+export const isCloudVoice = (id: string): boolean => GOOGLE_VOICES.some((v) => v.id === id)
+
+/** Nome della voce per Google, es. "it-IT-Chirp3-HD-Kore". */
+export function googleVoiceName(id: string): string {
+  if (!isCloudVoice(id)) throw new Error('voce sconosciuta')
+  return `it-IT-Chirp3-HD-${id.slice('google:'.length)}`
+}
 
 const MODELS = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models'
 
 /** Archivio da scaricare per una voce. */
 export function voiceUrl(id: string): string {
-  if (!VOICES.some((v) => v.id === id)) throw new Error('voce sconosciuta')
+  if (!LOCAL_VOICES.some((v) => v.id === id)) throw new Error('voce sconosciuta')
   return `${MODELS}/vits-piper-${id}.tar.bz2`
 }
 
@@ -39,6 +72,10 @@ export interface VoiceSettings {
   pitch: number
   /** Volume in dB rispetto al normale. */
   volumeDb: number
+  /** Chiave di Google per le voci in internet (vuota = voci in internet non usabili). */
+  googleKey: string
+  /** Voce sul computer usata se la voce in internet non risponde (internet assente, chiave sbagliata, ...). */
+  fallbackVoice: string
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -48,7 +85,9 @@ export const DEFAULT_VOICE: VoiceSettings = {
   rhythm: 0.8,
   sentencePause: 0.4,
   pitch: 0,
-  volumeDb: 0
+  volumeDb: 0,
+  googleKey: '',
+  fallbackVoice: 'it_IT-paola-medium'
 }
 
 const clamp = (v: unknown, min: number, max: number, def: number): number => {
@@ -66,7 +105,10 @@ export function cleanVoice(v: Partial<VoiceSettings> | undefined): VoiceSettings
     rhythm: clamp(v?.rhythm, 0, 1.5, d.rhythm),
     sentencePause: clamp(v?.sentencePause, 0, 3, d.sentencePause),
     pitch: clamp(v?.pitch, -6, 6, d.pitch),
-    volumeDb: clamp(v?.volumeDb, -12, 12, d.volumeDb)
+    volumeDb: clamp(v?.volumeDb, -12, 12, d.volumeDb),
+    // le chiavi di Google sono lettere, numeri, "-" e "_": spazi e a capo incollati per sbaglio si tolgono
+    googleKey: String(v?.googleKey ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 200),
+    fallbackVoice: LOCAL_VOICES.some((x) => x.id === v?.fallbackVoice) ? v!.fallbackVoice! : d.fallbackVoice
   }
 }
 

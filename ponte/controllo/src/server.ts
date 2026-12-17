@@ -86,7 +86,7 @@ import { RevisioneTelegram } from './revisioneTelegram.ts'
 import { elaboraConStereoTool, stereoToolMancante } from './stereotoolFile.ts'
 import { ElaboraPuntate } from './elaboraPuntate.ts'
 import { findGuideDir, guideImageName, guidePage } from './guida.ts'
-import { AnnounceScheduler, AnnounceStore } from './annunciRadio.ts'
+import { AnnounceScheduler, AnnounceStore, publicConfig, withStoredKey } from './annunciRadio.ts'
 import { programContext, Synth } from './sintesi.ts'
 import { activeSlot, Programs } from './programmi.ts'
 import { apiNowPlaying, icecastListeners, NowPlaying, type Song } from './nowplaying.ts'
@@ -738,7 +738,7 @@ const puntateEsterna = new PuntateRegia({
 
 // gli MP3 vanno nella cartella della musica (la vede anche Liquidsoap), in una sottocartella nascosta
 // che la libreria non legge; le voci scaricate stanno con i dati
-const synth = new Synth({ voicesDir: join(DATA_DIR, 'voci'), outDir: join(MUSIC_DIR, '.annunci'), ffmpeg: 'ffmpeg' })
+const synth = new Synth({ voicesDir: join(DATA_DIR, 'voci'), outDir: join(MUSIC_DIR, '.annunci'), ffmpeg: 'ffmpeg', log: (riga) => console.log(riga) })
 const announceStore = new AnnounceStore(join(DATA_DIR, 'annunci.json'))
 /** true se adesso va in onda il server: diretta autonoma, oppure riserva (né regia né esterna). */
 async function serverOnAir(): Promise<boolean> {
@@ -1694,7 +1694,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       if (req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
       if (req.method === 'GET' && url.pathname === '/api/annunci') {
         return json(res, 200, {
-          ...announceStore.get(),
+          ...publicConfig(announceStore.get()),
           stationName: env('NOME_RADIO', 'Radio'),
           voices: synth.voices(),
           waiting: announcer.waiting(),
@@ -1708,15 +1708,16 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         const file = join(MUSIC_DIR, '.annunci', f)
         if (!existsSync(file)) return json(res, 404, { error: 'non trovato' })
         res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': String((await stat(file)).size), 'Cache-Control': 'no-store' })
-        // pipeline e non pipe: un file tolto nel frattempo (si tengono solo gli ultimi 200) non fa cadere il server
+        // pipeline e non pipe: un file tolto nel frattempo (si tengono solo gli ultimi 500) non fa cadere il server
         return void pipeline(createReadStream(file), res).catch(() => res.destroy())
       }
       if (!can(me, 'annunci')) return json(res, 403, { error: 'non hai la funzione Annunci vocali: chiedila a un amministratore' })
       const body = await readJson(req)
       if (req.method === 'POST' && url.pathname === '/api/annunci') {
-        const cfg = await announceStore.save(body as never)
+        const input = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+        const cfg = await announceStore.save({ ...input, voice: withStoredKey(input.voice, announceStore.get().voice) } as never)
         console.log(`[annunci] ${me.name} ha salvato ${cfg.items.length} annunci`)
-        return json(res, 200, { ...cfg, stationName: env('NOME_RADIO', 'Radio'), voices: synth.voices(), waiting: announcer.waiting() })
+        return json(res, 200, { ...publicConfig(cfg), stationName: env('NOME_RADIO', 'Radio'), voices: synth.voices(), waiting: announcer.waiting() })
       }
       if (req.method === 'POST' && url.pathname === '/api/annunci/voce') {
         const id = String(body.id ?? '')
@@ -1738,8 +1739,9 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         lastTry.set(key, t)
         const f = announcer.fill(text, typeof body.radio === 'string' ? body.radio : undefined)
         if (!f.text.replace(/[\s.,;:!?]/g, '')) return json(res, 400, { error: 'testo vuoto' })
-        const r = await speak(f.text, (body.voice ?? announceStore.get().voice) as never)
-        return json(res, 200, { text: f.text, missing: f.missing, seconds: r.seconds, url: `/api/annunci/audio?f=${encodeURIComponent(r.file.split(/[\\/]/).at(-1)!)}` })
+        const stored = announceStore.get().voice
+        const r = await speak(f.text, body.voice ? withStoredKey(body.voice, stored) : stored)
+        return json(res, 200, { text: f.text, missing: f.missing, seconds: r.seconds, fallback: r.fallback ?? '', url: `/api/annunci/audio?f=${encodeURIComponent(r.file.split(/[\\/]/).at(-1)!)}` })
       }
       return json(res, 404, { error: 'non trovato' })
     }

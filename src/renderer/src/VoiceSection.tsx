@@ -76,7 +76,7 @@ export function AnnounceTester({ text, onText, voice, radio }: { text: string; o
   )
 }
 
-const SLIDERS: { key: keyof Omit<VoiceSettings, 'voice'>; label: string; min: number; max: number; step: number; fmt: (v: number) => string }[] = [
+const SLIDERS: { key: keyof Omit<VoiceSettings, 'voice' | 'googleKey' | 'fallbackVoice'>; label: string; min: number; max: number; step: number; fmt: (v: number) => string }[] = [
   { key: 'speed', label: 'Velocità', min: 0.5, max: 2, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
   { key: 'expressiveness', label: 'Espressività (intonazione)', min: 0, max: 1, step: 0.05, fmt: (v) => v.toFixed(2) },
   { key: 'rhythm', label: 'Variazione del ritmo', min: 0, max: 1.5, step: 0.05, fmt: (v) => v.toFixed(2) },
@@ -85,12 +85,16 @@ const SLIDERS: { key: keyof Omit<VoiceSettings, 'voice'>; label: string; min: nu
   { key: 'volumeDb', label: 'Volume', min: -12, max: 12, step: 0.5, fmt: (v) => (v === 0 ? 'normale' : `${v > 0 ? '+' : ''}${v} dB`) }
 ]
 
+/** Regolazioni che le voci Google non usano (si nascondono per non confondere). */
+const LOCAL_ONLY: (keyof VoiceSettings)[] = ['expressiveness', 'rhythm']
+
 /** Impostazioni della voce sintetica (scheda Impostazioni). */
 export function VoiceSection({ draft, setDraft }: { draft: Settings; setDraft: (s: Settings) => void }) {
   const [voices, setVoices] = useState<VoiceState[]>([])
   const [error, setError] = useState<string | null>(null)
   const [sample, setSample] = useState('Sono le {ora}. Avete ascoltato {brano} di {artista}. Qui {radio}.')
-  const v = draft.voice
+  const v = { ...DEFAULT_VOICE, ...draft.voice }
+  const [showKey, setShowKey] = useState(false)
   const setV = (x: Partial<VoiceSettings>): void => setDraft({ ...draft, voice: { ...v, ...x } })
 
   useEffect(() => {
@@ -104,23 +108,28 @@ export function VoiceSection({ draft, setDraft }: { draft: Settings; setDraft: (
     return () => clearInterval(t)
   }, [downloading])
 
-  const chosen = voices.find((x) => x.id === v.voice)
+  const cloud = !!voices.find((x) => x.id === v.voice)?.cloud
+  // con una voce Google si tiene scaricata la voce di riserva
+  const chosen = voices.find((x) => x.id === (cloud ? v.fallbackVoice : v.voice))
+  const option = (x: VoiceState) => (
+    <option key={x.id} value={x.id}>
+      {x.name}, {x.description} {x.installed ? '' : `(da scaricare, ${x.sizeMb} MB)`}
+    </option>
+  )
   return (
     <section className="panel" data-sezione="voce" data-titolo="Voce sintetica">
       <div className="section-title">Voce sintetica</div>
       <p className="hint">
-        Per gli annunci (azione "Annuncio vocale" negli eventi) e, se lo scegli, al posto di un notiziario che manca. Gratuita e
-        senza internet: serve solo la prima volta per scaricare la voce.
+        Per gli annunci (azione "Annuncio vocale" negli eventi) e, se lo scegli, al posto di un notiziario che manca. Le voci Google
+        sono le più naturali ed espressive (servono internet e una chiave). Le voci sul computer sono gratuite e senza internet:
+        internet serve solo la prima volta per scaricarle.
       </p>
       <div className="form-grid">
         <label>
           <span>Voce</span>
           <select value={v.voice} onChange={(e) => setV({ voice: e.target.value })}>
-            {voices.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}, {x.description} {x.installed ? '' : `(da scaricare, ${x.sizeMb} MB)`}
-              </option>
-            ))}
+            <optgroup label="Voci Google (in internet, più naturali)">{voices.filter((x) => x.cloud).map(option)}</optgroup>
+            <optgroup label="Voci sul computer (senza internet)">{voices.filter((x) => !x.cloud).map(option)}</optgroup>
           </select>
         </label>
         <label>
@@ -130,6 +139,42 @@ export function VoiceSection({ draft, setDraft }: { draft: Settings; setDraft: (
           <input value={draft.radioName} placeholder="es. Radio Attiva" onChange={(e) => setDraft({ ...draft, radioName: e.target.value })} />
         </label>
       </div>
+      {cloud && (
+        <>
+          <p className="hint">
+            Per le voci Google serve una chiave: si crea una volta sola, gratis per gli annunci della radio (vedi la guida, capitolo
+            "Voce Google"). Ogni annuncio resta pronto sul computer: le frasi che si ripetono, come le ore, non usano più internet.
+            Se Google non risponde (internet assente, chiave sbagliata) la regia usa da sola la voce di riserva.
+          </p>
+          <div className="form-grid">
+            <label>
+              <span>
+                Chiave Google <em>· {v.googleKey ? 'inserita' : 'manca'}</em>
+              </span>
+              <span className="row">
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={v.googleKey}
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={200}
+                  placeholder="incolla qui la chiave di Google"
+                  onChange={(e) => setV({ googleKey: e.target.value.trim() })}
+                />
+                <button className="small ghost" type="button" onClick={() => setShowKey(!showKey)}>
+                  {showKey ? 'Nascondi' : 'Mostra'}
+                </button>
+              </span>
+            </label>
+            <label>
+              <span>Voce di riserva (se Google non risponde)</span>
+              <select value={v.fallbackVoice} onChange={(e) => setV({ fallbackVoice: e.target.value })}>
+                {voices.filter((x) => !x.cloud).map(option)}
+              </select>
+            </label>
+          </div>
+        </>
+      )}
       <div className="row">
         {chosen && !chosen.installed && (
           <button
@@ -143,11 +188,11 @@ export function VoiceSection({ draft, setDraft }: { draft: Settings; setDraft: (
               setVoices(await window.radio.voiceList())
             }}
           >
-            {chosen.downloading ? 'Scarico la voce…' : `Scarica ${chosen.name} adesso`}
+            {chosen.downloading ? 'Scarico la voce…' : cloud ? `Scarica adesso la voce di riserva ${chosen.name}` : `Scarica ${chosen.name} adesso`}
           </button>
         )}
         {voices
-          .filter((x) => x.installed && x.id !== v.voice)
+          .filter((x) => !x.cloud && x.installed && x.id !== v.voice && !(cloud && x.id === v.fallbackVoice))
           .map((x) => (
             <button
               key={x.id}
@@ -161,7 +206,7 @@ export function VoiceSection({ draft, setDraft }: { draft: Settings; setDraft: (
         {error && <span className="hint error-text">{error}</span>}
       </div>
       <div className="form-grid sliders">
-        {SLIDERS.map((s) => (
+        {SLIDERS.filter((s) => !(cloud && LOCAL_ONLY.includes(s.key))).map((s) => (
           <label key={s.key}>
             <span>
               {s.label} <em>· {s.fmt(v[s.key])}</em>
@@ -170,7 +215,7 @@ export function VoiceSection({ draft, setDraft }: { draft: Settings; setDraft: (
           </label>
         ))}
       </div>
-      <button className="small" onClick={() => setV({ ...DEFAULT_VOICE, voice: v.voice })}>
+      <button className="small" onClick={() => setV({ ...DEFAULT_VOICE, voice: v.voice, googleKey: v.googleKey, fallbackVoice: v.fallbackVoice })}>
         Valori normali
       </button>
       <div className="subsection">Prova (con le impostazioni qui sopra, anche prima di salvare)</div>
