@@ -108,6 +108,8 @@ import { AggiornamentoServer } from './aggiornamentoServer.ts'
 import { IconeApp, manifest, nomeIcona } from './installabile.ts'
 import { distanzaDallaDiretta, fraseRitardo, OreDeiPezzi, RitardoHls } from './ritardoHls.ts'
 import { ErroriImprevisti } from './erroriImprevisti.ts'
+import { RegistroServer } from './registroServer.ts'
+import { ChiaveMcp, gestisciMcp, type StrumentoMcp } from './mcp.ts'
 
 // errori sfuggiti: si scrivono nel log e si va avanti quando è sicuro (vedi erroriImprevisti.ts)
 const erroriImprevisti = new ErroriImprevisti({
@@ -128,6 +130,10 @@ const PUBLIC_PORT = num('CONTROLLO_PORTA', 9080)
 const INTERNAL_PORT = num('CONTROLLO_PORTA_INTERNA', 8091)
 const LIQUIDSOAP = env('LIQUIDSOAP_INTERNO', 'http://liquidsoap:8092')
 const DATA_DIR = env('CARTELLA_DATI', '/data')
+// tutto quello che il controllo scrive va anche in un file, leggibile da remoto con il collegamento con Claude
+const registroServer = new RegistroServer(join(DATA_DIR, 'registro-controllo.log'))
+registroServer.aggancia()
+const chiaveMcp = new ChiaveMcp(join(DATA_DIR, 'collegamento-claude.json'))
 const BACKUP_DIR = join(DATA_DIR, 'backup')
 const BACKUP_KEEP = num('BACKUP_DA_TENERE', 14)
 const MAX_BACKUP_BYTES = 1024 * 1024 * 1024
@@ -792,6 +798,8 @@ if (env('REGISTRAZIONE_PUNTATE', 'si') !== 'no') {
     bitrate: env('PUNTATE_BITRATE', '128k'),
     noSpace: () => disk.check(DATA_DIR),
     esterne: env('REGISTRA_ESTERNE', 'si') !== 'no',
+    // registrazione partita, non partita, senza audio, scartata: subito sul bot (scelta di cristian, 17/12/2026)
+    avvisa: (text) => void notifier.send(text).catch(() => {}),
     onDraft: (e) => {
       // programma dallo studio: ci pensa la regia (pubblicazione diretta, sostituzione o revisione)
       if (puntateRegia.dopoRegistrazione(e)) return
@@ -1564,6 +1572,8 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
   try {
     const url = new URL(req.url ?? '/', 'http://x')
     if (url.pathname === '/health') return json(res, 200, { ok: true })
+    // collegamento con Claude (sola lettura, vedi mcp.ts e strumentiMcp)
+    if (await gestisciMcp(req, res, url.pathname, chiaveMcp, strumentiMcp, () => aggiornamento.stato().attuale ?? '')) return
     if (!attivazione.attivo()) {
       if (req.method === 'POST' && url.pathname === '/api/attivazione') {
         if (!sameOrigin(req)) return json(res, 403, { error: 'origine non permessa' })
@@ -1870,6 +1880,16 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
           controlToken: TOKEN
         }
         return json(res, 200, { codice: creaCodice(dati), host, porta, locale: indirizzoLocale(host), dominio: env('DOMINIO') })
+      }
+      // indirizzo del collegamento con Claude (solo letture): mostrarlo o cambiarlo
+      if (url.pathname === '/api/impostazioni/claude') {
+        if (req.method === 'POST') {
+          const body = await readJson(req)
+          if (body.cambia !== true) return json(res, 400, { error: 'richiesta non valida' })
+          chiaveMcp.cambia()
+          console.log(`indirizzo del collegamento con Claude cambiato da ${me.name}`)
+        } else if (req.method !== 'GET') return json(res, 405, { error: 'metodo non permesso' })
+        return json(res, 200, { percorso: `/mcp/${chiaveMcp.get()}`, dominio: env('DOMINIO') })
       }
       if (!impostazioni.disponibile()) {
         return json(res, 503, { error: 'il file delle impostazioni non è collegato: aggiorna il server rilanciando una volta installa-server.sh' })
@@ -2494,6 +2514,123 @@ function onLqEvent(kind: string, detail: string): void {
   if (kind === 'studio_connesso') spoken.studioConnected()
   alarms.onEvent(kind, detail)
   spokenTick()
+}
+
+// ---------- collegamento con Claude: strumenti di sola lettura (vedi mcp.ts) ----------
+
+/** Data da un argomento (ISO o "2026-12-17T00:00"); undefined se manca o non è valida. */
+function dataArg(v: unknown): Date | undefined {
+  if (typeof v !== 'string' || !v.trim()) return undefined
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? undefined : d
+}
+const iso = (t: number | null | undefined): string | null => (t ? new Date(t).toISOString() : null)
+
+function strumentiMcp(): StrumentoMcp[] {
+  return [
+    {
+      name: 'stato_server',
+      description:
+        'Stato attuale del server della radio: versione, chi è in onda (regia dello studio, diretta esterna, diretta autonoma), ' +
+        'allarmi aperti, registrazioni in corso, spazio su disco, canali di notifica.',
+      inputSchema: { type: 'object', properties: {} },
+      run: async () => {
+        const ls = await fetch(`${LIQUIDSOAP}/stato`, { signal: AbortSignal.timeout(3000) })
+          .then((r) => r.json())
+          .catch(() => null)
+        return {
+          ora: new Date().toISOString(),
+          versione: aggiornamento.stato().attuale ?? null,
+          allarmi: alarms.status(),
+          liquidsoap: ls,
+          regia: lastStudio,
+          titolo_in_onda: lastMetadata,
+          esterna: esternaSince ? { da: iso(esternaSince), dj: esternaDj } : null,
+          registrazioni_in_corso: (recorder?.recording() ?? []).map((r) => ({ ...r, titolo: programs.episode(r.episodeId)?.title, fine_massima: iso(r.to) })),
+          registrazione_puntate: recorder ? 'accesa' : 'spenta (REGISTRAZIONE_PUNTATE=no)',
+          disco: disk.check() ?? 'spazio sufficiente',
+          notifiche: notifier.channels()
+        }
+      }
+    },
+    {
+      name: 'registro_server',
+      description:
+        'Righe del registro del servizio di controllo del server (eventi di Liquidsoap, registrazioni, accessi, errori, avvisi), ' +
+        'dalla più vecchia alla più recente, ora in UTC. Si conserva circa una settimana. ' +
+        'Esempi di "cerca": "puntate" (registrazioni), "evento" (collegamenti di regia ed esterne), "esterna", "errore", "ffmpeg".',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          cerca: { type: 'string', description: 'Testo che la riga deve contenere (maiuscole e minuscole uguali).' },
+          da: { type: 'string', description: 'Da questa ora (ISO 8601, es. 2026-12-16T23:00:00Z).' },
+          a: { type: 'string', description: 'Fino a questa ora (ISO 8601).' },
+          ultime: { type: 'number', description: 'Quante righe al massimo, prese dalla fine (predefinito 200, massimo 5000).' }
+        }
+      },
+      run: (a) => {
+        const righe = registroServer.leggi({ cerca: typeof a.cerca === 'string' ? a.cerca : undefined, da: dataArg(a.da), a: dataArg(a.a), ultime: Number(a.ultime) || 200 })
+        return righe.length ? righe.map((r) => `${r.ora} ${r.testo}`).join('\n') : 'Nessuna riga trovata.'
+      }
+    },
+    {
+      name: 'programmi_e_puntate',
+      description:
+        'Programmi della radio con orari e puntate (registrazioni in corso, bozze da rivedere, pubblicate, ritirate). ' +
+        'Le dirette esterne fuori dagli orari finiscono nel programma nascosto "dirette-esterne".',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          programma: { type: 'string', description: 'Id del programma (facoltativo: senza, tutti).' },
+          ultime: { type: 'number', description: 'Puntate più recenti per programma (predefinito 10).' }
+        }
+      },
+      run: (a) => {
+        const n = Math.max(1, Math.min(Number(a.ultime) || 10, 200))
+        return programs
+          .list()
+          .filter((p) => !a.programma || p.id === a.programma)
+          .map((p) => ({
+            id: p.id,
+            titolo: p.title,
+            pubblicato: p.published,
+            registra_in_fascia: p.record,
+            dallo_studio: p.studio,
+            fasce: p.slots,
+            puntate: programs
+              .episodes(p.id)
+              .sort((x, y) => y.recordedFrom - x.recordedFrom)
+              .slice(0, n)
+              .map((e) => ({
+                id: e.id,
+                titolo: e.title,
+                stato: e.status,
+                registrata_da: iso(e.recordedFrom),
+                registrata_a: iso(e.recordedTo),
+                secondi: e.length,
+                byte: e.size,
+                motivo: e.reason
+              }))
+          }))
+      }
+    },
+    {
+      name: 'brani_suonati',
+      description: 'Brani mandati in onda dal server (diretta autonoma, musica di riserva, brani riconosciuti nelle esterne) in un intervallo.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          da: { type: 'string', description: 'Inizio (ISO 8601). Predefinito: 24 ore fa.' },
+          a: { type: 'string', description: 'Fine (ISO 8601). Predefinito: adesso.' }
+        }
+      },
+      run: (a) => {
+        const fine = dataArg(a.a) ?? new Date()
+        const inizio = dataArg(a.da) ?? new Date(fine.getTime() - 24 * 3600_000)
+        return playLog.list(inizio, fine).slice(-1000)
+      }
+    }
+  ]
 }
 
 const internalServer = createServer(async (req, res) => {

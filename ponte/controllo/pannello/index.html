@@ -521,6 +521,23 @@
             <div class="row"><button class="primary" type="button" id="imp-regia-copia">Copia il codice</button> <span class="hint" id="imp-regia-msg"></span></div>
           </div>
         </div>
+        <div class="card" id="imp-claude">
+          <div class="section-title">Collegamento con Claude</div>
+          <p class="hint">Serve a Claude per controllare da lontano come sta il server (registro, registrazioni, programmi).
+            Può solo guardare: non cambia niente. In Claude vai in Impostazioni → Connettori → Aggiungi connettore personalizzato
+            e incolla questo indirizzo. Non darlo a nessun altro.</p>
+          <div class="row">
+            <button class="primary" type="button" id="imp-claude-mostra">Mostra l'indirizzo per Claude</button>
+          </div>
+          <div id="imp-claude-box" hidden>
+            <textarea id="imp-claude-indirizzo" readonly rows="2" spellcheck="false"></textarea>
+            <div class="row">
+              <button class="primary" type="button" id="imp-claude-copia">Copia l'indirizzo</button>
+              <span id="imp-claude-cambia-box"><button type="button" class="small" id="imp-claude-cambia">Cambia indirizzo</button></span>
+              <span class="hint" id="imp-claude-msg"></span>
+            </div>
+          </div>
+        </div>
         <form id="imp-form" class="imp-form">
           <div id="imp-groups"></div>
           <div class="card prog-form">
