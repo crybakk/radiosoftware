@@ -539,7 +539,8 @@ then
   )
 end
 
-# --- programma per il servizio di controllo (dirette video), solo rete Docker ---
+# --- programma per il servizio di controllo (registrazioni, riconoscimento, dirette video), solo rete Docker ---
+# Da solo sulla porta 8093: vedi sotto perché le uscite che si fermano hanno una porta ciascuna.
 output.harbor(
   %mp3(bitrate = 320, samplerate = 44100),
   id="interno",
@@ -551,11 +552,15 @@ output.harbor(
 # --- ascolto dell'app Radio Esterna e ritorno dello studio, solo rete Docker (il controllo li passa in HTTPS) ---
 # "esterna": quello che arriva dall'app, anche fuori onda (la regia e il pannello lo ascoltano prima del passaggio).
 # "studio": quello che manda la regia, per il ritorno in cuffia di chi è fuori.
+# OGNUNO SULLA SUA PORTA (17/12/2026): in Liquidsoap 2.3.3 quando un'uscita harbor "fallible" si ferma (la regia
+# si scollega) toglie il suo indirizzo e con lui spariscono anche gli altri sulla stessa porta. Con "programma"
+# sulla 8093 insieme a "studio", dopo la prima caduta della regia /programma rispondeva 404: niente registrazioni
+# delle puntate e delle esterne, niente riconoscimento dei brani, niente audio per le dirette video.
 output.harbor(
   %mp3(bitrate = 128, samplerate = 44100),
   id="ascolto_esterna",
   fallible=true,
-  port=8093,
+  port=8094,
   mount="esterna",
   app_ingresso
 )
@@ -563,7 +568,7 @@ output.harbor(
   %mp3(bitrate = 128, samplerate = 44100),
   id="ritorno_studio",
   fallible=true,
-  port=8093,
+  port=8095,
   mount="studio",
   studio
 )
