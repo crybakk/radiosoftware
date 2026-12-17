@@ -40,6 +40,8 @@ import { canaleProcesso } from './djAnalyzer'
 import { fileURLToPath } from 'node:url'
 import { dentroCartella, paginaRegia } from '../core/finestraSicura'
 import { applyPendingRestore, PonteService, type StudioReport } from './ponte'
+import { ReplicheCache } from '../core/replicheCache'
+import { flussoConRipresa } from '../core/flussoRipresa'
 import { ServerLibrarySync } from './serverSync'
 import { controllaAttivazione } from './attivazione'
 import { Aggiornamenti } from './aggiornamenti'
@@ -422,12 +424,21 @@ if (primary) app.whenReady().then(async () => {
   }, 10 * 60_000)
   void importServerPlays()
 
+  // repliche: nelle 3 ore prima la puntata si scarica sul PC e va in onda da lì (vedi replicheCache.ts)
+  const replicheDir = join(app.getPath('userData'), 'repliche')
+  ponte.repliche = new ReplicheCache(replicheDir, (u, init) => net.fetch(u, init), (riga) => log(riga))
+  const preparaRepliche = (): void => {
+    void ponte.preparaRepliche(db.listEvents()).catch((err) => log(`replica: puntate non preparate (${err instanceof Error ? err.message : err})`))
+  }
+  const replicheTimer = setInterval(preparaRepliche, 5 * 60_000)
+  setTimeout(preparaRepliche, 30_000)
+
   /** Il file su disco di un indirizzo media:// (brano della libreria, notiziario, annuncio). */
   const percorsoMedia = (url: URL): string | null | 'vietato' => {
     if (url.host === 'file') {
       // notiziari scaricati e file scelti al loro posto: solo quelli, non file qualsiasi
       const path = decodeURIComponent(url.pathname.replace(/^\//, ''))
-      const allowed = dentroCartella(path, newsDir) || dentroCartella(path, announceDir) || db.getSettings().news.some((n) => n.fallbackFile && n.fallbackFile === path)
+      const allowed = dentroCartella(path, newsDir) || dentroCartella(path, announceDir) || dentroCartella(path, replicheDir) || db.getSettings().news.some((n) => n.fallbackFile && n.fallbackFile === path)
       return allowed ? path : 'vietato'
     }
     const id = Number(url.pathname.replace(/^\//, ''))
@@ -442,14 +453,14 @@ if (primary) app.whenReady().then(async () => {
       const target = decodeURIComponent(url.pathname.replace(/^\//, ''))
       if (!/^https?:\/\//i.test(target)) return new Response('Indirizzo non valido', { status: 400 })
       try {
-        const upstream = await net.fetch(target, { headers: { 'Icy-MetaData': '0' } })
+        // un file del server (es. la replica) si riprende da solo se la linea cade; le dirette passano com'è
+        const upstream = await flussoConRipresa((u, init) => net.fetch(u, init), target, {
+          headers: { 'Icy-MetaData': '0' },
+          log: (riga) => log(`flusso ${target.slice(0, 120)}: ${riga}`)
+        })
         return new Response(upstream.body, {
           status: upstream.status,
-          headers: {
-            'Content-Type': upstream.headers.get('content-type') ?? 'audio/mpeg',
-            'Access-Control-Allow-Origin': '*',
-            'Cache-Control': 'no-store'
-          }
+          headers: { ...upstream.headers, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' }
         })
       } catch {
         return new Response('Flusso non raggiungibile', { status: 502 })
@@ -581,6 +592,8 @@ if (primary) app.whenReady().then(async () => {
   handle('listEvents', () => db.listEvents())
   handle('saveEvent', (e: Omit<ScheduledEvent, 'id'> & { id?: number }) => {
     db.saveEvent(e)
+    // una replica appena programmata per le prossime ore: la puntata comincia subito a scaricarsi
+    if (e.actions.some((a) => a.type === 'replay')) preparaRepliche()
     return db.listEvents()
   })
   handle('deleteEvent', (id: number) => {
@@ -946,6 +959,7 @@ if (primary) app.whenReady().then(async () => {
     }
     registrazioni.stop()
     clearInterval(syncTimer)
+    clearInterval(replicheTimer)
     mb.stop()
     for (const w of tags) w.stop()
     ai.stop()

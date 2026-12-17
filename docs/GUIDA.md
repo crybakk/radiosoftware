@@ -1135,8 +1135,12 @@ Una puntata pubblicata si può rimandare in onda dalla regia:
   pubblicata. Nel campo **Puntata** puoi invece sceglierne una precisa: va in onda sempre quella (se viene ritirata o
   eliminata la replica non parte e la regia lo segnala in alto).
 
-L'audio arriva in streaming dal server (circa 58 MB all'ora sul 4G). La musica dentro le repliche non entra nel
-report SIAE.
+L'audio arriva dal server (circa 58 MB all'ora sul 4G). Per le repliche programmate con un evento la regia
+**scarica la puntata sul PC nelle 3 ore prima** e la manda in onda da lì: se il 4G cade, la replica non si ferma.
+Le puntate scaricate si cancellano da sole dopo due giorni. Le repliche fatte a mano (o se lo scaricamento non ha
+fatto in tempo) vanno in streaming: se la linea cade la regia si ricollega da sola e la puntata riprende dal punto
+in cui si era fermata (fino a 2 minuti senza linea). Gli eventi "dopo il brano" (cambio di rotazione, annunci)
+aspettano la fine della replica, non la interrompono. La musica dentro le repliche non entra nel report SIAE.
 
 ## 14. Statistiche degli ascoltatori
 

@@ -4,7 +4,8 @@ import { sanitizeRestoredFile, type RadioDb } from '../core/db'
 import { backupDue, parsePonteHost, ritardoAscoltoRegia, PonteClient, ponteControlBase, type PonteAlarm, type PonteBackup, type ListenerStats, type PonteProgram, type PonteState, type SpokenTitleState, type ManagedProgramInput, type ManagedPrograms } from '../core/ponteClient'
 import { SpokenTrigger } from '../core/titoloParlato'
 import { pickReplay } from '../core/eventActions'
-import type { PonteSettings, Track } from '../core/types'
+import { replicheInArrivo, type ReplicheCache } from '../core/replicheCache'
+import type { PonteSettings, ScheduledEvent, Track } from '../core/types'
 import { Uplink, type UplinkLike, type UplinkStatus } from '../core/uplink'
 import type { EsternaStatus } from '../../ponte/controllo/src/protocol.ts'
 import { RemoteLink, remoteTrack, remoteUrl, type RemoteCommand, type RemoteLinkStatus, type RemoteState } from '../core/remote'
@@ -372,7 +373,28 @@ export class PonteService {
 
   /** Brano per la replica di una puntata (la più recente del programma se manca episodeId). */
   async replayTrack(programId: string, episodeId?: string): Promise<Track | null> {
-    return pickReplay(await this.listPrograms(), programId, episodeId)
+    const t = pickReplay(await this.listPrograms(), programId, episodeId)
+    // se la puntata è già stata scaricata sul PC va in onda da lì (niente buchi se cade il 4G)
+    return t && this.repliche ? this.repliche.perLaMessaInOnda(t) : t
+  }
+
+  /** Puntate scaricate in anticipo per le repliche (vedi replicheCache.ts). */
+  repliche: ReplicheCache | null = null
+
+  /** Scarica sul PC le puntate delle repliche programmate nelle prossime ore. */
+  async preparaRepliche(events: ScheduledEvent[], now = new Date()): Promise<void> {
+    const cache = this.repliche
+    if (!cache) return
+    cache.pulisci(now.getTime())
+    const prossime = replicheInArrivo(events, now)
+    if (!prossime.length || !this.client()) return
+    const programmi = await this.listPrograms()
+    for (const r of prossime) {
+      const t = pickReplay(programmi, r.programId, r.episodeId)
+      if (!t || cache.pronto(t.path)) continue
+      // una alla volta: la linea serve prima di tutto alla diretta
+      await cache.scarica(t.path, t.title.replace(/^Replica: /, '')).catch(() => undefined)
+    }
   }
 
   async testNotification(): Promise<{ ok: boolean; results: { channel: string; ok: boolean; error?: string }[] }> {
