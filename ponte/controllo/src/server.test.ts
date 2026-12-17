@@ -764,3 +764,48 @@ describe('parti pubbliche con i limiti (audit 07/12/2026)', () => {
     for (const c of aperti) c.abort()
   })
 })
+
+describe('collegamento con Claude (MCP) e registro del server', () => {
+  it('indirizzo dal pannello, strumenti di sola lettura, chiave sbagliata = 404, cambio indirizzo', async () => {
+    const { port, internal } = await startServer({ RICONOSCIMENTO: 'no', DOMINIO: 'radio.test' })
+    const base = `http://127.0.0.1:${port}`
+    expect((await fetch(`${base}/api/impostazioni/claude`)).status).toBe(401)
+    const admin = await login(port, 'admin', 'adminadmin')
+    const h = { Cookie: admin.cookie!, 'Content-Type': 'application/json' }
+    const r = await (await fetch(`${base}/api/impostazioni/claude`, { headers: h })).json()
+    expect(r.dominio).toBe('radio.test')
+    expect(r.percorso).toMatch(/^\/mcp\/[0-9a-f]{64}$/)
+    const mcp = (path: string, body: unknown) =>
+      fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) })
+    expect((await mcp(`/mcp/${'0'.repeat(64)}`, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(404)
+    expect((await mcp('/mcp', { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(404)
+    expect((await fetch(`${base}${r.percorso}`)).status).toBe(405)
+    const init = await mcp(r.percorso, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'prova', version: '1' } } })
+    expect(init.status).toBe(200)
+    expect((await init.json()).result.serverInfo.name).toBe('radio-ponte')
+    expect((await mcp(r.percorso, { jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202)
+    const tools = (await (await mcp(r.percorso, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()).result.tools.map((t: { name: string }) => t.name)
+    expect(tools).toEqual(['stato_server', 'registro_server', 'programmi_e_puntate', 'brani_suonati'])
+    // un evento di Liquidsoap finisce nel registro, leggibile da remoto
+    await fetch(`http://127.0.0.1:${internal}/internal/event`, { method: 'POST', body: JSON.stringify({ kind: 'esterna_collegata', detail: 'LindoDJ' }) })
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const j = await (await mcp(r.percorso, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } })).json()
+      expect(j.result.isError).toBeFalsy()
+      return j.result.content[0].text as string
+    }
+    const reg = await call('registro_server', { cerca: 'esterna' })
+    expect(reg).toContain('[evento] esterna_collegata LindoDJ')
+    expect(reg).toContain('Registrazione partita: "Diretta esterna')
+    const stato = JSON.parse(await call('stato_server'))
+    expect(stato.esterna.dj).toBe('LindoDJ')
+    expect(stato.registrazioni_in_corso).toEqual([expect.objectContaining({ programId: 'dirette-esterne' })])
+    const prog = JSON.parse(await call('programmi_e_puntate', { programma: 'dirette-esterne' }))
+    expect(prog[0].puntate[0].stato).toBe('registrazione')
+    expect(Array.isArray(JSON.parse(await call('brani_suonati')))).toBe(true)
+    // nuovo indirizzo: il vecchio non funziona più
+    const nuovo = await (await fetch(`${base}/api/impostazioni/claude`, { method: 'POST', headers: { ...h, Origin: base }, body: JSON.stringify({ cambia: true }) })).json()
+    expect(nuovo.percorso).not.toBe(r.percorso)
+    expect((await mcp(r.percorso, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(404)
+    expect((await mcp(nuovo.percorso, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(200)
+  }, 30_000)
+})

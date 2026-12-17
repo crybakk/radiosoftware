@@ -444,3 +444,44 @@ $('imp-regia-copia').addEventListener('click', async () => {
   }
   $('imp-regia-msg').textContent = 'Copiato. Ora incollalo nella regia.'
 })
+
+// Collegamento con Claude (solo letture): indirizzo da incollare tra i connettori di Claude.
+function drawClaude(r) {
+  const base = r.dominio ? `https://${r.dominio}` : location.origin
+  $('imp-claude-indirizzo').value = `${base}${r.percorso}`
+  $('imp-claude-box').hidden = false
+}
+$('imp-claude-mostra').addEventListener('click', async () => {
+  $('imp-claude-msg').textContent = ''
+  try {
+    drawClaude(await api('/api/impostazioni/claude'))
+  } catch (e) {
+    $('imp-claude-msg').textContent = e.message
+  }
+})
+$('imp-claude-copia').addEventListener('click', async () => {
+  const t = $('imp-claude-indirizzo')
+  try {
+    await navigator.clipboard.writeText(t.value)
+  } catch {
+    t.select()
+    document.execCommand('copy')
+  }
+  $('imp-claude-msg').textContent = 'Copiato. Ora incollalo in Claude.'
+})
+const claudeCambia = $('imp-claude-cambia')
+claudeCambia.addEventListener('click', () => {
+  const box = $('imp-claude-cambia-box')
+  box.replaceChildren(
+    ' L\'indirizzo di adesso smette subito di funzionare e in Claude andrà incollato quello nuovo. ',
+    button('Cambia adesso', '', async () => {
+      try {
+        drawClaude(await api('/api/impostazioni/claude', { method: 'POST', body: JSON.stringify({ cambia: true }) }))
+        $('imp-claude-msg').textContent = 'Indirizzo cambiato: copia quello nuovo in Claude.'
+      } catch (e) {
+        $('imp-claude-msg').textContent = e.message
+      }
+      box.replaceChildren(claudeCambia)
+    }, 'small primary')
+  )
+})

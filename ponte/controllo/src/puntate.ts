@@ -112,7 +112,15 @@ export interface RecorderDeps {
   noSpace?: () => string | null
   /** Registrare le dirette esterne fuori dagli orari dei programmi (predefinito: sì). */
   esterne?: boolean
+  /**
+   * Avviso a chi gestisce la radio (bot Telegram/email): registrazione partita, non partita, che non salva audio,
+   * scartata (scelta di cristian, 17/12/2026: una diretta di 4 ore era sparita senza che nessuno lo sapesse).
+   */
+  avvisa?: (text: string) => void
 }
+
+/** Dopo quanto tempo senza audio nuovo nel file si avvisa che la registrazione non sta salvando niente. */
+export const SENZA_AUDIO_MS = 60_000
 
 /**
  * Bozze rimaste da registrazioni interrotte all'improvviso (server spento di colpo): la durata non
@@ -139,6 +147,13 @@ interface Running {
   manual?: boolean
   /** Diretta esterna fuori fascia: finisce quando l'esterna non è più in onda (vedi setEsterna). */
   esterna?: boolean
+  /** Titolo della puntata (per gli avvisi). */
+  title: string
+  /** Byte scritti nel file all'ultimo controllo e da quando non crescono (ms). */
+  bytes: number
+  fermoDa: number
+  /** Avviso "non salva audio" già mandato (si manda di nuovo solo dopo che è ripartita). */
+  avvisatoFermo: boolean
 }
 
 /** Durata massima di una registrazione avviata a mano, se nessuno la ferma (ore). */
@@ -166,6 +181,8 @@ export class Recorder {
   /** Esterna caduta: da quando (ms), per chiudere la registrazione dopo ESTERNA_ATTESA_MS. null = in onda o mai. */
   private esternaFinita: number | null = null
   private esternaTimer: ReturnType<typeof setTimeout> | null = null
+  /** Già scritto nel registro che l'esterna è dentro la registrazione di un programma. */
+  private esternaDentro = false
 
   constructor(d: RecorderDeps) {
     this.d = d
@@ -205,6 +222,42 @@ export class Recorder {
     this.log(`${what}: ${err instanceof Error ? err.message : String(err)}`)
   }
 
+  /** Avviso a chi gestisce la radio, scritto anche nel registro del server. */
+  private avvisa(text: string): void {
+    this.log(`avviso: ${text}`)
+    try {
+      this.d.avvisa?.(text)
+    } catch (err) {
+      this.fail('invio dell\'avviso', err)
+    }
+  }
+
+  /**
+   * Controllo a ogni giro: se il file di una registrazione non cresce da SENZA_AUDIO_MS (ffmpeg non riesce a
+   * leggere l'audio del server, disco che non scrive) si avvisa subito, invece di scoprirlo il giorno dopo.
+   */
+  private controllaAudio(now: number): void {
+    for (const r of this.running.values()) {
+      if (r.stopping) continue
+      const bytes = r.out.bytesWritten + r.out.writableLength
+      if (bytes > r.bytes) {
+        r.bytes = bytes
+        r.fermoDa = now
+        if (r.avvisatoFermo) {
+          r.avvisatoFermo = false
+          this.avvisa(`✅ La registrazione di "${r.title}" ha ripreso a salvare l'audio.`)
+        }
+        continue
+      }
+      if (!r.avvisatoFermo && now - r.fermoDa >= SENZA_AUDIO_MS) {
+        r.avvisatoFermo = true
+        this.avvisa(
+          `⚠️ La registrazione di "${r.title}" non sta salvando audio da ${Math.round((now - r.fermoDa) / 60_000)} minuti${r.broken ? ' (il file non si scrive)' : ''}. Il server continua a riprovare da solo.`
+        )
+      }
+    }
+  }
+
   /** Programmi che si stanno registrando, con l'ora di fine. */
   recording(): { programId: string; episodeId: string; to: number }[] {
     return [...this.running.values()].map((r) => ({ programId: r.programId, episodeId: r.episodeId, to: r.to }))
@@ -235,7 +288,7 @@ export class Recorder {
           this.fermate.delete(p.id)
           const full = this.d.noSpace?.() ?? null
           if (full) {
-            if (!this.noSpaceLogged.has(p.id)) this.log(`registrazione di ${p.title} non avviata: ${full}`)
+            if (!this.noSpaceLogged.has(p.id)) this.avvisa(`⚠️ Registrazione di "${p.title}" NON partita: ${full}`)
             this.noSpaceLogged.add(p.id)
             continue
           }
@@ -253,10 +306,16 @@ export class Recorder {
     } catch (err) {
       this.fail('registrazione della diretta esterna', err)
     }
+    try {
+      this.controllaAudio(now)
+    } catch (err) {
+      this.fail('controllo dell\'audio delle registrazioni', err)
+    }
   }
 
   /** La diretta esterna è andata in onda o non lo è più (eventi di Liquidsoap, per BUTT e per l'app). */
   setEsterna(on: boolean): void {
+    this.log(`diretta esterna ${on ? 'in onda' : 'finita'}${this.d.esterne === false ? ' (registrazione delle esterne spenta: REGISTRA_ESTERNE=no)' : ''}`)
     if (on) {
       this.esternaOn = true
       this.esternaFinita = null
@@ -297,12 +356,18 @@ export class Recorder {
     }
     if (!this.esternaOn || this.d.esterne === false) return
     // si sta già registrando un programma: l'esterna è già dentro quella registrazione
-    if ([...this.running.values()].some((x) => !x.stopping)) return
+    const dentro = [...this.running.values()].find((x) => !x.stopping)
+    if (dentro) {
+      if (!this.esternaDentro) this.log(`diretta esterna: è già dentro la registrazione di ${dentro.title}`)
+      this.esternaDentro = true
+      return
+    }
+    this.esternaDentro = false
     // registrazione dell'esterna appena chiusa (ffmpeg si sta fermando): si riparte al giro dopo
     if (this.running.has(ESTERNE_ID)) return
     const full = this.d.noSpace?.() ?? null
     if (full) {
-      if (!this.noSpaceLogged.has(ESTERNE_ID)) this.log(`registrazione della diretta esterna non avviata: ${full}`)
+      if (!this.noSpaceLogged.has(ESTERNE_ID)) this.avvisa(`⚠️ Registrazione della diretta esterna NON partita: ${full}`)
       this.noSpaceLogged.add(ESTERNE_ID)
       return
     }
@@ -370,16 +435,21 @@ export class Recorder {
       broken: false,
       restart: null,
       manual,
-      esterna: esterna !== undefined
+      esterna: esterna !== undefined,
+      title: e.title,
+      bytes: 0,
+      fermoDa: now,
+      avvisatoFermo: false
     }
     r.out.on('error', (err) => {
       if (r.broken) return
       r.broken = true
       this.fail(`registrazione di ${e.title} interrotta, il file non si scrive`, err)
+      this.avvisa(`⚠️ Registrazione di "${e.title}" interrotta: il file non si scrive (${err instanceof Error ? err.message : String(err)}).`)
       r.proc?.kill()
     })
     this.running.set(programId, r)
-    this.log(`registrazione ${old ? 'ripresa' : 'avviata'}: ${e.title}`)
+    this.avvisa(`🔴 Registrazione ${old ? 'ripresa' : 'partita'}: "${e.title}".`)
     this.launch(r)
     this.d.onChange?.()
   }
@@ -454,7 +524,7 @@ export class Recorder {
           this.log(`registrazione finita: ${e.title} (${Math.round(length / 60)} minuti), da rivedere`)
           this.d.onDraft?.(e)
         } else {
-          this.log('registrazione finita senza audio: scartata')
+          this.avvisa(`⚠️ Registrazione di "${r.title}" finita SENZA audio: il file era vuoto ed è stato scartato.`)
         }
       }
     } catch (err) {

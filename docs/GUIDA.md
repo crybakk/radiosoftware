@@ -444,6 +444,8 @@ finisce, anche fuori dagli orari dei programmi. Non devi premere niente.
   sposta lì e, se non hai cambiato il titolo, prende il nome del programma.
 - Se l'esterna è dentro l'orario di un programma, vale la registrazione del programma (niente doppioni).
 - Se la linea cade per meno di un minuto e mezzo e torna, la registrazione continua nello stesso file.
+- Il bot ti scrive **"🔴 Registrazione partita"** appena comincia. Se non arriva, o se arriva "⚠️ … non sta salvando
+  audio", la diretta non si sta registrando: avvisa subito chi è in onda di registrare anche sul suo computer.
 
 ### I brani vengono riconosciuti da soli
 
@@ -1227,7 +1229,9 @@ regia, scheda **Collegamento**, c'è **Invia notifica di prova**) quando:
 - c'è silenzio in onda o il collegamento è instabile;
 - ci sono errori verso l'Icecast principale o il secondario;
 - una diretta video si interrompe;
-- inizia o finisce una diretta esterna o una diretta autonoma (con il nome di chi l'ha avviata).
+- inizia o finisce una diretta esterna o una diretta autonoma (con il nome di chi l'ha avviata);
+- una registrazione parte ("🔴 Registrazione partita"), non parte (disco pieno), da un minuto non salva audio, oppure
+  finisce vuota e viene scartata.
 
 Quando il problema si risolve arriva un secondo messaggio. Gli allarmi attivi si vedono anche nella scheda
 **Collegamento** della regia e in rosso nel pannello.
@@ -1491,6 +1495,19 @@ In alto, accanto ad AUTOMATICO/MANUALE, una scritta dice com'è il collegamento:
 | rossa "✗ Non arrivi agli ascoltatori" | collegamento caduto: la regia riprova da sola, intanto va la musica di riserva |
 | grigia "Non collegata al server" | manca il codice di collegamento: la musica si sente solo in studio |
 | rossa "⚠ 2 avvisi" | il server segnala un problema: premila per leggere cosa succede |
+
+### Collegamento con Claude
+
+Serve a Claude per controllare da lontano come sta il server (registro di quello che è successo, registrazioni,
+programmi, brani suonati) senza passare dal tuo PC. **Può solo guardare: non cambia niente.**
+
+1. Nel pannello: ☰ → **Impostazioni server** → riquadro **Collegamento con Claude** → **Mostra l'indirizzo per
+   Claude** → **Copia l'indirizzo**.
+2. In Claude: **Impostazioni** → **Connettori** → **Aggiungi connettore personalizzato**, dai un nome (per esempio
+   "Server radio") e incolla l'indirizzo. Nessuna password da mettere.
+
+L'indirizzo è come una chiave: non darlo a nessun altro. Se pensi che l'abbia visto qualcuno, premi **Cambia
+indirizzo**: quello vecchio smette subito di funzionare e in Claude va messo quello nuovo.
 
 ## 22. La musica sul server
 
