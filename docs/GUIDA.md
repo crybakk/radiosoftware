@@ -969,8 +969,9 @@ assicurati di avere il loro permesso.
 
 ### Voce sintetica
 
-Una voce gratuita legge i tuoi annunci, con l'ora, il brano e il programma inseriti da soli. Funziona senza
-internet; serve internet solo la prima volta, per scaricare la voce (circa 65 MB Paola, 30 MB Riccardo).
+Una voce sintetica legge i tuoi annunci, con l'ora, il brano e il programma inseriti da soli. Puoi scegliere una
+voce **Google** (la più naturale, in internet, vedi [Voce Google](#voce-google)) oppure Paola o Riccardo, gratuite e
+senza internet: serve internet solo la prima volta, per scaricare la voce (circa 65 MB Paola, 30 MB Riccardo).
 
 1. **Impostazioni** → **Voce sintetica**: scegli **Paola** (donna) o **Riccardo** (uomo, qualità più bassa) e, se
    serve, premi **Scarica … adesso**. Scrivi il **Nome della radio**. Regola **Velocità**, **Espressività**,
@@ -993,6 +994,43 @@ Jingle, quindi non va nel report SIAE.
 
 `{ora}` dice l'ora in cui l'annuncio **va in onda**, non quella in cui scatta l'evento: se l'evento aspetta la fine
 del brano in corso (o altri brani dell'evento vengono prima), la regia calcola quando partirà e dice quell'ora.
+
+### Voce Google
+
+Le voci **Google** (Kore, Aoede, Leda, Charon, Puck, …) sono molto più naturali ed espressive di Paola e Riccardo.
+Funzionano in internet e serve una **chiave di Google**, da creare una volta sola. Google le regala fino a
+1 milione di caratteri al mese: un annuncio come "Sono le 15 e 30. Su Radio Attiva…" ne usa circa 100, quindi
+gli annunci della radio restano gratis.
+
+Per risparmiare caratteri e internet (anche sul 4G dello studio) la regia e il server **tengono in archivio**:
+
+- ogni annuncio intero già detto (gli ultimi 500);
+- **ogni singola frase** già detta (le ultime 1000): in un annuncio nuovo si chiedono a Google solo le frasi nuove.
+  Per esempio "Su Radio Attiva Informazione" si chiede una volta sola, poi si riusa in tutti gli annunci.
+
+Se Google non risponde (internet assente, chiave sbagliata, limite raggiunto) l'annuncio si fa da solo con la
+**voce di riserva** (Paola, se non scegli altro): la radio non resta mai muta. Nella prova vedi un avviso ⚠ con il
+motivo.
+
+**Creare la chiave (una volta sola, circa 10 minuti):**
+
+1. Apri [console.cloud.google.com](https://console.cloud.google.com) ed entra con un account Google.
+2. In alto premi **Seleziona un progetto** → **Nuovo progetto**, chiamalo per esempio "Radio" e premi **Crea**.
+3. Menu ☰ → **Fatturazione**: collega un account di fatturazione. Google chiede una carta solo per la verifica;
+   con l'uso della radio non si paga niente. Se vuoi stare tranquillo, in **Budget e avvisi** metti un avviso
+   a 1 €.
+4. Nella barra di ricerca in alto scrivi **Cloud Text-to-Speech API**, aprila e premi **Abilita**.
+5. Menu ☰ → **API e servizi** → **Credenziali** → **Crea credenziali** → **Chiave API**. Copia la chiave
+   (comincia con `AIza…`). Consigliato: premi **Modifica chiave API** → **Limita chiave** → scegli solo
+   **Cloud Text-to-Speech API** → **Salva**.
+6. Regia: **Impostazioni** → **Voce sintetica** → scegli una voce **Google**, incolla la chiave in **Chiave
+   Google**, prova con **🎧 Ascolta in preascolto** e premi **Salva**.
+7. Server (se vuoi gli annunci del server con la voce Google): pannello **☰ → Annunci vocali**, scegli una voce
+   Google, incolla la stessa chiave e premi **Salva**. Dopo il salvataggio la chiave non si vede più nel pannello
+   (c'è scritto "chiave già inserita"); **Togli la chiave salvata** la cancella.
+
+Con le voci Google **Espressività** e **Variazione del ritmo** non servono e non si vedono; **Velocità**, **Pausa
+tra le frasi**, **Tono** e **Volume** funzionano come prima.
 
 ### Annunci vocali del server
 

@@ -313,3 +313,16 @@ describe('annunci a orario: il ritardo HLS che salta non fa perdere annunci (aud
     expect(s.waiting()).toBe(1)
   })
 })
+
+describe('chiave Google nel pannello', () => {
+  it('non torna mai al pannello e resta quella salvata se non se ne scrive una nuova', async () => {
+    const { publicConfig, withStoredKey, validateConfig } = await import('./annunciRadio.ts')
+    const cfg = validateConfig({ voice: { voice: 'google:Kore', googleKey: 'segreta' } as never, items: [] })
+    const pub = publicConfig(cfg)
+    expect(pub.voice.googleKey).toBe('')
+    expect(pub.googleKeySet).toBe(true)
+    expect(withStoredKey({ voice: 'google:Kore', googleKey: '' }, cfg.voice).googleKey).toBe('segreta')
+    expect(withStoredKey({ voice: 'google:Kore', googleKey: 'nuova' }, cfg.voice).googleKey).toBe('nuova')
+    expect(withStoredKey({ voice: 'google:Kore', clearGoogleKey: true }, cfg.voice)).toEqual({ voice: 'google:Kore', googleKey: '' })
+  })
+})

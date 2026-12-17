@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
-import { cleanVoice, DEFAULT_VOICE, fillTemplate, programContext, sentences, spokenTime, Synth, voiceFilter, voiceUrl, wav, type TtsEngine } from './sintesi.ts'
+import { cleanVoice, DEFAULT_VOICE, fillTemplate, GOOGLE_TTS_URL, googleError, programContext, readWav, sentences, spokenTime, Synth, voiceFilter, voiceUrl, wav, type TtsEngine } from './sintesi.ts'
 
 const ffmpeg = (createRequire(import.meta.url)('../../../node_modules/ffmpeg-static') as string) || 'ffmpeg'
 
@@ -229,5 +229,120 @@ describe('voce sintetica: usi sbagliati e guasti', () => {
     await expect(synth.installVoice('it_IT-paola-medium')).rejects.toThrow(/non trovata/)
     expect(synth.hasVoice('it_IT-paola-medium')).toBe(false)
     expect(readdirSync(dir)).toEqual([])
+  })
+})
+
+describe('voce Google (in internet) con la voce di riserva', () => {
+  /** Voce di riserva già "scaricata" (file finti). */
+  function withVoice(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'voce-g-'))
+    const d = join(dir, 'vits-piper-it_IT-paola-medium')
+    mkdirSync(join(d, 'espeak-ng-data'), { recursive: true })
+    writeFileSync(join(d, 'it_IT-paola-medium.onnx'), 'x')
+    writeFileSync(join(d, 'tokens.txt'), 'x')
+    return dir
+  }
+  const localCalls: string[] = []
+  const engine = async (): Promise<TtsEngine> => ({
+    sampleRate: 16000,
+    generate: async (text) => {
+      localCalls.push(text)
+      return new Float32Array(16000).fill(0.1)
+    }
+  })
+  const googleOk = (seen: { url: string; init?: RequestInit }[]) => async (url: string, init?: RequestInit) => {
+    seen.push({ url, init })
+    const audio = wav(new Float32Array(24000).map((_, i) => Math.sin(i / 8) * 0.3), 24000)
+    return new Response(JSON.stringify({ audioContent: audio.toString('base64') }), { status: 200 })
+  }
+
+  it('chiede a Google la voce giusta con la chiave nell\'intestazione, e riusa l\'annuncio pronto', async () => {
+    const dir = withVoice()
+    const seen: { url: string; init?: RequestInit }[] = []
+    const synth = new Synth({ voicesDir: dir, outDir: join(dir, 'out'), ffmpeg, engine, fetch: googleOk(seen) })
+    expect(synth.voices().find((v) => v.id === 'google:Kore')).toMatchObject({ cloud: true, installed: true })
+    const r = await synth.speak('Sono le 15 e 30. Su Radio Attiva!', { voice: 'google:Kore', googleKey: 'AIza-prova_1', speed: 1.1 })
+    expect(r.fallback).toBeUndefined()
+    expect(existsSync(r.file)).toBe(true)
+    expect(r.seconds).toBeGreaterThanOrEqual(1)
+    // una richiesta per frase
+    expect(seen).toHaveLength(2)
+    expect(seen[0].url).toBe(GOOGLE_TTS_URL)
+    expect(seen[0].url).not.toContain('AIza')
+    expect((seen[0].init?.headers as Record<string, string>)['X-Goog-Api-Key']).toBe('AIza-prova_1')
+    const body = JSON.parse(String(seen[0].init?.body))
+    expect(body).toEqual({
+      input: { text: 'Sono le 15 e 30.' },
+      voice: { languageCode: 'it-IT', name: 'it-IT-Chirp3-HD-Kore' },
+      audioConfig: { audioEncoding: 'LINEAR16', sampleRateHertz: 24000, speakingRate: 1.1 }
+    })
+    // stessa frase, anche con un'altra chiave: niente internet
+    const again = await synth.speak('Sono le 15 e 30. Su Radio Attiva!', { voice: 'google:Kore', googleKey: 'altra', speed: 1.1 })
+    expect(again.file).toBe(r.file)
+    expect(seen).toHaveLength(2)
+    // annuncio nuovo con una frase già detta: si chiede a Google solo quella nuova
+    await synth.speak('Sono le 16 in punto. Su Radio Attiva!', { voice: 'google:Kore', googleKey: 'AIza-prova_1', speed: 1.1 })
+    expect(seen).toHaveLength(3)
+    expect(JSON.parse(String(seen[2].init?.body)).input.text).toBe('Sono le 16 in punto.')
+    expect(localCalls).toEqual([])
+  })
+
+  it('Google non risponde o rifiuta: annuncio con la voce di riserva e motivo in parole semplici', async () => {
+    const dir = withVoice()
+    const logs: string[] = []
+    localCalls.length = 0
+    let mode: 'rete' | 'chiave' | 'ok' = 'rete'
+    const synth = new Synth({
+      voicesDir: dir,
+      outDir: join(dir, 'out'),
+      ffmpeg,
+      engine,
+      log: (s) => logs.push(s),
+      fetch: async (url, init) => {
+        if (mode === 'rete') throw new TypeError('fetch failed')
+        if (mode === 'chiave') return new Response('{"error":{"message":"API key not valid. Please pass a valid API key."}}', { status: 400 })
+        return googleOk([])(url, init)
+      }
+    })
+    const a = await synth.speak('Ciao a tutti.', { voice: 'google:Charon', googleKey: 'k' })
+    expect(a.fallback).toMatch(/manca internet.*riserva Paola/)
+    expect(localCalls).toEqual(['Ciao a tutti.'])
+    expect(logs.at(-1)).toMatch(/voce di riserva Paola/)
+    mode = 'chiave'
+    const b = await synth.speak('Ciao a tutti.', { voice: 'google:Charon', googleKey: 'k' })
+    expect(b.fallback).toMatch(/chiave Google non è valida/)
+    // la volta dopo, con Google che risponde, l'annuncio si rifà con Google (quello di riserva non resta per sempre)
+    mode = 'ok'
+    const c = await synth.speak('Ciao a tutti.', { voice: 'google:Charon', googleKey: 'k' })
+    expect(c.fallback).toBeUndefined()
+    expect(c.file).not.toBe(a.file)
+  })
+
+  it('senza chiave: subito la voce di riserva, senza chiamare Google', async () => {
+    const dir = withVoice()
+    let called = 0
+    const synth = new Synth({
+      voicesDir: dir,
+      outDir: join(dir, 'out'),
+      ffmpeg,
+      engine,
+      fetch: async () => {
+        called++
+        return new Response('', { status: 500 })
+      }
+    })
+    const r = await synth.speak('Prova.', { voice: 'google:Leda' })
+    expect(r.fallback).toMatch(/manca la chiave Google/)
+    expect(called).toBe(0)
+  })
+
+  it('impostazioni: chiave ripulita, riserva solo tra le voci sul computer, errori di Google in chiaro', () => {
+    expect(cleanVoice({ googleKey: ' AIza abc\n', fallbackVoice: 'google:Kore' })).toMatchObject({ googleKey: 'AIzaabc', fallbackVoice: 'it_IT-paola-medium' })
+    expect(cleanVoice({ voice: 'google:Puck' }).voice).toBe('google:Puck')
+    expect(() => voiceUrl('google:Kore')).toThrow()
+    expect(googleError(403, '{"error":{"status":"PERMISSION_DENIED","details":[{"reason":"SERVICE_DISABLED"}]}}')).toMatch(/Text-to-Speech API/)
+    expect(googleError(429, '')).toMatch(/limite/)
+    expect(readWav(wav(new Float32Array([0.5, -0.5]), 24000)).sampleRate).toBe(24000)
+    expect(() => readWav(Buffer.from('niente'))).toThrow()
   })
 })

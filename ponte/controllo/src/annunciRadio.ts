@@ -45,6 +45,25 @@ export function validateConfig(input: Partial<AnnounceConfig>): AnnounceConfig {
   return { voice: cleanVoice(input.voice), radio: String(input.radio ?? '').trim().slice(0, 100), items }
 }
 
+/**
+ * Impostazioni da mandare al pannello: la chiave di Google non si rimanda mai indietro (la vedrebbe chiunque apra
+ * il pannello), si dice solo se c'è.
+ */
+export function publicConfig(cfg: AnnounceConfig): AnnounceConfig & { googleKeySet: boolean } {
+  return { ...cfg, voice: { ...cfg.voice, googleKey: '' }, googleKeySet: !!cfg.voice.googleKey }
+}
+
+/**
+ * Voce arrivata dal pannello: se la chiave di Google è vuota resta quella salvata,
+ * a meno che si chieda di toglierla (clearGoogleKey).
+ */
+export function withStoredKey(input: unknown, stored: VoiceSettings): Partial<VoiceSettings> {
+  const v = (input && typeof input === 'object' ? input : {}) as Partial<VoiceSettings> & { clearGoogleKey?: boolean }
+  const { clearGoogleKey, ...rest } = v
+  if (clearGoogleKey) return { ...rest, googleKey: '' }
+  return { ...rest, googleKey: String(rest.googleKey ?? '').trim() || stored.googleKey }
+}
+
 /** Annunci da fare in questo minuto. */
 export function dueAt(items: ScheduledAnnounce[], now: Date): ScheduledAnnounce[] {
   const hh = String(now.getHours()).padStart(2, '0')

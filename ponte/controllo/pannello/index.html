@@ -566,6 +566,14 @@
           <div class="section-title">Voce</div>
           <label>Voce <select id="ann-voice"></select></label>
           <div class="row"><button class="small" id="ann-voice-get" type="button" hidden></button><span class="hint" id="ann-voice-msg"></span></div>
+          <div id="ann-google" hidden>
+            <p class="hint">Le voci Google sono molto più naturali ed espressive. Servono internet e una chiave di Google
+              (gratis per gli annunci della radio: vedi la guida, capitolo "Voce Google"). Ogni annuncio resta pronto: le frasi
+              che si ripetono non si richiedono più. Se Google non risponde si usa da sola la voce di riserva.</p>
+            <label>Chiave Google <input id="ann-gkey" type="password" autocomplete="off" spellcheck="false" maxlength="200" /></label>
+            <div class="row"><button class="small ghost" id="ann-gkey-clear" type="button" hidden>Togli la chiave salvata</button><span class="hint" id="ann-gkey-msg"></span></div>
+            <label>Voce di riserva (se Google non risponde) <select id="ann-fallback"></select></label>
+          </div>
           <label>Nome della radio (per {radio}) <input id="ann-radio" maxlength="100" /></label>
           <div id="ann-sliders"></div>
           <button class="small ghost" id="ann-reset" type="button">Valori normali</button>
