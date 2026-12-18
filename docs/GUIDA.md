@@ -1198,7 +1198,7 @@ giorno e la tabella **per programma**.
 **Chi sta ascoltando adesso.** Guardando la giornata di oggi, sotto i numeri c'è l'elenco di chi è collegato in
 questo momento, una riga per ascoltatore: **cosa** ascolta (la diretta o quale puntata), **da dove**, **con cosa**, da
 quale **flusso** e **da quanto**. In cima trovi quanti ascoltano su ogni flusso: il player del sito o dell'app (con la
-qualità: 64, 128 o 192 kbit/s), l'indirizzo MP3, l'Icecast secondario e le puntate. Per chi usa l'indirizzo MP3 la
+qualità: 64 o 128 kbit/s), l'indirizzo MP3, l'Icecast secondario e le puntate. Per chi usa l'indirizzo MP3 la
 città compare solo quando smette di ascoltare.
 
 **Chi ascolta.** Sotto ci sono i dettagli del periodo:
@@ -1444,7 +1444,7 @@ definitivo come **Dominio** e svuota l'**Indirizzo di ascolto per gli ospiti**.
   lettori senza https: `http://<dominio>:8000/radio.mp3`.
 - Titolo in onda e numero di ascoltatori: `https://<dominio>/status-json.xsl`.
 - **Flusso HLS**: `https://<dominio>/hls/<stazione>/live.m3u8` (lo stesso indirizzo che usava AzuraCast; `<stazione>`
-  è il nome breve della radio, va bene anche `1`). Ha tre qualità AAC (64, 128 e 192 kbit/s) e il lettore sceglie
+  è il nome breve della radio, va bene anche `1`). Ha due qualità AAC (64 e 128 kbit/s) e il lettore sceglie
   da solo quella adatta alla rete: utile soprattutto per chi ascolta dal telefono in auto. Arriva circa 15-20
   secondi dopo la diretta. Il player pubblico usa l'HLS e, se non parte, passa da solo all'MP3; quando premi ▶
   il pulsante gira finché l'audio non parte. Gli ascoltatori HLS sono contati insieme a quelli dell'Icecast

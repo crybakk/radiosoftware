@@ -574,7 +574,8 @@ output.harbor(
 )
 
 # --- flusso HLS (scelte di cristian, 17/11/2026) ---
-# Tre qualità AAC (64, 128 e 192 kbit/s): il lettore sceglie da solo in base alla rete. Pezzi da
+# Due qualità AAC (64 e 128 kbit/s; la 192 tolta il 18/12/2026 su richiesta di cristian, che limita la
+# banda verso gli ascoltatori): il lettore sceglie da solo in base alla rete. Pezzi da
 # 6 secondi. I file stanno in memoria (volume tmpfs "hls"): Caddy manda i pezzi, il controllo le playlist
 # (così conta gli ascoltatori). Indirizzo come AzuraCast: https://DOMINIO/hls/<stazione>/live.m3u8
 hls_cartella = env("HLS_CARTELLA", "/hls")
@@ -585,7 +586,6 @@ then
 else
   hls_aac_64 = %ffmpeg(format = "mpegts", %audio(codec = "aac", samplerate = 44100, channels = 2, b = "64k"))
   hls_aac_128 = %ffmpeg(format = "mpegts", %audio(codec = "aac", samplerate = 44100, channels = 2, b = "128k"))
-  hls_aac_192 = %ffmpeg(format = "mpegts", %audio(codec = "aac", samplerate = 44100, channels = 2, b = "192k"))
   output.file.hls(
     id="hls",
     playlist="live.m3u8",
@@ -596,8 +596,7 @@ else
     hls_cartella,
     [
       ("aac_lofi", hls_aac_64.{bandwidth=72000, codecs="mp4a.40.2"}),
-      ("aac_midfi", hls_aac_128.{bandwidth=140000, codecs="mp4a.40.2"}),
-      ("aac_hifi", hls_aac_192.{bandwidth=208000, codecs="mp4a.40.2"})
+      ("aac_midfi", hls_aac_128.{bandwidth=140000, codecs="mp4a.40.2"})
     ],
     segnale_sicuro
   )

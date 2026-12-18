@@ -1,6 +1,6 @@
 /**
- * Flusso HLS (scelte di cristian, 17/11/2026): Liquidsoap scrive in memoria tre qualità AAC (64, 128 e
- * 192 kbit/s) a pezzi da 6 secondi. Gli indirizzi sono quelli di AzuraCast: /hls/<stazione>/live.m3u8.
+ * Flusso HLS (scelte di cristian, 17/11/2026): Liquidsoap scrive in memoria due qualità AAC (64 e
+ * 128 kbit/s; la 192 tolta il 18/12/2026) a pezzi da 6 secondi. Gli indirizzi sono quelli di AzuraCast: /hls/<stazione>/live.m3u8.
  * Caddy manda i pezzi audio (.ts); le playlist passano da qui, così si contano gli ascoltatori: chi chiede
  * la playlist di una qualità la richiede ogni pochi secondi finché ascolta.
  */
