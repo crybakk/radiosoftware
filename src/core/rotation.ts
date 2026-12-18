@@ -1,5 +1,5 @@
 import { keysCompatible, MIN_GRID_CONFIDENCE } from './djAnalysis'
-import { tempoRatio } from './djMix'
+import { isBreak, tempoRatio } from './djMix'
 import type { Track } from './types'
 
 /** Preferenze "morbide": se nessun brano le rispetta tutte si rinuncia prima alla più debole. */
@@ -150,3 +150,32 @@ export function airTime(t: Track): number {
   const end = t.mixPoint > t.cueIn ? t.mixPoint : t.cueOut > t.cueIn ? t.cueOut : t.duration
   return Math.max(1, end - t.cueIn)
 }
+
+/** Sovrapposizione minima tra due canzoni nei cambi automatici (secondi). */
+export const MIN_MUSIC_OVERLAP_SECONDS = 4
+
+/** Fine dell'audio utile del brano (secondi nel file). */
+export function endPoint(t: Track): number {
+  return t.cueOut > t.cueIn ? t.cueOut : t.duration
+}
+
+/**
+ * Dove parte il brano successivo (secondi nel file di `t`), con le stesse regole della regia: le canzoni si
+ * sovrappongono sempre almeno MIN_MUSIC_OVERLAP_SECONDS; jingle, spot e annunci invece entrano a brano finito e il
+ * brano dopo aspetta la loro fine. `next` assente = si suppone un'altra canzone.
+ */
+export function changePoint(t: Track, next?: Pick<Track, 'kind'>): number {
+  const end = endPoint(t)
+  if (isBreak(t) || (next && isBreak(next))) return end
+  const at = t.mixPoint > t.cueIn ? t.mixPoint : end
+  if (t.kind !== 'music') return at
+  return Math.max(t.cueIn, Math.min(at, end - MIN_MUSIC_OVERLAP_SECONDS))
+}
+
+/** Secondi da quando parte `t` a quando parte il brano dopo (vedi changePoint). */
+export function changeSeconds(t: Track, next?: Pick<Track, 'kind'>): number {
+  return Math.max(1, changePoint(t, next) - t.cueIn)
+}
+
+/** Brano che finisce del tutto prima di un jingle o di un annuncio: tutta la sua durata utile. */
+export const BREAK_NEXT: Pick<Track, 'kind'> = { kind: 'jingle' }

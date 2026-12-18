@@ -1,5 +1,5 @@
 import type { RadioDb } from './db'
-import { airTime, DEFAULT_ENERGY_JUMP, pickJingle, pickMusic, sameTempo, type RotationRules } from './rotation'
+import { BREAK_NEXT, changeSeconds, DEFAULT_ENERGY_JUMP, pickJingle, pickMusic, sameTempo, type RotationRules } from './rotation'
 import { inCategory } from './categories'
 import type { RotationProfile, Track } from './types'
 
@@ -44,12 +44,11 @@ export const FIT_WINDOW_SECONDS = 15 * 60
  * oppure lasciano abbastanza spazio per altri brani. Se nessuno va bene, i più vicini come lunghezza.
  */
 export function fitToTime(music: Track[], remaining: number): Track[] {
-  const fits = music.filter((t) => {
-    const gap = remaining - airTime(t)
-    return Math.abs(gap) <= FIT_TOLERANCE_SECONDS || gap >= FIT_ROOM_SECONDS
-  })
+  // il brano prima dell'annuncio suona fino alla sua fine (l'annuncio non si mixa): conta tutta la durata utile
+  const miss = (t: Track): number => Math.abs(remaining - changeSeconds(t, BREAK_NEXT))
+  const fits = music.filter((t) => miss(t) <= FIT_TOLERANCE_SECONDS || remaining - changeSeconds(t) >= FIT_ROOM_SECONDS)
   if (fits.length) return fits
-  return [...music].sort((a, b) => Math.abs(remaining - airTime(a)) - Math.abs(remaining - airTime(b))).slice(0, 20)
+  return [...music].sort((a, b) => miss(a) - miss(b)).slice(0, 20)
 }
 
 /** Riempie la coda automatica: musica con separazioni + un jingle ogni N brani. */
@@ -73,8 +72,12 @@ export class RotationService {
     return min + Math.floor(this.random() * (max - min + 1))
   }
 
-  /** `endBy`: ora del prossimo annuncio a orario; i brani si scelgono perché uno finisca lì (senza sfumare). */
-  fill(upcoming: { track: Track; at: Date }[], count: number, endBy?: Date | null): Track[] {
+  /**
+   * `endBy`: ora del prossimo annuncio a orario; i brani si scelgono perché uno finisca lì (senza sfumare).
+   * `from`: quando partirà il primo brano scelto (fine della coda, secondo la regia); assente = lo si stima da
+   * `upcoming` (orari di partenza dei brani in coda), o adesso se la coda è vuota.
+   */
+  fill(upcoming: { track: Track; at: Date }[], count: number, endBy?: Date | null, from?: Date | null): Track[] {
     const s = this.db.getSettings()
     const profile = s.rotationProfile
     const rules: RotationRules = {
@@ -87,7 +90,16 @@ export class RotationService {
     const lookback = Math.max(rules.artistSeparationMinutes, rules.titleSeparationMinutes)
     const recent = this.db.recentPlays(new Date(this.now().getTime() - lookback * 60_000))
     const planned = [...upcoming]
-    let at = planned.length ? planned[planned.length - 1].at : this.now()
+    // Partenza del prossimo brano scelto. Prima qui c'era la PARTENZA dell'ultimo brano in coda (non la sua fine):
+    // la rotazione sbagliava di un brano intero e gli annunci a orario finivano alle .01-.03 (18/12/2026).
+    const tail = planned.length ? planned[planned.length - 1] : null
+    let at = from ?? (tail ? new Date(tail.at.getTime() + changeSeconds(tail.track) * 1000) : this.now())
+    /** Brano prima di quello da scegliere (in coda o già scelto): se è una canzone e dopo viene un jingle, suona fino in fondo. */
+    let before: Track | null = tail?.track ?? null
+    const startFor = (next: Track): Date =>
+      before && changeSeconds(before, next) !== changeSeconds(before)
+        ? new Date(at.getTime() + (changeSeconds(before, next) - changeSeconds(before)) * 1000)
+        : at
     const out: Track[] = []
     // ultimo brano di musica (in coda, oppure l'ultimo andato in onda): serve per BPM, tonalità ed energia
     let prev: Track | null = [...planned].reverse().find((p) => p.track.kind === 'music')?.track ?? null
@@ -110,7 +122,7 @@ export class RotationService {
         next = pickJingle(jingles, this.lastJingleId)
         // vicino all'annuncio il jingle non deve lasciare un buco troppo corto per un brano: aspetta dopo l'annuncio
         if (next && fitting) {
-          const gap = remaining - airTime(next)
+          const gap = remaining - (startFor(next).getTime() - at.getTime()) / 1000 - changeSeconds(next)
           if (gap > FIT_TOLERANCE_SECONDS && gap < FIT_ROOM_SECONDS) next = null
         }
         if (next) {
@@ -142,9 +154,11 @@ export class RotationService {
         }
       }
       if (!next) break
+      const start = startFor(next)
       out.push(next)
-      planned.push({ track: next, at })
-      at = new Date(at.getTime() + airTime(next) * 1000)
+      planned.push({ track: next, at: start })
+      before = next
+      at = new Date(start.getTime() + changeSeconds(next) * 1000)
     }
     return out
   }

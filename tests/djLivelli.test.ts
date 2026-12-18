@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planExit, planMix, planTransition, type MixPlan } from '../src/core/djMix'
+import { planMix, planTransition, type MixPlan } from '../src/core/djMix'
 import type { DjAnalysis } from '../src/core/djAnalysis'
 import { genreFamily, genresCompatible } from '../src/core/genreFamily'
 import type { Track } from '../src/core/types'
@@ -89,18 +89,15 @@ describe('generi lontani', () => {
 })
 
 describe('jingle e spot', () => {
-  it('mai a tempo; ogni tanto il brano esce con un effetto e il jingle parte dopo, senza sovrapporsi', () => {
+  it('mai mixati né con effetti d\'uscita (niente eco "a loop" prima del jingle, 18/12/2026): il brano finisce e poi parte', () => {
     const jingle = makeTrack({ kind: 'jingle', cueIn: 0, cueOut: 8, duration: 8 })
-    expect(planTransition(djTrack(), jingle, { sinceShowy: 0 }).ok).toBe(false)
-    const d = planTransition(djTrack(), jingle, { sinceShowy: 10 })
-    expect(d.ok).toBe(true)
-    const plan = (d as { plan: MixPlan }).plan
-    expect(['echo', 'reverb', 'brake']).toContain(plan.style)
-    expect(plan.bIn).toBeGreaterThanOrEqual(plan.seconds)
-    expect(planTransition(djTrack(), jingle, { sinceShowy: 10, force: 'blend' }).ok).toBe(false)
+    for (const level of ['dj', 'remix'] as const) {
+      for (const sinceShowy of [0, 10]) expect(planTransition(djTrack(), jingle, { sinceShowy, level }).ok).toBe(false)
+    }
+    // nemmeno se in regia si sceglie un passaggio a mano
+    for (const force of ['blend', 'echo', 'brake', 'reverb'] as const) expect(planTransition(djTrack(), jingle, { sinceShowy: 10, force }).ok).toBe(false)
     const spot = makeTrack({ kind: 'spot', cueIn: 0, cueOut: 30, duration: 30 })
-    const e = planExit(djTrack(), spot, 'echo')
-    expect(e.ok && e.plan.bIn >= e.plan.seconds).toBe(true)
+    expect(planTransition(djTrack(), spot, { sinceShowy: 10, level: 'remix' }).ok).toBe(false)
   })
 
   it('morbido e conservativo: niente effetti prima dei jingle', () => {

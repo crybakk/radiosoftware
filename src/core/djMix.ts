@@ -502,8 +502,10 @@ export function planTransition(a: Track, b: Track, ctx: TransitionContext = {}):
   const level = ctx.level ?? DEFAULT_DJ_LEVEL
   const levelStyles: MixStyle[] = level === 'conservativo' ? [] : level === 'morbido' ? ['blend', 'filter'] : ALL_MIX_STYLES
   const allowed = (ctx.allowed ?? ALL_MIX_STYLES).filter((s) => levelStyles.includes(s))
+  // Jingle, spot e annunci: il brano prima suona fino alla sua fine, senza effetti d'uscita. Prima ogni tanto usciva
+  // con eco, riverbero o frenata e l'eco ripeteva l'ultimo battito come uno strano loop (18/12/2026).
+  if (isBreak(b)) return { ok: false, reason: `${b.kind === 'spot' ? 'spot' : 'jingle'}: parte a brano finito` }
   if (ctx.force) {
-    if (isBreak(b) && SYNCED.includes(ctx.force)) return { ok: false, reason: `${mixStyleLabel(ctx.force)} non possibile: jingle e spot non si mixano` }
     const d = planStyle(a, b, ctx.force, maxStretch, level)
     return d.ok ? d : { ok: false, reason: `${mixStyleLabel(ctx.force)} non possibile: ${d.reason}` }
   }
@@ -511,19 +513,6 @@ export function planTransition(a: Track, b: Track, ctx: TransitionContext = {}):
   if (!allowed.length) return { ok: false, reason: 'nessun passaggio permesso nelle impostazioni' }
   const every = level === 'remix' ? 2 : SHOWY_EVERY
   const showyOk = (ctx.sinceShowy ?? every) >= every - 1
-  if (isBreak(b)) {
-    // jingle e spot: mai a tempo; ogni tanto il brano esce con un effetto e il jingle parte subito dopo
-    const kind = b.kind === 'spot' ? 'spot' : 'jingle'
-    if (!showyOk) return { ok: false, reason: `${kind}: parte a brano finito` }
-    const ea = a.dj?.energy || 0
-    const wanted: MixStyle[] = ea >= 7 ? ['echo', 'brake', 'reverb'] : ['reverb', 'echo', 'brake']
-    for (const s of ctx.last === wanted[0] ? [...wanted.slice(1), wanted[0]] : wanted) {
-      if (!allowed.includes(s)) continue
-      const d = planStyle(a, b, s, maxStretch, level)
-      if (d.ok) return d
-    }
-    return { ok: false, reason: `${kind}: parte a brano finito` }
-  }
   const synced = planMix(a, b, maxStretch, level)
   const ea = a.dj?.energy || 0
   const eb = b.dj?.energy || 0

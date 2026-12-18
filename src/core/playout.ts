@@ -1,6 +1,8 @@
 import { DEFAULT_MAX_STRETCH, describePlan, isBreak, isShowy, planTransition, type DjLevel, type MixDecision, type MixPlan, type MixStyle } from './djMix'
 import { dueEvents, isPunctual, nextOccurrences } from './events'
-import { airTime } from './rotation'
+import { BREAK_NEXT, changePoint, changeSeconds, endPoint as trackEnd, MIN_MUSIC_OVERLAP_SECONDS } from './rotation'
+
+export { MIN_MUSIC_OVERLAP_SECONDS }
 import { gainForTrack, type QueueItem, type ScheduledEvent, type Track } from './types'
 
 /** Un lettore audio che suona un singolo brano. */
@@ -35,9 +37,6 @@ export const DJ_LEAD_SECONDS = 8
  * e si fa subito il cambio normale (mai oltre 1,5 secondi prima della fine del brano che esce).
  */
 export const DJ_LATE_SECONDS = 2
-
-/** Sovrapposizione minima tra due canzoni nei cambi automatici (secondi). */
-export const MIN_MUSIC_OVERLAP_SECONDS = 4
 
 /**
  * Tempo massimo perché un brano parta davvero (secondi, in più dell'anticipo del Mix DJ). Oltre si lascia perdere e si
@@ -76,8 +75,11 @@ export function djLeadSeconds(plan: MixPlan): number {
 
 /** Servizi esterni al motore: database, rotazione, registro. */
 export interface PlayoutHost {
-  /** Restituisce `count` brani da accodare in automatico, dati i brani già in coda e il loro orario stimato. */
-  fillQueue(upcoming: { track: Track; at: Date }[], count: number, endBy?: Date): Promise<Track[]>
+  /**
+   * Restituisce `count` brani da accodare in automatico, dati i brani già in coda e il loro orario stimato di
+   * partenza; `from` = quando partirà il primo brano da scegliere (fine della coda).
+   */
+  fillQueue(upcoming: { track: Track; at: Date }[], count: number, endBy?: Date, from?: Date): Promise<Track[]>
   logStart(track: Track, at: Date): Promise<number>
   logEnd(logId: number, at: Date, playedSeconds: number): Promise<void>
   /**
@@ -98,6 +100,15 @@ export interface PlayoutHost {
 export const PREPARE_AHEAD_SECONDS = 60
 /** Annuncio a orario: entra in anticipo (alla fine del brano in onda) se il brano finisce entro questi secondi dall'ora. */
 export const PUNCTUAL_EARLY_SECONDS = 60
+/**
+ * Annuncio a orario: si prepara (voce sintetica) quando mancano questi secondi al cambio dopo cui andrà in onda,
+ * così è pronto in tempo anche se la voce ci mette un po' (Google su 4G).
+ */
+export const PUNCTUAL_PREPARE_SECONDS = 90
+/** Da quanti secondi prima dell'annuncio a orario la regia controlla che la coda arrivi all'ora con un cambio. */
+export const REFIT_WINDOW_SECONDS = 15 * 60
+/** Il cambio con cui entra l'annuncio può cadere fino a questi secondi dall'ora. */
+export const REFIT_TOLERANCE_SECONDS = 20
 /** La rotazione sceglie i brani per arrivare all'ora dell'annuncio quando mancano meno di questi secondi. */
 export const PUNCTUAL_FILL_HORIZON_SECONDS = 45 * 60
 
@@ -226,6 +237,8 @@ export class PlayoutEngine {
   /** Jingle della cartwall che stanno caricando. */
   private cartsStarting = new Set<string>()
   private filling = false
+  /** Annunci a orario che si stanno preparando (voce sintetica). */
+  private punctualPreparing = 0
   /** Cresce a ogni cambio di rotazione: un riempimento partito prima non mette in coda brani della fascia vecchia. */
   private fillGeneration = 0
   /** Prossimo annuncio a orario (undefined = da ricalcolare) e quando è stato cercato. */
@@ -428,20 +441,28 @@ export class PlayoutEngine {
       void this.runEvent(event, now)
     }
 
-    // 1a. annuncio a orario: se il brano in onda finisce poco prima dell'ora (la rotazione ha scelto i brani per
-    // arrivarci), l'annuncio entra alla sua fine invece di aspettare tutto il brano dopo
+    // 1a. annuncio a orario: entra al cambio di brano più vicino all'ora (al massimo un minuto prima). Si prepara
+    // (voce sintetica) un minuto e mezzo prima di quel cambio, così è in coda in tempo e non scivola dopo il brano seguente.
     const np = this.nextPunctual(now)
     if (np && this.mode === 'auto') {
       const left = (np.at.getTime() - now.getTime()) / 1000
       const key = `${np.event.id}@${np.at.getTime()}`
       const cur = this.current()
-      const change = cur ? this.secondsToChange(cur) : Infinity
-      // se anche il brano dopo finisce prima dell'ora (o quasi), l'annuncio va dopo quello, non adesso
-      const nextEnds = this.queue[0] ? change + airTime(this.queue[0].track) : Infinity
-      if (cur && left > 0 && left <= PUNCTUAL_EARLY_SECONDS && !this.firedEvents.has(key) && change < left && left - change < nextEnds - left) {
-        this.firedEvents.set(key, np.at.getTime())
-        void this.runEvent(np.event, now)
+      if (cur && left > 0 && !this.firedEvents.has(key)) {
+        // il prossimo è l'annuncio: il brano in onda suona fino alla fine (gli annunci non si mixano)
+        const change = this.secondsToChange(cur, BREAK_NEXT)
+        // se anche il brano dopo finisce prima dell'ora (o più vicino all'ora), l'annuncio va dopo quello
+        const nextEnds = this.queue[0] ? change + changeSeconds(this.queue[0].track, BREAK_NEXT) : Infinity
+        // un jingle corto in testa alla coda: l'annuncio va prima di lui (se aspettasse la sua fine non ci sarebbe
+        // il tempo di preparare la voce e partirebbe la canzone dopo)
+        const shortBreak = !!this.queue[0] && isBreak(this.queue[0].track) && nextEnds - change < PUNCTUAL_PREPARE_SECONDS
+        if (change <= PUNCTUAL_PREPARE_SECONDS && left - change <= PUNCTUAL_EARLY_SECONDS && (shortBreak || Math.abs(left - change) < Math.abs(nextEnds - left))) {
+          this.firedEvents.set(key, np.at.getTime())
+          void this.runEvent(np.event, now)
+        }
       }
+      // la coda arriva all'ora con un cambio vicino? se no si rifà (una volta per brano in onda)
+      if (cur && left > 0 && left <= REFIT_WINDOW_SECONDS && !this.firedEvents.has(key)) this.refitForPunctual(cur, np.at)
     }
 
     // 1b. tolleranza scaduta: l'evento in testa alla coda non aspetta oltre
@@ -455,7 +476,9 @@ export class PlayoutEngine {
     // 2. passaggio al brano successivo al punto di mix
     const cur = this.current()
     // Un brano di durata sconosciuta (non analizzato) passa al successivo solo quando finisce davvero.
-    if (cur && !cur.mixTriggered && !cur.fading && this.knownLength(cur.item.track)) {
+    // Mentre si prepara un annuncio a orario il brano in onda non lascia il posto al successivo (né con il Mix DJ):
+    // l'annuncio entra appena pronto, alla fine del brano, invece che dopo la canzone seguente.
+    if (cur && !cur.mixTriggered && !cur.fading && this.knownLength(cur.item.track) && !this.punctualPreparing) {
       const pos = cur.player.position()
       const dj = this.djPlan(cur)
       if (dj?.ok && pos >= dj.plan.aStart - djLeadSeconds(dj.plan)) {
@@ -503,10 +526,10 @@ export class PlayoutEngine {
       this.filling = true
       const generation = this.fillGeneration
       try {
-        const etas = this.etas()
+        const etas = this.etasAndEnd()
         const upcoming = this.queue.map((q, i) => ({ track: q.track, at: etas[i] }))
         const tracks = await withTimeout(
-          this.host.fillQueue(upcoming, this.options.autoQueueLength - this.queue.length, this.fillEndBy(now)),
+          this.host.fillQueue(upcoming, this.options.autoQueueLength - this.queue.length, this.fillEndBy(now), etas[etas.length - 1]),
           HOST_LIMIT_SECONDS * 1000,
           'scelta dei brani da accodare'
         )
@@ -568,6 +591,13 @@ export class PlayoutEngine {
     const run = this.eventChain.then(() => this.applyEvent(event, now, cancelled))
     // un evento non riuscito non deve bloccare quelli dopo
     this.eventChain = run.catch(() => undefined)
+    if (isPunctual(event)) {
+      this.punctualPreparing++
+      const done = (): void => {
+        this.punctualPreparing--
+      }
+      run.then(done, done)
+    }
     return run
   }
 
@@ -827,11 +857,7 @@ export class PlayoutEngine {
    * Jingle e spot invece non si sovrappongono mai: entrano a brano finito e il brano dopo aspetta la loro fine.
    */
   private mixPoint(t: Track, next?: Track): number {
-    const end = this.endPoint(t)
-    if (isBreak(t) || (next && isBreak(next))) return end
-    const at = t.mixPoint > t.cueIn ? t.mixPoint : end
-    if (t.kind !== 'music') return at
-    return Math.max(t.cueIn, Math.min(at, end - MIN_MUSIC_OVERLAP_SECONDS))
+    return changePoint(t, next)
   }
 
   /** Falso per i brani di cui non si conosce la fine (durata 0, non ancora analizzati). */
@@ -840,8 +866,7 @@ export class PlayoutEngine {
   }
 
   private endPoint(t: Track): number {
-    if (t.cueOut > t.cueIn) return t.cueOut
-    return t.duration
+    return trackEnd(t)
   }
 
   /** Orario stimato di partenza di ogni brano in coda. */
@@ -854,14 +879,18 @@ export class PlayoutEngine {
     const now = this.now().getTime()
     const cur = this.current()
     let t = now
+    /** Con il Mix DJ il primo brano in coda entra dal suo primo "uno" (bStart), dopo `bIn` secondi: finisce prima o dopo. */
+    let djShift = 0
     if (cur) {
       const dj = cur.mixTriggered ? null : this.djPlan(cur)
       const at = dj?.ok ? dj.plan.aStart : this.mixPoint(cur.item.track, this.queue[0]?.track)
       t += Math.max(0, at - cur.player.position()) * 1000
+      if (dj?.ok && this.queue[0]) djShift = (dj.plan.bIn - Math.max(0, dj.plan.bStart - this.queue[0].track.cueIn)) * 1000
     }
-    const out = this.queue.map((q) => {
+    const out = this.queue.map((q, i) => {
       const at = new Date(t)
-      t += airTime(q.track) * 1000
+      // stesse regole dei cambi veri: sovrapposizione minima tra canzoni, jingle e annunci a brano finito
+      t += changeSeconds(q.track, this.queue[i + 1]?.track) * 1000 + (i === 0 ? djShift : 0)
       return at
     })
     out.push(new Date(t))
@@ -930,11 +959,51 @@ export class PlayoutEngine {
   }
 
   /** Secondi da adesso al cambio con il prossimo brano (Mix DJ o punto di mix). */
-  private secondsToChange(cur: Slot): number {
+  private secondsToChange(cur: Slot, next?: Pick<Track, 'kind'>): number {
     if (cur.mixTriggered) return 0
+    if (next) return Math.max(0, this.mixPoint(cur.item.track, next as Track) - cur.player.position())
     const dj = this.djPlan(cur)
     const at = dj?.ok ? dj.plan.aStart - djLeadSeconds(dj.plan) : this.mixPoint(cur.item.track, this.queue[0]?.track)
     return Math.max(0, at - cur.player.position())
+  }
+
+  /** Brano in onda per cui la coda è già stata rifatta per l'annuncio a orario. */
+  private refitFor: string | null = null
+
+  /**
+   * Annuncio a orario vicino: se secondo gli orari stimati nessun cambio di brano cade vicino all'ora (un brano della
+   * coda la scavalca), si tolgono i brani automatici da quello in poi e la rotazione li risceglie della lunghezza
+   * giusta. Si fa una volta per brano in onda: a ogni cambio gli orari sono più precisi (Mix DJ, sfumature).
+   */
+  private refitForPunctual(cur: Slot, at: Date): void {
+    if (this.refitFor === cur.item.uid || this.filling) return
+    const hour = at.getTime()
+    const tol = REFIT_TOLERANCE_SECONDS * 1000
+    const times = this.etasAndEnd()
+    // orario di fine di ogni elemento se dopo venisse l'annuncio (a brano finito)
+    const cutAt = (i: number): number =>
+      i < 0
+        ? this.now().getTime() + this.secondsToChange(cur, BREAK_NEXT) * 1000
+        : times[i + 1].getTime() + (changeSeconds(this.queue[i].track, BREAK_NEXT) - changeSeconds(this.queue[i].track, this.queue[i + 1]?.track)) * 1000
+    const early = PUNCTUAL_EARLY_SECONDS * 1000
+    // un cambio buono c'è già (o la coda non arriva ancora all'ora: la rotazione sceglierà i brani giusti)
+    for (let i = -1; i < this.queue.length; i++) {
+      const end = cutAt(i)
+      if (end >= hour - early && end <= hour + tol) return
+      if (end > hour + tol) {
+        if (i < 0) return // è il brano in onda a scavalcare l'ora: senza sfumarlo non si può fare altro
+        // il primo brano della coda già pronto in memoria resta se il cambio è vicino
+        const keepFirst = i === 0 && this.secondsToChange(cur) <= PREPARE_AHEAD_SECONDS
+        const from = keepFirst ? 1 : i
+        const drop = this.queue.slice(from).filter((q) => q.origin === 'auto')
+        this.refitFor = cur.item.uid
+        if (!drop.length) return
+        const gone = new Set(drop.map((q) => q.uid))
+        this.queue = this.queue.filter((q) => !gone.has(q.uid))
+        this.fillGeneration++
+        return
+      }
+    }
   }
 
   private warn(text: string): void {

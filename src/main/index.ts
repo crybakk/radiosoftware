@@ -604,14 +604,21 @@ if (primary) app.whenReady().then(async () => {
   })
 
   // rotazione e registro
-  handle('fillQueue', (upcoming: { trackId: number; at: string }[], count: number, endBy?: string | null) => {
+  handle('fillQueue', (upcoming: { trackId: number; at: string }[], count: number, endBy?: string | null, from?: string | null) => {
     const tracks = new Map(db.getTracks(upcoming.map((u) => u.trackId)).map((t) => [t.id, t]))
     const planned = upcoming
       .filter((u) => tracks.has(u.trackId))
       .map((u) => ({ track: tracks.get(u.trackId)!, at: new Date(u.at) }))
     // i candidati della rotazione non hanno gli "uno" delle battute (servono al Mix DJ): si rileggono i brani scelti
     const end = endBy ? new Date(endBy) : null
-    const picked = rotation.fill(planned, count, end && Number.isFinite(end.getTime()) ? end : null)
+    // da quando parte il primo brano scelto: lo sa la regia (conta anche annunci e notiziari in coda, che non sono in libreria)
+    const start = from ? new Date(from) : null
+    const picked = rotation.fill(
+      planned,
+      count,
+      end && Number.isFinite(end.getTime()) ? end : null,
+      start && Number.isFinite(start.getTime()) ? start : null
+    )
     const full = new Map(db.getTracks(picked.filter((t) => t.id > 0).map((t) => t.id)).map((t) => [t.id, t]))
     return picked.map((t) => full.get(t.id) ?? t)
   })
