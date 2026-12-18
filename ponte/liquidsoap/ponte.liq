@@ -469,6 +469,25 @@ stereotool_preset = "#{stereotool_cartella}/preset.sts"
 stereotool_chiave = env("STEREOTOOL_CHIAVE", "")
 # "spento", "attivo" oppure il motivo per cui non è partito (letto dal controllo con /stato)
 stereotool_stato = ref("spento")
+# Pagina web di Stereo Tool, aperta dal pannello (☰ → Impostazioni server → Apri Stereo Tool, richiesta di cristian del
+# 18/12/2026). La libreria la accende solo se la sezione [Stereo Tool Configuration] sta nel preset che riceve, quindi
+# si aggiunge al preset caricato (togliendo quella che il preset avesse già). Porta 8080 solo nella rete interna di
+# Docker (non pubblicata): ci arriva il controllo, che la passa solo agli utenti con la funzione Impostazioni.
+# Le regolazioni fatte nella pagina si sentono subito; "Save current settings as preset..." le scrive in
+# ~/.libStereoTool.so.presets (= ./stereotool/da-stereotool), da dove il controllo le mette in uso da solo.
+stereotool_pagina = "[Stereo Tool Configuration]\nEnable web interface=1\nWhitelist=/0\nPort=8080\n"
+def stereotool_preset_con_pagina() =
+  try
+    testo = file.contents(stereotool_preset)
+    testo = r/\[Stereo Tool Configuration\][^\[]*/g.replace(fun (_) -> "", testo)
+    f = "/tmp/stereotool-preset.sts"
+    file.write(data="#{testo}\n#{stereotool_pagina}", f)
+    f
+  catch err do
+    log.important("Stereo Tool: pagina web non disponibile (#{err.message}), uso il preset così com'è")
+    stereotool_preset
+  end
+end
 def processa(s) =
   if
     processing != "stereotool"
@@ -490,7 +509,7 @@ def processa(s) =
         stereotool(
           library_file=stereotool_libreria,
           license_key=(stereotool_chiave == "" ? null() : stereotool_chiave),
-          preset=stereotool_preset,
+          preset=stereotool_preset_con_pagina(),
           s
         )
       if not st.valid_license() then

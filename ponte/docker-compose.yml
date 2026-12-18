@@ -59,6 +59,10 @@ services:
       - hls:/hls
       # libreria di Stereo Tool (scaricata da riavvia.sh) e preset caricato dal pannello
       - ./stereotool:/stereotool:ro
+      # preset salvati nella pagina di Stereo Tool aperta dal pannello: la libreria li scrive nella cartella di casa
+      # di Liquidsoap, il controllo li prende da ./stereotool/da-stereotool. La pagina (porta 8080) resta nella rete
+      # interna: non va pubblicata, ci arriva solo il controllo.
+      - ./stereotool/da-stereotool:/var/cache/liquidsoap/.libStereoTool.so.presets
       # libreria musicale del server: diretta autonoma e musica di riserva
       - ./musica:/musica:ro
     ports:

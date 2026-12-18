@@ -97,6 +97,7 @@ import { buildExcel, buildPdf, fileName, type ExportData } from './esportaAscolt
 import { Positions } from './posizione.ts'
 import { isBot } from './bot.ts'
 import { MAX_PRESET_BYTES, StereoTool } from './stereotool.ts'
+import { eStereoTool, passaHttp, passaWebsocket } from './stereotoolWeb.ts'
 import { HlsListeners, hlsPlaylistName, isVariantPlaylist, readHlsPlaylist } from './hls.ts'
 import { configuraElaborazione, fixInterrupted, mp3Seconds, publishEpisode, Recorder } from './puntate.ts'
 import { DEFAULT_MIN_FREE_MB, DiskGuard } from './disco.ts'
@@ -148,6 +149,15 @@ const impostazioni = new Impostazioni(env('IMPOSTAZIONI_FILE', '/impostazioni/.e
 const stereoTool = new StereoTool(env('STEREOTOOL_CARTELLA', '/stereotool'))
 // il preset in uso entra nell'elenco dei preset da scegliere (server aggiornato da una versione senza elenco)
 if (existsSync(env('STEREOTOOL_CARTELLA', '/stereotool'))) stereoTool.conservaAttivo().catch((e) => console.log(`[stereotool] ${(e as Error).message}`))
+// pagina di Stereo Tool (libreria dentro Liquidsoap, solo rete interna) aperta dal pannello: vedi stereotoolWeb.ts
+const STEREOTOOL_WEB = env('STEREOTOOL_WEB', 'http://liquidsoap:8080')
+// preset salvati nella pagina di Stereo Tool: entrano da soli nell'elenco e vanno in uso (senza riavviare l'audio)
+setInterval(() => {
+  stereoTool
+    .importaDaStereoTool()
+    .then((nome) => nome && console.log(`[stereotool] preset salvato nella pagina di Stereo Tool, ora in uso: ${nome}`))
+    .catch((e) => console.log(`[stereotool] preset dalla pagina di Stereo Tool: ${(e as Error).message}`))
+}, 10_000).unref()
 const aggiornamento = new AggiornamentoServer({
   attuale: env('VERSIONE_SERVER'),
   cartellaRichieste: env('IMPOSTAZIONI_RICHIESTE', '/richieste'),
@@ -1610,6 +1620,20 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       const ok = HLS_ATTIVO && !isBot(ua) && hlsListeners.ascolta(clientIp(req)) && ritardoHls.misura(chi, Number(body.secondi))
       return json(res, 200, { ok }, { 'Cache-Control': 'no-store' })
     }
+    // pagina di Stereo Tool: solo chi ha la funzione Impostazioni del server
+    if (eStereoTool(url.pathname)) {
+      const me = sessionUser(req)
+      if (!me) {
+        if (req.method === 'GET') {
+          res.writeHead(302, { Location: '/dashboard', 'Cache-Control': 'no-cache' })
+          return void res.end()
+        }
+        return json(res, 401, { error: 'accesso richiesto' })
+      }
+      if (!can(me, 'impostazioni')) return json(res, 403, { error: 'non hai la funzione Impostazioni del server: chiedila a un amministratore' })
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
+      return passaHttp(STEREOTOOL_WEB, req, res, (req.url ?? '/').split('#')[0])
+    }
     // flusso HLS (pubblico, come AzuraCast)
     if (await handleHls(req, res, url)) return
     if (req.method === 'GET' && (url.pathname === '/guida' || url.pathname.startsWith('/guida/'))) return await serveGuide(req, res, url.pathname)
@@ -2406,6 +2430,15 @@ publicServer.on('upgrade', (req, socket, head) => {
         const current = (): PublicUser | null => users.session(token)
         wire(ws, relay.attachPanel(ws, me, host || undefined, current), () => current() !== null)
       })
+    }
+    if (eStereoTool(url.pathname)) {
+      // websocket della pagina di Stereo Tool: come la pagina, solo con la funzione Impostazioni del server
+      const me = sessionUser(req)
+      if (!me || !can(me, 'impostazioni') || !sameOrigin(req)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n')
+        return socket.destroy()
+      }
+      return passaWebsocket(STEREOTOOL_WEB, req, socket, head, req.url ?? '/')
     }
     if (url.pathname === '/ws/esterna') {
       // app Radio Esterna: utente del pannello (cookie della sessione), da conduttore in su

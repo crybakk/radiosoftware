@@ -29,6 +29,12 @@ chmod 600 .env 2>/dev/null || true
 mkdir -p stereotool
 chown 1000:1000 stereotool 2>/dev/null || true
 chmod 755 stereotool
+# preset salvati nella pagina di Stereo Tool (aperta dal pannello): li scrive Liquidsoap (utente 100), il controllo
+# li legge. Un collegamento simbolico messo al posto della cartella si toglie (stereotool/ è del controllo).
+if [[ -L stereotool/da-stereotool ]]; then rm -f stereotool/da-stereotool; fi
+mkdir -p stereotool/da-stereotool
+chown 100:101 stereotool/da-stereotool 2>/dev/null || true
+chmod 755 stereotool/da-stereotool
 if [[ ! -s stereotool/libStereoTool.so ]]; then
   echo "Scarico la libreria di Stereo Tool (Thimeo)…"
   st_tmp=$(mktemp -d -p .)
