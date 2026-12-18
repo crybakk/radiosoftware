@@ -1519,7 +1519,11 @@ async function saveBackup(req: IncomingMessage): Promise<string> {
 
 // ---------- ascolto dell'app Radio Esterna e ritorno dello studio ----------
 
-const ASCOLTO_INTERNO = env('ASCOLTO_INTERNO', 'http://liquidsoap:8093')
+// una porta per flusso: in Liquidsoap 2.3.3 un'uscita che si ferma porta via anche le altre sulla stessa porta
+const ASCOLTO_INTERNO: Record<'esterna' | 'studio', string> = {
+  esterna: env('ASCOLTO_ESTERNA_URL', 'http://liquidsoap:8094/esterna'),
+  studio: env('ASCOLTO_STUDIO_URL', 'http://liquidsoap:8095/studio')
+}
 const MAX_ASCOLTI = 10
 let ascolti = 0
 /** Passa in HTTPS un flusso MP3 interno di Liquidsoap (mount "esterna" o "studio"). */
@@ -1530,7 +1534,7 @@ async function proxyAscolto(req: IncomingMessage, res: ServerResponse, mount: 'e
   const fine = (): void => stop.abort()
   req.on('close', fine)
   try {
-    const r = await fetch(`${ASCOLTO_INTERNO}/${mount}`, { signal: stop.signal }).catch(() => null)
+    const r = await fetch(ASCOLTO_INTERNO[mount], { signal: stop.signal }).catch(() => null)
     if (!r?.ok || !r.body) {
       json(res, 503, { error: mount === 'studio' ? 'la regia non manda audio adesso' : "l'audio dell'app non arriva" })
       return
