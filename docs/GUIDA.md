@@ -1500,6 +1500,16 @@ pagamento. Se carichi un preset nuovo mentre Stereo Tool è in uso, l'audio ripa
 Se Stereo Tool non parte (libreria o preset mancanti o rovinati) in onda va il processore **medio** e arriva un
 allarme; il riquadro Stereo Tool dice il motivo.
 
+**Regolare Stereo Tool dal pannello.** Quando in onda c'è Stereo Tool, nel riquadro **Stereo Tool** compare il
+pulsante **🎛 Apri Stereo Tool**: si apre in un'altra scheda la pagina di Stereo Tool, la stessa del programma sul PC,
+con gli strumenti e i comandi del server vero. Quello che cambi si sente **subito** in onda (attenzione: è la diretta).
+La pagina si apre solo a chi ha la funzione **Impostazioni del server**.
+
+Le regolazioni fatte lì restano finché l'audio non riparte (aggiornamento, nuovo preset, riavvio del server). Per
+tenerle: in Stereo Tool premi **Select preset** → **Save current settings as preset...**, scrivi un nome e premi
+**Save as new preset**. Entro pochi secondi il preset compare nel pannello tra i preset caricati, già **in uso**, e
+l'audio non si interrompe.
+
 ## 21. Collegare la regia al server
 
 Basta un **codice di collegamento**, che contiene già indirizzo, porte e password.
@@ -1791,3 +1801,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 14/12/2026 | In onda: tutto in uno schermo, doppio clic sui brani in coda e nella ricerca. |
 | 14/12/2026 | Ogni diretta esterna si registra da sola sul server, anche fuori dagli orari dei programmi (programma **Dirette esterne** nel pannello) |
 | 16/12/2026 | Categorie della musica: 18 categorie grandi al posto di oltre mille generi sparsi (le etichette tue restano) |
+| 18/12/2026 | Stereo Tool si regola dal pannello: pulsante **Apri Stereo Tool**; i preset salvati lì vanno in uso da soli |

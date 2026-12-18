@@ -248,7 +248,17 @@ function drawStereoTool(r) {
   if (!r.disponibile) return riga('Per usare Stereo Tool aggiorna il server (la cartella di Stereo Tool non è ancora collegata).')
   riga(r.libreria ? 'Libreria di Stereo Tool per Linux: presente sul server.' : 'Libreria di Stereo Tool per Linux: non ancora scaricata (il server la scarica da solo al prossimo aggiornamento).', r.libreria ? 'hint' : 'banner error')
   riga(r.preset ? `Preset: ${r.preset.nome}, caricato il ${impTime(r.preset.quando)}.` : 'Preset: nessuno. Regolalo sul PC con Stereo Tool, salvalo come file .sts e caricalo qui.')
-  if (r.inUso === 'attivo') riga('✓ In onda adesso con Stereo Tool.', 'banner info')
+  if (r.inUso === 'attivo') {
+    riga('✓ In onda adesso con Stereo Tool.', 'banner info')
+    // pagina di Stereo Tool (la stessa del programma sul PC) per regolare l'audio in diretta
+    const apri = el('a', 'btn-link', '🎛 Apri Stereo Tool')
+    apri.href = '/stereotool/'
+    apri.target = '_blank'
+    apri.rel = 'noopener'
+    apri.title = 'Apre Stereo Tool in un\'altra scheda: quello che cambi si sente subito in onda'
+    box.append(apri)
+    riga('Quello che cambi in Stereo Tool si sente subito in onda. Per tenerlo anche dopo un riavvio, in Stereo Tool premi "Select preset" → "Save current settings as preset...", scrivi un nome e premi "Save as new preset": entro pochi secondi lo trovi qui tra i preset, già in uso.')
+  }
   else if (r.inUso && r.inUso !== 'spento') riga(`✗ Stereo Tool non è partito (${r.inUso}): in onda c'è il processore "medio".`, 'banner error')
   const file = el('input')
   file.type = 'file'

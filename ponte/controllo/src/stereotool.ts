@@ -14,6 +14,12 @@ const INFO = 'preset.json'
 /** Tutti i preset caricati dal pannello, per sceglierne uno senza ricaricarlo (scelta di cristian 16/12/2026). */
 export const SALVATI = 'preset-salvati'
 export const MAX_PRESET_BYTES = 2 * 1024 * 1024
+/**
+ * Preset salvati dalla pagina di Stereo Tool aperta dal pannello ("Save current settings as preset..."): la libreria
+ * li scrive qui (Liquidsoap ha questa cartella come ~/.libStereoTool.so.presets). Il controllo li prende da solo.
+ */
+export const DA_STEREOTOOL = 'da-stereotool'
+const IMPORTATI = 'da-stereotool.json'
 
 export interface StatoStereoTool {
   /** la cartella è collegata al controllo (server installato con questa versione) */
@@ -101,6 +107,48 @@ export class StereoTool {
     await unlink(f)
   }
 
+  /**
+   * Preset salvati nella pagina di Stereo Tool: entrano nell'elenco e il più recente diventa quello in uso, così le
+   * regolazioni fatte nella pagina restano anche dopo un riavvio dell'audio. L'audio NON riparte: quelle regolazioni
+   * sono già in onda. Restituisce il nome del preset messo in uso (null se non c'era niente di nuovo).
+   */
+  async importaDaStereoTool(): Promise<string | null> {
+    const src = join(this.dir, DA_STEREOTOOL)
+    if (!existsSync(src)) return null
+    let visti: string[] = []
+    try {
+      visti = JSON.parse(readFileSync(join(this.dir, IMPORTATI), 'utf8'))
+    } catch {
+      // primo giro
+    }
+    const nuovi = readdirSync(src)
+      .filter((f) => /\.sts$/i.test(f) && !visti.includes(f))
+      .map((f) => ({ f, t: statSync(join(src, f)).mtimeMs }))
+      .sort((a, b) => a.t - b.t)
+    if (!nuovi.length) return null
+    let ultimo: { nome: string; dati: Buffer } | null = null
+    for (const { f } of nuovi) {
+      visti.push(f)
+      let dati: Buffer
+      try {
+        dati = await readFile(join(src, f))
+        controllaPreset(f, dati)
+      } catch (e) {
+        console.log(`[stereotool] preset salvato nella pagina di Stereo Tool non usabile (${f}): ${(e as Error).message}`)
+        continue
+      }
+      const nome = nomeDaStereoTool(f)
+      await mkdir(join(this.dir, SALVATI), { recursive: true })
+      await writeFile(join(this.dir, SALVATI, nome), dati, { mode: 0o644 })
+      ultimo = { nome, dati }
+    }
+    await writeFile(join(this.dir, IMPORTATI), JSON.stringify(visti), { mode: 0o644 })
+    if (!ultimo) return null
+    await this.conservaAttivo()
+    await this.attiva(ultimo.nome, ultimo.dati)
+    return ultimo.nome
+  }
+
   private fileSalvato(nome: string): string {
     if (!existsSync(this.dir)) throw new Error('cartella di Stereo Tool non collegata: aggiorna il server')
     // solo nomi dell'elenco: niente percorsi
@@ -119,6 +167,11 @@ export class StereoTool {
     await writeFile(join(this.dir, INFO), JSON.stringify({ nome, quando }), { mode: 0o644 })
     return quando
   }
+}
+
+/** "Autore_-_Nome_-_2026-12-18_17-38-40.sts" (nome dato da Stereo Tool) → "Autore - Nome - 2026-12-18 17-38-40.sts" */
+export function nomeDaStereoTool(file: string): string {
+  return nomePulito(file.replace(/\.sts$/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim() + '.sts')
 }
 
 const nomePulito = (nome: string): string => nome.replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 100) || PRESET
