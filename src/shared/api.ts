@@ -165,7 +165,7 @@ export interface RadioApi {
   deleteEvent(id: number): Promise<ScheduledEvent[]>
 
   // rotazione e registro (usati dal motore di messa in onda)
-  fillQueue(upcoming: { trackId: number; at: string }[], count: number, endBy?: string | null): Promise<Track[]>
+  fillQueue(upcoming: { trackId: number; at: string }[], count: number, endBy?: string | null, from?: string | null): Promise<Track[]>
   logStart(track: Track, at: string): Promise<number>
   /** Esegue le azioni di un evento e restituisce i passi per il motore. */
   expandEvent(event: ScheduledEvent, ctx?: AnnounceCtx): Promise<EngineStep[]>

@@ -39,11 +39,12 @@ export function useRadio() {
   }
   if (!engineRef.current) {
     const host: PlayoutHost = {
-      fillQueue: (upcoming, count, endBy) =>
+      fillQueue: (upcoming, count, endBy, from) =>
         api.fillQueue(
           upcoming.map((u) => ({ trackId: u.track.id, at: u.at.toISOString() })),
           count,
-          endBy ? endBy.toISOString() : null
+          endBy ? endBy.toISOString() : null,
+          from ? from.toISOString() : null
         ),
       logStart: (track, at) => api.logStart(track, at.toISOString()),
       logEnd: (id, at, seconds) => api.logEnd(id, at.toISOString(), seconds),
