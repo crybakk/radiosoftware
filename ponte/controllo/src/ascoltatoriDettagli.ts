@@ -310,8 +310,10 @@ function toglieRete(perRete: Map<string, number>, ipm: string): void {
 }
 
 /** Un ascolto HLS dura finché il lettore chiede la playlist (ogni ~6 s); dopo 30 s di silenzio è finito. */
-/** Qualità HLS dal nome della playlist (aac_lofi.m3u8 → 64). */
+/** Qualità HLS dal nome della playlist (aac_48k.m3u8 → 48; i vecchi nomi aac_lofi/midfi/hifi → 64/128/192). */
 export function hlsQuality(playlist: string): number | null {
+  const k = /aac_(\d+)k/.exec(playlist)
+  if (k) return Number(k[1])
   return /lofi/.test(playlist) ? 64 : /midfi/.test(playlist) ? 128 : /hifi/.test(playlist) ? 192 : null
 }
 

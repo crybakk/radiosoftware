@@ -49,3 +49,14 @@ describe('ascoltatori HLS: limite per rete (audit 08/12/2026)', () => {
     expect(l.count()).toBe(MAX_LETTORI_PER_INDIRIZZO + 1)
   })
 })
+
+describe('qualità HLS 48/64/96 (18/12/2026)', () => {
+  it('legge la qualità dai nomi nuovi e da quelli vecchi', async () => {
+    const { hlsQuality } = await import('./ascoltatoriDettagli.ts')
+    expect(hlsQuality('aac_48k.m3u8')).toBe(48)
+    expect(hlsQuality('aac_64k.m3u8')).toBe(64)
+    expect(hlsQuality('aac_96k.m3u8')).toBe(96)
+    expect(hlsQuality('aac_midfi.m3u8')).toBe(128)
+    expect(hlsQuality('live.m3u8')).toBeNull()
+  })
+})

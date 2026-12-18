@@ -574,7 +574,10 @@ output.harbor(
 )
 
 # --- flusso HLS (scelte di cristian, 17/11/2026) ---
-# Tre qualità AAC (64, 128 e 192 kbit/s): il lettore sceglie da solo in base alla rete. Pezzi da
+# Tre qualità (48, 64 e 96 kbit/s; scelte di cristian il 18/12/2026 al posto di 64/128/192, perché
+# limita a 96 kbps la banda verso gli ascoltatori). La 48 è HE-AAC (AAC+, libfdk_aac dell'immagine
+# Liquidsoap): a 48 kbit/s l'AAC normale si sente male. 64 e 96 restano AAC-LC. Provato il 18/12/2026:
+# hls.js passa tra HE-AAC e AAC-LC senza errori. il lettore sceglie da solo in base alla rete. Pezzi da
 # 6 secondi. I file stanno in memoria (volume tmpfs "hls"): Caddy manda i pezzi, il controllo le playlist
 # (così conta gli ascoltatori). Indirizzo come AzuraCast: https://DOMINIO/hls/<stazione>/live.m3u8
 hls_cartella = env("HLS_CARTELLA", "/hls")
@@ -583,9 +586,9 @@ if
 then
   log.important("HLS=no: flusso HLS spento")
 else
+  hls_aac_48 = %ffmpeg(format = "mpegts", %audio(codec = "libfdk_aac", profile = "aac_he", samplerate = 44100, channels = 2, b = "48k"))
   hls_aac_64 = %ffmpeg(format = "mpegts", %audio(codec = "aac", samplerate = 44100, channels = 2, b = "64k"))
-  hls_aac_128 = %ffmpeg(format = "mpegts", %audio(codec = "aac", samplerate = 44100, channels = 2, b = "128k"))
-  hls_aac_192 = %ffmpeg(format = "mpegts", %audio(codec = "aac", samplerate = 44100, channels = 2, b = "192k"))
+  hls_aac_96 = %ffmpeg(format = "mpegts", %audio(codec = "aac", samplerate = 44100, channels = 2, b = "96k"))
   output.file.hls(
     id="hls",
     playlist="live.m3u8",
@@ -595,9 +598,9 @@ else
     perm=420,
     hls_cartella,
     [
-      ("aac_lofi", hls_aac_64.{bandwidth=72000, codecs="mp4a.40.2"}),
-      ("aac_midfi", hls_aac_128.{bandwidth=140000, codecs="mp4a.40.2"}),
-      ("aac_hifi", hls_aac_192.{bandwidth=208000, codecs="mp4a.40.2"})
+      ("aac_48k", hls_aac_48.{bandwidth=56000, codecs="mp4a.40.5"}),
+      ("aac_64k", hls_aac_64.{bandwidth=72000, codecs="mp4a.40.2"}),
+      ("aac_96k", hls_aac_96.{bandwidth=106000, codecs="mp4a.40.2"})
     ],
     segnale_sicuro
   )
