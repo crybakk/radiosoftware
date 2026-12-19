@@ -119,6 +119,12 @@ export function Player({ imp, setImp, motore }: { imp: Impostazioni; setImp: (i:
       }}
     >
       <h2>🎵 Musica dal computer</h2>
+      {imp.mixer.modo === 'mixer' && (
+        <div className="nota">
+          La musica va in onda direttamente dall'app, senza passare dal {imp.mixer.canali[0]?.nome || 'mixer'}. Il volume per la radio si regola qui; il cursore
+          Chat del {imp.mixer.canali[0]?.nome || 'mixer'} cambia solo quanto la senti in cuffia.
+        </div>
+      )}
       {corrente || st.carica ? (
         <div className="in-corso">
           <button className="enorme fuori" onClick={ferma} title="Ferma la musica con una breve dissolvenza">

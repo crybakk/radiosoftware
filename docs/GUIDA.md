@@ -342,7 +342,9 @@ più corti di un minuto (jingle e sigle).
 RØDECaster**: microfoni, volumi e cuffie li regoli sul RodeCaster come sempre, e nell'app vedi solo la barra di
 **Quello che va alla radio**. L'app usa il canale **Chat** del RodeCaster: lo studio e la musica del player li senti
 nelle cuffie del RodeCaster, e la tua voce te la dà il RodeCaster senza ritardo. Se non senti lo studio, sul
-RodeCaster alza il cursore della **Chat**. Se il RodeCaster non ha il canale Chat attivo, lo studio in cuffia resta
+RodeCaster alza il cursore della **Chat**. La musica del player va in onda **direttamente dall'app**, senza passare dal RodeCaster: il
+volume per la radio si regola nell'app (**Volume** del player), il cursore Chat del RodeCaster cambia solo quanto la
+senti in cuffia. Se il RodeCaster non ha il canale Chat attivo, lo studio in cuffia resta
 spento (tornerebbe in onda come eco): attivalo nell'app RØDE Central. Per tornare ai microfoni del computer premi
 **Non uso il mixer**; se poi ricolleghi il RodeCaster, l'app ti propone **Usa il RØDECaster**.
 
