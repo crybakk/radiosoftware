@@ -11,7 +11,7 @@
  *   se era parlato) e da lì in poi viene riconosciuto.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setAsideBroken } from './statoFile.ts'
 import { FpIndex, fingerprint, fingerprintWeak, fpFromBytes, fpToBytes, LIBRARY_HOP, QUERY_HOP, SAMPLE_RATE, type Match } from './impronta.ts'
@@ -36,6 +36,20 @@ export interface FpMeta {
 }
 
 /** Un file per brano: una riga JSON con i dati, poi l'impronta in byte. */
+/**
+ * Sposta un file anche tra dischi diversi. 19/12/2026: /tmp del contenitore e /data sono su dischi diversi e
+ * renameSync dava EXDEV: ogni brano sconosciuto delle esterne andava perso ("brano sconosciuto non salvato").
+ */
+export function spostaFile(da: string, a: string): void {
+  try {
+    renameSync(da, a)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e
+    copyFileSync(da, a)
+    rmSync(da, { force: true })
+  }
+}
+
 export class FpStore {
   readonly index = new FpIndex()
   private readonly dir: string
@@ -191,7 +205,7 @@ export class UnknownStore {
     writeFileSync(join(this.dir, 'prossimo'), String(this.next))
     const u: Unknown = { id: `sconosciuto/${n}`, heard: [at], seconds: Math.round(seconds), label: null }
     writeFileSync(join(this.dir, `${n}.fp`), fpToBytes(fp))
-    if (clipTmp && existsSync(clipTmp)) renameSync(clipTmp, join(this.dir, `${n}.mp3`))
+    if (clipTmp && existsSync(clipTmp)) spostaFile(clipTmp, join(this.dir, `${n}.mp3`))
     this.items.set(u.id, u)
     this.save(u)
     this.index.put({ id: u.id, title: '', artist: '', fp })
