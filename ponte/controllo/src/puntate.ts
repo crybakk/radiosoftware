@@ -13,8 +13,8 @@
  * Dirette esterne (scelta di cristian, 14/12/2026): ogni esterna in onda (BUTT, Larix, app Radio Esterna) si
  * registra da sola anche fuori dagli orari dei programmi, nel programma "Dirette esterne" (vedi
  * Programs.ensureEsterne). Se in quel momento si sta già registrando un programma, basta quella. Se durante
- * l'esterna parte la fascia di un programma (o la registrazione a mano dall'app), la registrazione dell'esterna si
- * chiude e prosegue quella del programma; a fine fascia, se l'esterna è ancora in onda, ne riparte una nuova.
+ * l'esterna parte la fascia di un programma (o la registrazione a mano dall'app), la registrazione dell'esterna
+ * continua (un file unico per tutta l'esterna, scelta di cristian del 19/12/2026) e intanto si registra la puntata.
  * Se l'esterna cade per pochi secondi (4G) e rientra entro ESTERNA_ATTESA_MS si continua lo stesso file.
  */
 import { spawn as nodeSpawn } from 'node:child_process'
@@ -349,9 +349,9 @@ export class Recorder {
     const r = this.esternaRunning()
     if (r) {
       const caduta = !this.esternaOn && this.esternaFinita !== null && now - this.esternaFinita >= ESTERNA_ATTESA_MS
-      // un programma ha cominciato a registrare (fascia o a mano): da qui vale la sua registrazione
-      const altra = [...this.running.values()].some((x) => x !== r && !x.stopping)
-      if (caduta || altra || now >= r.to || this.d.esterne === false) void this.finish(r)
+      // se nel frattempo parte la registrazione di un programma (fascia o a mano) questa continua lo stesso:
+      // un file unico per tutta l'esterna più quello della puntata (scelta di cristian, 19/12/2026)
+      if (caduta || now >= r.to || this.d.esterne === false) void this.finish(r)
       return
     }
     if (!this.esternaOn || this.d.esterne === false) return

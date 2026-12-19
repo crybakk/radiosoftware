@@ -141,6 +141,12 @@ export interface RegistrazioneDeps {
   avvisoMinuti?: number
   /** Velocità massima di invio (kbit/s), per non togliere banda alla diretta sul 4G; 0 = nessun limite. */
   maxKbps?: number
+  /**
+   * C'è già una diretta esterna in onda (app Radio Esterna, BUTT, Larix)? Se sì all'orario la registrazione non parte
+   * da sola: il programma si fa da fuori e il file della regia non sarebbe quello andato in onda (scelta di
+   * cristian, 19/12/2026). Parte appena l'esterna finisce, se la fascia è ancora in corso.
+   */
+  esternaInOnda?: () => Promise<boolean>
   log?: (s: string) => void
 }
 
@@ -188,6 +194,8 @@ export class RegistrazioneProgrammi {
   private working = false
   private retryAt = 0
   private readonly listeners = new Set<(s: StatoRegistrazioneProgrammi) => void>()
+  /** Fascia per cui si è già scritto nel registro che non si registra per l'esterna in onda. */
+  private esternaScritta = ''
   private lastJson = ''
 
   constructor(d: RegistrazioneDeps) {
@@ -307,7 +315,13 @@ export class RegistrazioneProgrammi {
       const key = f ? `${f.programId}@${f.start}` : ''
       // all'orario parte da sola, se nessuno l'ha avviata prima (o fermata in questa fascia)
       if (f && now >= f.start && now < f.end && !this.saved.gestite.includes(key)) {
-        this.avvia(f.programId, f.title, true, f)
+        const esterna = this.d.esternaInOnda ? await this.d.esternaInOnda().catch(() => false) : false
+        if (esterna) {
+          if (this.esternaScritta !== key) this.log(`${f.title}: c'è una diretta esterna in onda, la regia non registra (parte da sola se l'esterna finisce prima della fine)`)
+          this.esternaScritta = key
+        } else if (!this.corrente) {
+          this.avvia(f.programId, f.title, true, f)
+        }
       }
     }
     await this.lavora()
