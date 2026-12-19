@@ -311,7 +311,8 @@ acceso** o **spento**. Se internet cade, una striscia gialla dice cosa succede e
    microfono: la barra colorata sotto **Microfoni e audio** si deve muovere. Se resta ferma, scegli un altro
    microfono nell'elenco. Lo studio intanto vede che sei pronto e può ascoltarti con **🎧 Ascolta chi è fuori**.
 2. **Cosa vedono gli ascoltatori:** in **Quale programma fai?** scegli il programma e, se vuoi, scrivi una riga
-   (es. "In diretta dalla piazza"), poi **Cambia il titolo**. Quando suoni un brano dal player vedono il suo titolo
+   (es. "In diretta dalla piazza"), poi **Cambia il titolo**. Il programma scelto vale anche per la registrazione:
+   fuori dall'orario del programma la diretta si registra lì (e non in "Dirette esterne"), sempre da rivedere. Quando suoni un brano dal player vedono il suo titolo
    finché dura; una canzone fatta sentire in altro modo, la radio prova a riconoscerla.
 3. Premi il tasto verde **▶ IN ONDA** e conferma due volte (**Sì**, poi **Sì, VAI IN ONDA**): la radio ti sente al
    posto dello studio. Non serve che lo studio accetti. Se lasci le domande a metà, dopo 20 secondi torna il tasto.

@@ -832,6 +832,11 @@ if (env('REGISTRAZIONE_PUNTATE', 'si') !== 'no') {
     bitrate: env('PUNTATE_BITRATE', '128k'),
     noSpace: () => disk.check(DATA_DIR),
     esterne: env('REGISTRA_ESTERNE', 'si') !== 'no',
+    // programma scelto nell'app Radio Esterna: la registrazione dell'esterna va lì (19/12/2026)
+    programmaEsterna: () => {
+      const st = appEsterna.status()
+      return st.inOnda ? st.programId : null
+    },
     // registrazione partita, non partita, senza audio, scartata: subito sul bot (scelta di cristian, 17/12/2026)
     avvisa: (text) => void notifier.send(text).catch(() => {}),
     onDraft: (e) => {

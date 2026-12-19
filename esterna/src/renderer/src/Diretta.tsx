@@ -515,7 +515,7 @@ export function Diretta({
           </button>
         </div>
         <div className="nota">
-          Gli ascoltatori leggono: <b>{e?.titolo ?? (testo || 'In diretta')}</b>. Quando suoni un brano dal player qui sotto vedono il suo titolo finché dura; anche una canzone fatta sentire in altro modo, la radio prova a riconoscerla.
+          Gli ascoltatori leggono: <b>{e?.titolo ?? (testo || 'In diretta')}</b>. Quando suoni un brano dal player qui sotto vedono il suo titolo finché dura; anche una canzone fatta sentire in altro modo, la radio prova a riconoscerla. Il programma scelto vale anche per la registrazione che la radio fa da sola.
         </div>
       </section>
 

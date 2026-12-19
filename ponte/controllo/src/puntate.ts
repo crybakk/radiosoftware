@@ -117,6 +117,12 @@ export interface RecorderDeps {
    * scartata (scelta di cristian, 17/12/2026: una diretta di 4 ore era sparita senza che nessuno lo sapesse).
    */
   avvisa?: (text: string) => void
+  /**
+   * Programma scelto nell'app Radio Esterna in onda ("Quale programma fai?"), null se non c'è (BUTT, Larix, nessuna
+   * scelta). Fuori dalle fasce la registrazione dell'esterna va in quel programma invece che in "Dirette esterne"
+   * (scelta di cristian, 19/12/2026); resta comunque da rivedere.
+   */
+  programmaEsterna?: () => string | null
 }
 
 /** Dopo quanto tempo senza audio nuovo nel file si avvisa che la registrazione non sta salvando niente. */
@@ -363,8 +369,11 @@ export class Recorder {
       return
     }
     this.esternaDentro = false
+    const scelto = this.d.programmaEsterna?.() ?? null
+    const prog = scelto ? this.d.programs.get(scelto) : undefined
+    const pid = prog ? prog.id : ESTERNE_ID
     // registrazione dell'esterna appena chiusa (ffmpeg si sta fermando): si riparte al giro dopo
-    if (this.running.has(ESTERNE_ID)) return
+    if (this.running.has(ESTERNE_ID) || this.running.has(pid)) return
     const full = this.d.noSpace?.() ?? null
     if (full) {
       if (!this.noSpaceLogged.has(ESTERNE_ID)) this.avvisa(`⚠️ Registrazione della diretta esterna NON partita: ${full}`)
@@ -372,10 +381,11 @@ export class Recorder {
       return
     }
     this.noSpaceLogged.delete(ESTERNE_ID)
-    this.d.programs.ensureEsterne()
+    if (!prog) this.d.programs.ensureEsterne()
     const d = new Date(now)
-    const title = `Diretta esterna del ${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}, ore ${d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`
-    this.begin(ESTERNE_ID, now, { from: now, to: now + MANUAL_MAX_HOURS * 3600_000 }, true, title)
+    const quando = `del ${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}, ore ${d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`
+    const title = prog ? `${prog.title} – diretta esterna ${quando}` : `Diretta esterna ${quando}`
+    this.begin(pid, now, { from: now, to: now + MANUAL_MAX_HOURS * 3600_000 }, true, title)
   }
 
   /**
