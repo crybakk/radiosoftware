@@ -2637,8 +2637,13 @@ function strumentiMcp(): StrumentoMcp[] {
           allarmi: alarms.status(),
           liquidsoap: ls,
           regia: lastStudio,
-          titolo_in_onda: lastMetadata,
-          esterna: esternaSince ? { da: iso(esternaSince), dj: esternaDj } : null,
+          // quello che sentono gli ascoltatori (anche con un'esterna in onda); l'ultimo titolo mandato dalla regia è a parte
+          titolo_in_onda: (() => {
+            const c = nowPlaying.current()
+            return c ? { artist: c.artist, title: c.title, fonte: c.source, at: iso(c.at) } : null
+          })(),
+          titolo_regia: lastMetadata,
+          esterna: esternaSince ? { da: iso(esternaSince), dj: esternaDj, ingresso: esterneInOnda.inOnda() } : null,
           registrazioni_in_corso: (recorder?.recording() ?? []).map((r) => ({ ...r, titolo: programs.episode(r.episodeId)?.title, fine_massima: iso(r.to) })),
           registrazione_puntate: recorder ? 'accesa' : 'spenta (REGISTRAZIONE_PUNTATE=no)',
           disco: disk.check() ?? 'spazio sufficiente',
