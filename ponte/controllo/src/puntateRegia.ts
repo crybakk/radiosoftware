@@ -31,6 +31,12 @@ export interface FineRegia {
 
 /** Margine di tolleranza tra gli orologi di regia e server (ms). */
 const TOLLERANZA = 5000
+/**
+ * Registrazione della regia più corta di così: non è il programma (19/12/2026: cristian l'ha fermata subito
+ * perché non era in studio e il programma è andato in onda da fuori). Non decide il taglio della puntata del ponte.
+ */
+export const REGIA_TROPPO_BREVE_MS = 5 * 60_000
+const minutiTesto = (s: number): string => (s < 90 ? `${Math.round(s)} secondi` : `${Math.round(s / 60)} minuti`)
 
 export function leggiFine(q: Record<string, unknown>): FineRegia {
   const n = (v: unknown): number | null => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
@@ -121,14 +127,36 @@ export class PuntateRegia {
       )
   }
 
+  /** Registrazione del ponte dello stesso programma in corso (o appena finita) quando la regia registrava. */
+  private registrazionePonteVicina(f: FineRegia): Episode | undefined {
+    return this.d.programs
+      .episodes(f.programId)
+      .find(
+        (e) =>
+          e.source !== 'regia' &&
+          !e.replaced &&
+          (e.status === 'registrazione' || e.status === 'bozza') &&
+          e.recordedFrom <= f.endedAt + TOLLERANZA &&
+          (e.status === 'registrazione' || e.recordedTo >= f.startedAt - TOLLERANZA)
+      )
+  }
+
   /** Fine registrazione in regia: si tiene quella del ponte ("ponte") o serve il file della regia ("regia"). */
   async fine(f: FineRegia): Promise<{ usa: 'ponte' | 'regia'; interruzioni: Interruzione[]; revisione: boolean }> {
     if (!this.d.programs.get(f.programId)) throw new Error('programma non trovato')
     const interr = this.d.studio.interruzioni(f.startedAt, f.endedAt)
     const why = motivo(interr, f)
+    const t = taglio(f)
+    // fermata subito (nessuno in studio): la puntata del ponte resta intera, da rivedere come le altre bozze
+    if (t.to - t.from < REGIA_TROPPO_BREVE_MS) {
+      const ponte = this.registrazionePonteVicina(f)
+      if (ponte) {
+        this.log(`${ponte.title}: la regia ha registrato solo ${minutiTesto((t.to - t.from) / 1000)}, la registrazione del ponte resta intera da rivedere`)
+        return { usa: 'ponte', interruzioni: [], revisione: true }
+      }
+    }
     const ep = interr.length ? undefined : this.registrazionePonte(f)
     if (!ep) return { usa: 'regia', interruzioni: interr, revisione: !!why }
-    const t = taglio(f)
     const cut = { from: Math.max(0, (t.from - ep.recordedFrom) / 1000), to: (t.to - ep.recordedFrom) / 1000 }
     const markers = segni(f, ep.recordedFrom, [])
     if (ep.status === 'registrazione') {
@@ -172,6 +200,19 @@ export class PuntateRegia {
     if (cur.autoPublish) {
       const from = Math.max(0, (cur.autoPublish.from - cur.recordedFrom) / 1000)
       const to = Math.min(cur.length || Infinity, (cur.autoPublish.to - cur.recordedFrom) / 1000)
+      // la regia ha segnato molto meno della registrazione (fermata subito, programma andato in onda da fuori):
+      // pubblicando si terrebbero pochi secondi e il resto si cancellerebbe. Si tiene tutto, da rivedere.
+      if (to - from < REGIA_TROPPO_BREVE_MS / 1000 || (cur.length > 0 && to - from < cur.length / 2)) {
+        const e2 = this.d.programs.patchEpisode(cur.id, {
+          autoPublish: undefined,
+          cut: { from: 0, to: cur.length },
+          markers: [],
+          reason: `in regia la registrazione è durata solo ${minutiTesto(Math.max(0, to - from))} su ${minutiTesto(cur.length)}: controlla dove iniziare e finire`
+        })
+        this.log(`${cur.title}: la regia ha segnato solo ${minutiTesto(Math.max(0, to - from))}, puntata intera da rivedere`)
+        this.d.daRivedere(e2)
+        return true
+      }
       const e2 = this.d.programs.patchEpisode(cur.id, { autoPublish: undefined, cut: { from, to } })
       void this.pubblica(e2)
       return true

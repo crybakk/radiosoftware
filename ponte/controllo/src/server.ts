@@ -111,6 +111,7 @@ import { distanzaDallaDiretta, fraseRitardo, OreDeiPezzi, RitardoHls } from './r
 import { ErroriImprevisti } from './erroriImprevisti.ts'
 import { RegistroServer } from './registroServer.ts'
 import { ChiaveMcp, gestisciMcp, type StrumentoMcp } from './mcp.ts'
+import { EsterneInOnda, type IngressoEsterna } from './esterneInOnda.ts'
 
 // errori sfuggiti: si scrivono nel log e si va avanti quando è sicuro (vedi erroriImprevisti.ts)
 const erroriImprevisti = new ErroriImprevisti({
@@ -386,6 +387,8 @@ playLog.onAdd = (e) => {
 let esternaSince: number | null = null
 /** DJ collegato con BUTT, Larix… (utenti DJ), null se non c'è o se è il vecchio utente unico. */
 let esternaDj: string | null = null
+/** BUTT/Larix e app Radio Esterna in onda, ognuno per conto suo (possono esserci tutti e due). */
+const esterneInOnda = new EsterneInOnda()
 /** Titolo dell'app Radio Esterna in onda (per /api/nowplaying), null se non è in onda. */
 let esternaTitolo: string | null = null
 
@@ -401,7 +404,7 @@ const appEsterna = new AppEsterna({
   studioConnected: () => relay.studioConnected(),
   onAir: (on, user, titolo) => {
     esternaTitolo = on ? titolo : null
-    onLqEvent(on ? 'esterna_collegata' : 'esterna_scollegata', user)
+    esternaCambia('app', on, user)
     // l'app manda sempre il suo titolo (programma – riga): niente titolo parlato sopra
     if (on) spoken.esternaAppTitle()
   },
@@ -622,6 +625,7 @@ setTimeout(() => {
       if (st?.stereotool && st.stereotool !== 'attivo' && st.stereotool !== 'spento') alarms.onEvent('stereotool_errore', st.stereotool)
       // anche la diretta esterna in corso torna "live" per /api/nowplaying
       if (st?.esterna) esternaSince ??= Date.now()
+      if (st?.esterna) esterneInOnda.cambia('butt', true, null)
       // esterna già in onda: non si sa se l'app manda il titolo, quindi non lo si copre
       if (st?.esterna) {
         spoken.esternaConnected(Date.now())
@@ -2508,6 +2512,45 @@ publicServer.on('upgrade', (req, socket, head) => {
 
 // ---------- server interno (Liquidsoap) ----------
 
+/** true mentre esternaCambia passa a onLqEvent l'inizio o la fine di tutta la diretta esterna. */
+let esternaEvento = false
+
+/**
+ * Un ingresso delle esterne (BUTT/Larix o l'app Radio Esterna) è entrato o uscito dall'onda.
+ * La diretta esterna comincia col primo e finisce quando non c'è più nessuno: se LindoDJ chiude BUTT
+ * mentre RickyDJ è in onda con l'app, per il server la diretta continua (allarme, riconoscimento dei brani,
+ * registrazione, titoli). Vedi esterneInOnda.ts.
+ */
+function esternaCambia(chi: IngressoEsterna, on: boolean, dj: string | null): void {
+  const c = esterneInOnda.cambia(chi, on, dj)
+  if (c.iniziata || c.finita) {
+    esternaEvento = true
+    try {
+      onLqEvent(c.iniziata ? 'esterna_collegata' : 'esterna_scollegata', c.iniziata ? (dj ?? '') : '')
+    } finally {
+      esternaEvento = false
+    }
+    return
+  }
+  // l'altra esterna resta in onda: si aggiorna solo chi si sente adesso
+  esternaDj = c.dj
+  const nomi: Record<IngressoEsterna, string> = { butt: 'BUTT/Larix', app: 'app Radio Esterna' }
+  console.log(`[esterna] ${nomi[chi]} ${on ? 'in onda' : 'non più in onda'}${dj ? ` (${dj})` : ''}: resta in onda la diretta esterna con ${c.inOnda ? nomi[c.inOnda] : '?'}${c.dj ? ` (${c.dj})` : ''}`)
+  if (on && chi === 'app') {
+    // l'app copre BUTT: lo si dice come per ogni esterna che va in onda
+    alarms.onEvent('esterna_collegata', dj ?? '')
+  }
+  if (!on && c.inOnda === 'app' && esternaTitolo) {
+    // se n'è andato BUTT: torna il titolo dell'app
+    setNowPlaying({ artist: '', title: esternaTitolo, duration: 0, at: Date.now(), source: 'esterna' })
+  }
+  if (!on && c.inOnda === 'butt') {
+    // se n'è andata l'app: BUTT forse non manda titoli, si riparte col titolo parlato se serve
+    spoken.esternaConnected(Date.now())
+  }
+  spokenTick()
+}
+
 /** Evento da Liquidsoap (o dall'app Radio Esterna, che entra e esce dall'onda come le altre esterne). */
 function onLqEvent(kind: string, detail: string): void {
   if (kind === 'autonoma_brano') return auto.onTrackStart(detail)
@@ -2524,7 +2567,8 @@ function onLqEvent(kind: string, detail: string): void {
       // titolo non leggibile: si ignora
     }
     const t = appTitle(m)
-    if (t && esternaSince !== null) {
+    // con l'app Radio Esterna in onda BUTT non si sente: i suoi titoli non vanno in onda
+    if (t && esternaSince !== null && esterneInOnda.inOnda() !== 'app') {
       spoken.esternaAppTitle()
       setNowPlaying({ ...t, duration: 0, at: Date.now(), source: 'esterna' })
     }
@@ -2535,6 +2579,10 @@ function onLqEvent(kind: string, detail: string): void {
     // le statistiche del collegamento (collegamentoEsterna) le aggiorna appEsterna (onAudio): HTTPS o WebRTC
     appEsterna.setAudio(kind === 'app_collegata')
     return
+  }
+  // BUTT, Larix… (ingresso "esterna" di Liquidsoap): conta insieme all'app Radio Esterna, vedi esternaCambia
+  if ((kind === 'esterna_collegata' || kind === 'esterna_scollegata') && !esternaEvento) {
+    return esternaCambia('butt', kind === 'esterna_collegata', detail || null)
   }
   if (riconoscimentoAttivo && kind === 'esterna_collegata') esterne.setActive(true)
   if (kind === 'esterna_scollegata') esterne.setActive(false)

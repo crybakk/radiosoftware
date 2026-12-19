@@ -227,3 +227,35 @@ describe('pubblicazione con Stereo Tool', () => {
     }
   })
 })
+
+describe('registrazione della regia fermata subito (19/12/2026: nessuno in studio, programma fatto da fuori)', () => {
+  it('10 secondi in regia: la puntata del ponte resta intera e da rivedere, niente pubblicazione', async () => {
+    const s = setup()
+    const ep = s.programs.startRecording('mattina', T0 - 5 * MIN)
+    s.setNow(T0 + 10_000)
+    const r = await s.regia.fine(fine({ startedAt: T0, endedAt: T0 + 10_000, startMark: null, endMark: T0 + 10_000, startAuto: true, endAuto: false }))
+    expect(r).toEqual({ usa: 'ponte', interruzioni: [], revisione: true })
+    writeFileSync(s.programs.rawFile(ep.id), Buffer.alloc(20_000))
+    const draft = s.programs.endRecording(ep.id, T0 + 65 * MIN, 70 * 60)!
+    // nessun taglio chiesto dalla regia: segue la strada normale delle bozze
+    expect(s.regia.dopoRegistrazione(draft)).toBe(false)
+    await new Promise((ok) => setTimeout(ok, 10))
+    expect(s.published).toEqual([])
+    expect(s.programs.episode(ep.id)?.status).toBe('bozza')
+  })
+
+  it('taglio breve già salvato (versioni di prima): a fine registrazione non si pubblica, si rivede tutta', async () => {
+    const s = setup()
+    const ep = s.programs.startRecording('mattina', T0 - 5 * MIN)
+    s.programs.patchEpisode(ep.id, { autoPublish: { from: T0, to: T0 + 10_000 }, cut: { from: 300, to: 310 } })
+    writeFileSync(s.programs.rawFile(ep.id), Buffer.alloc(20_000))
+    const draft = s.programs.endRecording(ep.id, T0 + 65 * MIN, 70 * 60)!
+    expect(s.regia.dopoRegistrazione(draft)).toBe(true)
+    await new Promise((ok) => setTimeout(ok, 10))
+    expect(s.published).toEqual([])
+    expect(s.review).toHaveLength(1)
+    expect(s.review[0].cut).toEqual({ from: 0, to: 70 * 60 })
+    expect(s.review[0].reason).toMatch(/solo 10 secondi su 70 minuti/)
+    expect(s.programs.episode(ep.id)?.autoPublish).toBeUndefined()
+  })
+})
