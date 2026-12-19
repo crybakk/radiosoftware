@@ -44,7 +44,7 @@ function MixerEsterno({ imp, cambiaMixer, motore, rode }: { imp: Impostazioni; c
       {avanzate && c && <Fader db={c.volumeDb} onChange={(db) => cambiaMixer({ ...m, canali: [{ ...c, volumeDb: db }] })} avanzate />}
       <div className="nota">
         {m.cuffiaId
-          ? `Lo studio e la musica del player li senti nelle cuffie del ${c?.nome || 'mixer'} (canale "Chat"). Se non li senti, sul ${c?.nome || 'mixer'} alza il cursore della Chat.`
+          ? `Lo studio lo senti nelle cuffie del ${c?.nome || 'mixer'} (canale "Chat"): se non lo senti, alza il cursore della Chat. La musica del player entra invece sul canale USB.`
           : `Il ${c?.nome || 'mixer'} non ha il canale "Chat" attivo: per non mandare l'eco in onda lo studio non si sente in cuffia. Attiva la Chat nell'app RØDE Central.`}
       </div>
       <ConfermaBottone className="piccolo" domanda="Usare i microfoni del computer invece del mixer?" si="Sì, i microfoni" onSi={() => cambiaMixer(mixerMicrofoni(m))}>

@@ -120,7 +120,7 @@ export function App() {
   useEffect(() => {
     if (!imp || !rode || !idDisp) return
     const m = imp.mixer
-    const giaSuRode = m.modo === 'mixer' && idDisp.has(m.canali[0]?.deviceId ?? '') && (!m.cuffiaId || idDisp.has(m.cuffiaId))
+    const giaSuRode = m.modo === 'mixer' && idDisp.has(m.canali[0]?.deviceId ?? '') && (!m.cuffiaId || idDisp.has(m.cuffiaId)) && (!m.musicaId || idDisp.has(m.musicaId))
     // prima volta, o RodeCaster riattaccato con un nome di dispositivo diverso
     if (!m.modo || (m.modo === 'mixer' && !giaSuRode)) {
       const n = mixerRodecaster(m, rode)

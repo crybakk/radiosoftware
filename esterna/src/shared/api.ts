@@ -37,6 +37,12 @@ export interface ImpostazioniMixer {
    * mentre un microfono è aperto, lo studio e la propria voce si spengono (niente eco o fischio in onda).
    */
   tipiUscita: Record<string, TipoUscita>
+  /**
+   * Uscita della musica del player ('' = va in onda dall'app). Con il RodeCaster è la sua uscita USB principale
+   * (scelta di cristian, 19/12/2026): la musica entra nel suo canale USB, si regola dal cursore e torna in onda
+   * dalla Chat insieme ai microfoni.
+   */
+  musicaId: string
   /** Ritorno dello studio in cuffia. */
   ritorno: boolean
   ritornoVolume: number

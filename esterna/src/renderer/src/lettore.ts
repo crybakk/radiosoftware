@@ -31,6 +31,10 @@ export class Lettore {
   readonly analizzatore: AnalyserNode
   /** Musica in cuffia (spenta con le casse e il microfono aperto, come lo studio). */
   readonly cuffia: GainNode
+  /** Uscita a parte (canale USB del RodeCaster), null = in onda dall'app e in cuffia. */
+  private uscitaId: string | null = null
+  private readonly versoUscita: MediaStreamAudioDestinationNode
+  private readonly fuori = new Audio() as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
   private url: string | null = null
   private s: StatoLettore = { id: null, suona: false, posizione: 0, durata: 0, carica: false, errore: null }
   private richiesta = 0
@@ -53,10 +57,12 @@ export class Lettore {
     this.cuffia = ctx.createGain()
     this.sorgente.connect(this.fade)
     this.fade.connect(this.volume)
-    this.volume.connect(onda)
     this.volume.connect(this.analizzatore)
-    this.volume.connect(this.cuffia)
     this.cuffia.connect(uscitaCuffia)
+    this.versoUscita = ctx.createMediaStreamDestination()
+    this.fuori.srcObject = this.versoUscita.stream
+    this.onda = onda
+    this.collega()
     this.el.addEventListener('ended', () => {
       const id = this.s.id
       this.cambia({ suona: false, posizione: this.s.durata })
@@ -68,6 +74,41 @@ export class Lettore {
     this.el.addEventListener('error', () => {
       if (this.s.id) this.cambia({ suona: false, carica: false, errore: 'Questo file non si riesce a suonare: forse è rovinato.' })
     })
+  }
+
+  private readonly onda: AudioNode
+
+  private collega(): void {
+    for (const n of [this.onda, this.cuffia, this.versoUscita]) {
+      try {
+        this.volume.disconnect(n)
+      } catch {
+        // non era collegato
+      }
+    }
+    if (this.uscitaId) {
+      this.volume.connect(this.versoUscita)
+    } else {
+      this.volume.connect(this.onda)
+      this.volume.connect(this.cuffia)
+    }
+  }
+
+  /**
+   * Dove va la musica (19/12/2026): null = in onda dall'app (e in cuffia); un'uscita = solo lì (il canale USB del
+   * RodeCaster, che la rimanda alla radio insieme ai microfoni, regolata dal suo cursore).
+   */
+  async setUscita(id: string | null): Promise<void> {
+    const nuovo = id || null
+    if (nuovo === this.uscitaId) return
+    this.uscitaId = nuovo
+    this.collega()
+    if (nuovo) {
+      if (this.fuori.setSinkId) await this.fuori.setSinkId(nuovo).catch(() => {})
+      void this.fuori.play().catch(() => {})
+    } else {
+      this.fuori.pause()
+    }
   }
 
   private cambia(p: Partial<StatoLettore>): void {

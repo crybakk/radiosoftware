@@ -225,6 +225,7 @@ export class Motore {
     await this.applicaPc(m)
     this.mixer = m
     await this.setCuffia(m.cuffiaId)
+    await this.lettore.setUscita(m.modo === 'mixer' ? m.musicaId : null)
     await this.controllaUscita(false)
     this.ritornoAcceso = m.ritorno
     this.aggiornaRitorno()

@@ -119,12 +119,15 @@ export function Player({ imp, setImp, motore }: { imp: Impostazioni; setImp: (i:
       }}
     >
       <h2>🎵 Musica dal computer</h2>
-      {imp.mixer.modo === 'mixer' && (
-        <div className="nota">
-          La musica va in onda direttamente dall'app, senza passare dal {imp.mixer.canali[0]?.nome || 'mixer'}. Il volume per la radio si regola qui; il cursore
-          Chat del {imp.mixer.canali[0]?.nome || 'mixer'} cambia solo quanto la senti in cuffia.
-        </div>
-      )}
+      {imp.mixer.modo === 'mixer' &&
+        (imp.mixer.musicaId ? (
+          <div className="nota">
+            La musica entra nel {imp.mixer.canali[0]?.nome || 'mixer'} sul canale USB (non la Chat): per mandarla in onda alza quel cursore, come per un
+            microfono. La senti nelle cuffie del {imp.mixer.canali[0]?.nome || 'mixer'}.
+          </div>
+        ) : (
+          <div className="nota">Non trovo il canale USB del {imp.mixer.canali[0]?.nome || 'mixer'}: la musica va in onda direttamente dall'app.</div>
+        ))}
       {corrente || st.carica ? (
         <div className="in-corso">
           <button className="enorme fuori" onClick={ferma} title="Ferma la musica con una breve dissolvenza">
