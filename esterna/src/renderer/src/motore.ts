@@ -324,9 +324,11 @@ export class Motore {
   private applicaAscolto(): void {
     const m = this.mixer
     if (!m) return
-    const spento = spegniAscolto(this.infoUscita.tipo, this.ingressi.size ? m.canali.filter((c) => this.ingressi.has(c.id)) : [])
+    // con un mixer (RodeCaster) la propria voce la dà già lui, senza ritardo, e la cuffia è la sua: niente eco
+    const conMixer = m.modo === 'mixer'
+    const spento = !conMixer && spegniAscolto(this.infoUscita.tipo, this.ingressi.size ? m.canali.filter((c) => this.ingressi.has(c.id)) : [])
     this.ascoltoSpento = spento
-    this.cuffiaBus.gain.setTargetAtTime(spento ? 0 : m.cuffiaVolume, this.ctx.currentTime, spento ? 0.03 : 0.1)
+    this.cuffiaBus.gain.setTargetAtTime(spento || conMixer ? 0 : m.cuffiaVolume, this.ctx.currentTime, spento ? 0.03 : 0.1)
     // la musica del player dalle casse tornerebbe nel microfono aperto: si spegne come lo studio
     this.lettore.cuffia.gain.setTargetAtTime(spento ? 0 : 1, this.ctx.currentTime, spento ? 0.03 : 0.1)
     const voluto = spento ? 0 : Math.max(0, Math.min(1, m.ritornoVolume))

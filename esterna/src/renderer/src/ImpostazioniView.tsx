@@ -135,7 +135,7 @@ export function ImpostazioniView({
         <label className="interruttore">
           <input type="checkbox" checked={imp.mostraAvanzate} onChange={(e) => aspetto({ mostraAvanzate: e.target.checked })} /> Mostra le regolazioni avanzate
         </label>
-        <p className="nota">Qualità dell'invio, cartella delle registrazioni, ingressi della scheda audio, volumi in dB e dettagli della linea. Di solito non servono.</p>
+        <p className="nota">Audio del computer, registrazione della puntata a mano, qualità dell'invio, cartella delle registrazioni, ingressi della scheda audio, volumi in dB e dettagli della linea. Di solito non servono.</p>
       </section>
     </div>
   )

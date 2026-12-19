@@ -178,6 +178,9 @@ app.whenReady().then(async () => {
   /** "solo sul computer" o puntata del programma */
   let modo: 'puntata' | 'locale' | null = null
   let ultimoLocale: string | null = null
+  /** Copia di sicurezza sul computer partita da sola con IN ONDA (19/12/2026). */
+  let copiaAuto = false
+  let copiaDa = 0
 
   const recorder: RecorderLike = {
     start: (title, programId) => {
@@ -217,10 +220,36 @@ app.whenReady().then(async () => {
 
   const statoLocale = (): StatoRegistrazioneLocale => {
     const s = registratore.stato()
-    return { attiva: s.attiva && modo === 'locale', file: modo === 'locale' ? s.file : null, inizio: modo === 'locale' ? s.inizio : null, byte: modo === 'locale' ? s.byte : 0, problema: modo === 'locale' ? s.problema : null, ultimo: ultimoLocale }
+    return { attiva: s.attiva && modo === 'locale', file: modo === 'locale' ? s.file : null, inizio: modo === 'locale' ? s.inizio : null, byte: modo === 'locale' ? s.byte : 0, problema: modo === 'locale' ? s.problema : null, ultimo: ultimoLocale, automatica: copiaAuto && modo === 'locale' }
+  }
+
+  /**
+   * Copia di sicurezza sul computer (scelta del 19/12/2026): la radio registra già da sola ogni diretta, ma se il
+   * 4G cade la sua registrazione ha dei buchi. Parte con IN ONDA se non si sta già registrando.
+   */
+  const avviaCopia = (): void => {
+    if (registratore.attivo()) return
+    registratore.avvia(salvate.cartellaRegistrazioni, salvate.testo || 'Diretta esterna')
+    modo = 'locale'
+    copiaAuto = true
+    copiaDa = Date.now()
+    manda('locale', statoLocale())
+  }
+  const fermaCopia = async (): Promise<void> => {
+    if (!copiaAuto || modo !== 'locale') return
+    copiaAuto = false
+    const r = await registratore.ferma()
+    modo = null
+    ultimoLocale = r?.file ?? ultimoLocale
+    manda('locale', statoLocale())
   }
   setInterval(() => {
     if (modo === 'locale') manda('locale', statoLocale())
+    // fuori onda (anche deciso dal server, per esempio dopo il silenzio): la copia si ferma; se è caduto il
+    // collegamento invece continua, perché è proprio il caso in cui serve
+    const st = collegamento.stato()
+    // (i primi secondi no: il server conferma IN ONDA con un attimo di ritardo)
+    if (copiaAuto && Date.now() - copiaDa > 15_000 && st.collegamento === 'collegato' && st.esterna && !st.esterna.inOnda) void fermaCopia()
   }, 2000)
 
   // segni automatici della puntata: il primo IN ONDA è l'inizio, l'ultimo FUORI ONDA la fine
@@ -402,8 +431,10 @@ app.whenReady().then(async () => {
     salva()
     collegamento.setMeta(salvate.programId, salvate.testo)
   })
-  handle('onda', (on: boolean) => {
+  handle('onda', async (on: boolean) => {
     collegamento.onda(on === true)
+    if (on === true) avviaCopia()
+    else await fermaCopia()
     const reg = registrazioni.status().corrente
     if (on && reg && reg.startMark === null) registrazioni.registra()
     if (!on) ultimoFuoriOnda = Date.now()
@@ -425,6 +456,8 @@ app.whenReady().then(async () => {
   })
   handle('registrazione', () => registrazioni.status())
   handle('registra', async (programId: string) => {
+    // la copia di sicurezza lascia il posto alla puntata (che si salva anche sul computer)
+    await fermaCopia()
     if (modo === 'locale') throw new Error('Prima ferma la registrazione solo sul computer.')
     // programma appena creato nel pannello (o elenco non ancora letto): si rilegge
     if (!registrazioni.status().programmi.some((p) => p.id === programId)) await registrazioni.aggiornaProgrammi()
@@ -442,11 +475,13 @@ app.whenReady().then(async () => {
   })
   handle('registraLocale', async (on: boolean) => {
     if (on) {
+      await fermaCopia()
       if (registratore.attivo()) throw new Error('c\'è già una registrazione in corso')
       const titolo = salvate.testo || 'Diretta esterna'
       registratore.avvia(salvate.cartellaRegistrazioni, titolo)
       modo = 'locale'
     } else if (modo === 'locale') {
+      copiaAuto = false
       const r = await registratore.ferma()
       modo = null
       ultimoLocale = r?.file ?? null

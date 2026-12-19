@@ -20,6 +20,12 @@ export interface Canale {
 export type TipoUscita = 'cuffia' | 'altoparlanti'
 
 export interface ImpostazioniMixer {
+  /**
+   * Come si va in onda (19/12/2026): 'microfoni' = microfoni o scheda audio mixati qui; 'mixer' = un mixer come
+   * il RodeCaster fa già tutto (un solo ingresso, niente propria voce in cuffia); null = non ancora deciso (se si
+   * trova un RodeCaster si passa da soli a 'mixer').
+   */
+  modo: 'microfoni' | 'mixer' | null
   canali: Canale[]
   /** Audio del computer (tutto quello che suona sul PC). */
   pc: { attivo: boolean; volumeDb: number; muto: boolean; inCuffia: boolean }
@@ -114,6 +120,8 @@ export interface StatoRegistrazioneLocale {
   problema: string | null
   /** Ultimo file finito. */
   ultimo: string | null
+  /** Copia di sicurezza partita da sola con IN ONDA (si ferma da sola con FUORI ONDA). */
+  automatica: boolean
 }
 
 /** Perché adesso non si può aggiornare: si è IN ONDA o si sta registrando. */

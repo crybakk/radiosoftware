@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AggiornamentoStato, Impostazioni, ImpostazioniMixer, StatoServer } from '../../shared/api'
-import { Motore } from './motore'
+import { dispositivi, Motore } from './motore'
+import { mixerRodecaster, trovaRodecaster, type Rodecaster } from '../../shared/mixer'
 import { Diretta } from './Diretta'
 import { ImpostazioniView } from './ImpostazioniView'
 
@@ -94,6 +95,41 @@ export function App() {
       .then(() => motore.avviaInvio())
   }, [imp, motore])
 
+  // RodeCaster collegato (19/12/2026): la prima volta l'app passa da sola alla schermata "mixer"
+  const [rode, setRode] = useState<Rodecaster | null>(null)
+  const [idDisp, setIdDisp] = useState<Set<string> | null>(null)
+  const pronto = !!imp
+  useEffect(() => {
+    if (!pronto) return
+    const leggi = (): void =>
+      void dispositivi()
+        .then((d) => {
+          setRode(trovaRodecaster(d.ingressi, d.uscite))
+          setIdDisp(new Set([...d.ingressi, ...d.uscite].map((x) => x.deviceId)))
+        })
+        .catch(() => {})
+    leggi()
+    navigator.mediaDevices.addEventListener('devicechange', leggi)
+    // i nomi dei dispositivi si leggono solo dopo il permesso del microfono: si ricontrolla ogni tanto
+    const t = setInterval(leggi, 5000)
+    return () => {
+      navigator.mediaDevices.removeEventListener('devicechange', leggi)
+      clearInterval(t)
+    }
+  }, [pronto])
+  useEffect(() => {
+    if (!imp || !rode || !idDisp) return
+    const m = imp.mixer
+    const giaSuRode = m.modo === 'mixer' && idDisp.has(m.canali[0]?.deviceId ?? '') && (!m.cuffiaId || idDisp.has(m.cuffiaId))
+    // prima volta, o RodeCaster riattaccato con un nome di dispositivo diverso
+    if (!m.modo || (m.modo === 'mixer' && !giaSuRode)) {
+      const n = mixerRodecaster(m, rode)
+      setImp({ ...imp, mixer: n })
+      void api.salvaMixer(n)
+      void motore.applica(n)
+    }
+  }, [imp, rode, idDisp, motore])
+
   useEffect(() => {
     motore.setRitornoUrl(stato?.ritornoUrl ?? null)
   }, [stato?.ritornoUrl, motore])
@@ -157,7 +193,7 @@ export function App() {
       )}
       <main className={scheda === 'regia' ? 'regia' : ''}>
         <div hidden={scheda !== 'diretta'}>
-          <Diretta imp={imp} setImp={setImp} stato={stato} motore={motore} cambiaMixer={cambiaMixer} />
+          <Diretta imp={imp} setImp={setImp} stato={stato} motore={motore} cambiaMixer={cambiaMixer} rode={rode} />
         </div>
         {scheda === 'regia' && stato?.pannelloUrl && <webview className="pannello" src={stato.pannelloUrl} />}
         {scheda === 'impostazioni' && <ImpostazioniView imp={imp} setImp={setImp} agg={agg} cambiaMixer={cambiaMixer} inOnda={inOnda} />}

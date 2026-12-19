@@ -32,6 +32,7 @@ class FintoContesto {
   createAnalyser = () => new Nodo()
   createMediaStreamDestination = () => new Nodo()
   createMediaStreamSource = () => new Nodo()
+  createMediaElementSource = () => new Nodo()
   createChannelSplitter = () => new Nodo()
   createChannelMerger = () => new Nodo()
   setSinkId = async () => {}
@@ -56,6 +57,7 @@ class FintoAudio {
     this.src = ''
   }
   load(): void {}
+  addEventListener(): void {}
   setSinkId = async () => {}
 }
 
@@ -84,6 +86,7 @@ afterAll(() => {
 })
 
 const mixer = (volumeDb: number, muto = false): ImpostazioniMixer => ({
+  modo: null,
   canali: [{ id: 'm1', nome: 'Microfono 1', deviceId: 'dev1', parte: 'stereo', volumeDb, muto }],
   pc: { attivo: false, volumeDb: -6, muto: false, inCuffia: false },
   cuffiaId: '',
