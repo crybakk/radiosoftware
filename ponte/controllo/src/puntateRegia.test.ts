@@ -276,11 +276,36 @@ describe('programma dallo studio con una diretta esterna in onda (19/12/2026: Ri
     expect(r).toEqual({ usa: 'ponte', interruzioni: [], revisione: true })
     writeFileSync(s.programs.rawFile(ep.id), Buffer.alloc(20_000))
     const draft = s.programs.endRecording(ep.id, T0 + 62 * MIN, 64 * 60)!
-    expect(s.regia.dopoRegistrazione(draft)).toBe(false)
+    expect(s.regia.dopoRegistrazione(draft)).toBe(true)
     await new Promise((ok) => setTimeout(ok, 10))
     expect(s.published).toEqual([])
-    expect(s.programs.episode(ep.id)?.status).toBe('bozza')
+    expect(s.review).toHaveLength(1)
+    expect(s.review[0].reason).toMatch(/diretta esterna/)
+    expect(s.review[0].markers?.some((m) => m.kind === 'interruzione')).toBe(true)
     expect(s.programs.episode(ep.id)?.replaced).toBeFalsy()
+  })
+
+  it('regia sempre collegata e un ospite da fuori per un pezzo: come sempre, si pubblica quella del server', async () => {
+    const s = setup(true, inOnda)
+    const ep = s.programs.startRecording('mattina', T0 - 2 * MIN)
+    s.setNow(T0 + 60 * MIN)
+    expect(await s.regia.fine(fine())).toEqual({ usa: 'ponte', interruzioni: [], revisione: false })
+    writeFileSync(s.programs.rawFile(ep.id), Buffer.alloc(20_000))
+    const draft = s.programs.endRecording(ep.id, T0 + 62 * MIN, 64 * 60)!
+    expect(s.regia.dopoRegistrazione(draft)).toBe(true)
+    await new Promise((ok) => setTimeout(ok, 10))
+    expect(s.published).toEqual([{ id: ep.id, from: 4 * 60, to: 60 * 60 }])
+  })
+
+  it('file di Radio Esterna di 10 minuti dentro un programma di un\'ora: la registrazione del server resta', async () => {
+    const s = setup()
+    const ep = s.programs.startRecording('mattina', T0 - 2 * MIN)
+    s.setNow(T0 + 40 * MIN)
+    const id = s.regia.nuovoId()
+    writeFileSync(s.programs.rawFile(id), Buffer.alloc(20_000))
+    await s.regia.ricevuto(id, fine({ startedAt: T0 + 30 * MIN, endedAt: T0 + 40 * MIN, startMark: null, endMark: null }))
+    expect(s.programs.episode(ep.id)?.replaced).toBeFalsy()
+    expect(s.programs.episode(ep.id)?.status).toBe('registrazione')
   })
 
   it('file della regia arrivato lo stesso: tenuto da parte, non sostituisce la puntata del server', async () => {
