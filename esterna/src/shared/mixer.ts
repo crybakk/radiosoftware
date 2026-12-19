@@ -11,11 +11,13 @@ export function nuovoCanale(n: number): Canale {
 
 export function mixerPredefinito(): ImpostazioniMixer {
   return {
+    modo: null,
     canali: [nuovoCanale(1)],
     pc: { attivo: false, volumeDb: -6, muto: false, inCuffia: false },
     cuffiaId: '',
     cuffiaVolume: 0.8,
     tipiUscita: {},
+    musicaId: '',
     ritorno: true,
     ritornoVolume: 0.7,
     kbps: 160
@@ -44,11 +46,13 @@ export function pulisciMixer(m: unknown): ImpostazioniMixer {
     })) as Canale[]
   const pc = (x.pc ?? {}) as Partial<ImpostazioniMixer['pc']>
   return {
+    modo: x.modo === 'microfoni' || x.modo === 'mixer' ? x.modo : null,
     canali,
     pc: { attivo: pc.attivo === true, volumeDb: num(pc.volumeDb, DB_MIN, DB_MAX, -6), muto: pc.muto === true, inCuffia: pc.inCuffia === true },
     cuffiaId: typeof x.cuffiaId === 'string' ? x.cuffiaId : '',
     cuffiaVolume: num(x.cuffiaVolume, 0, 1, 0.8),
     tipiUscita: pulisciTipi(x.tipiUscita),
+    musicaId: typeof x.musicaId === 'string' ? x.musicaId : '',
     ritorno: x.ritorno !== false,
     ritornoVolume: num(x.ritornoVolume, 0, 1, 0.7),
     kbps: ([96, 128, 160, 256] as const).find((k) => k === Number(x.kbps)) ?? 160
@@ -93,4 +97,57 @@ export function nomeUscita(label: string, predefinita: boolean): string {
 /** Si spengono studio e propria voce? Con gli altoparlanti (o se non si sa ancora) e un microfono aperto. */
 export function spegniAscolto(tipo: TipoUscita | null, canali: Pick<Canale, 'muto' | 'volumeDb'>[]): boolean {
   return tipo !== 'cuffia' && canali.some((c) => guadagno(c.volumeDb, c.muto) > 0)
+}
+
+// ---------- RodeCaster (19/12/2026) ----------
+
+export const RODECASTER = /r[oøØ]de\s*caster/i
+
+export interface Rodecaster {
+  /** Nome da mostrare, es. "RØDECaster Duo". */
+  nome: string
+  ingresso: string
+  /** Uscita "Chat" (lo studio nelle cuffie del RodeCaster), null se il canale Chat non c'è. */
+  uscita: string | null
+  /** Uscita principale (canale USB sul RodeCaster): ci va la musica del player, null se non c'è. */
+  musica: string | null
+}
+
+type Disp = { deviceId: string; label: string }
+
+/**
+ * Il RodeCaster collegato, se c'è. Si usa il canale "Chat" in entrata e in uscita, come consiglia RØDE per le
+ * chiamate: quello che arriva dal computer su Chat non torna indietro, quindi niente eco in onda. Senza Chat si
+ * prende l'ingresso principale e il ritorno resta spento (tornerebbe in onda).
+ */
+export function trovaRodecaster(ingressi: Disp[], uscite: Disp[]): Rodecaster | null {
+  const r = ingressi.filter((d) => RODECASTER.test(d.label))
+  if (!r.length) return null
+  const chatIn = r.find((d) => /chat/i.test(d.label))
+  const chatOut = uscite.find((d) => RODECASTER.test(d.label) && /chat/i.test(d.label))
+  const scelto = chatIn && chatOut ? chatIn : (r.find((d) => /main|principal/i.test(d.label)) ?? r[0])
+  const nome = (/(r[oøØ]de\s*caster(?:\s+(?:duo|pro\s*ii|pro\s*2|pro|video))?)/i.exec(scelto.label)?.[1] ?? 'RodeCaster').replace(/\s+/g, ' ')
+  // la musica sul canale USB principale: torna alla radio dalla Chat (o dall'ingresso principale) col cursore del mixer
+  const musica = uscite.find((d) => RODECASTER.test(d.label) && !/chat/i.test(d.label)) ?? null
+  return { nome, ingresso: scelto.deviceId, uscita: chatIn && chatOut ? chatOut.deviceId : null, musica: musica?.deviceId ?? null }
+}
+
+/** Impostazioni per andare in onda con il RodeCaster: un solo ingresso, cuffia sulla sua uscita Chat. */
+export function mixerRodecaster(m: ImpostazioniMixer, r: Rodecaster): ImpostazioniMixer {
+  return {
+    ...m,
+    modo: 'mixer',
+    canali: [{ id: 'mixer', nome: r.nome, deviceId: r.ingresso, parte: 'stereo', volumeDb: 0, muto: false }],
+    pc: { ...m.pc, attivo: false },
+    cuffiaId: r.uscita ?? '',
+    musicaId: r.musica ?? '',
+    // senza il canale Chat lo studio tornerebbe in onda dal RodeCaster
+    ritorno: r.uscita ? m.ritorno : false
+  }
+}
+
+/** Si torna ai microfoni del computer. */
+export function mixerMicrofoni(m: ImpostazioniMixer): ImpostazioniMixer {
+  const d = mixerPredefinito()
+  return { ...m, modo: 'microfoni', canali: d.canali, cuffiaId: '', musicaId: '', ritorno: true }
 }

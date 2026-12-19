@@ -64,6 +64,31 @@ describe('registrazione automatica delle dirette esterne (scelta del 14/12/2026)
     await rec.stop()
   })
 
+  it("esterna fuori fascia con il programma scelto nell'app: la registrazione va in quel programma, da rivedere", async () => {
+    let scelto: string | null = null
+    const { clock, p, rec, drafts, audio } = setup('2026-12-14T23:10:00', { programmaEsterna: () => scelto })
+    const prog = p.saveProgram({ title: 'Musica in piazza', slots: [] })
+    scelto = prog.id
+    rec.setEsterna(true)
+    expect(rec.recording()).toEqual([expect.objectContaining({ programId: prog.id })])
+    expect(p.get(ESTERNE_ID)).toBeUndefined()
+    expect(p.episodes()[0].title).toBe('Musica in piazza – diretta esterna del 14 dicembre 2026, ore 23:10')
+    await audio()
+    clock.t += 30 * 60_000
+    rec.setEsterna(false)
+    clock.t += ESTERNA_ATTESA_MS
+    rec.tick()
+    await wait()
+    expect(rec.recording()).toHaveLength(0)
+    expect(drafts).toHaveLength(1)
+    expect(p.episodes()[0]).toMatchObject({ programId: prog.id, status: 'bozza' })
+    // programma scelto che non esiste più: si torna a "Dirette esterne"
+    scelto = 'sparito'
+    rec.setEsterna(true)
+    expect(rec.recording()).toEqual([expect.objectContaining({ programId: ESTERNE_ID })])
+    await rec.stop()
+  })
+
   it('esterna che cade e rientra in pochi secondi (4G): stessa registrazione', async () => {
     const { clock, p, rec, audio } = setup('2026-12-14T23:10:00')
     rec.setEsterna(true)

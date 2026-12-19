@@ -310,9 +310,10 @@ acceso** o **spento**. Se internet cade, una striscia gialla dice cosa succede e
 1. Appena entri sei **FUORI ONDA**: la radio continua con lo studio (o con la musica di riserva). Parla nel
    microfono: la barra colorata sotto **Microfoni e audio** si deve muovere. Se resta ferma, scegli un altro
    microfono nell'elenco. Lo studio intanto vede che sei pronto e può ascoltarti con **🎧 Ascolta chi è fuori**.
-2. **Cosa vedono gli ascoltatori:** scegli il **programma** e, se vuoi, scrivi una riga (es. "In diretta dalla
-   piazza"), poi **Cambia il titolo**. Se fai sentire una canzone, la radio la riconosce e mostra il suo titolo
-   finché dura.
+2. **Cosa vedono gli ascoltatori:** in **Quale programma fai?** scegli il programma e, se vuoi, scrivi una riga
+   (es. "In diretta dalla piazza"), poi **Cambia il titolo**. Il programma scelto vale anche per la registrazione:
+   fuori dall'orario del programma la diretta si registra lì (e non in "Dirette esterne"), sempre da rivedere. Quando suoni un brano dal player vedono il suo titolo
+   finché dura; una canzone fatta sentire in altro modo, la radio prova a riconoscerla.
 3. Premi il tasto verde **▶ IN ONDA** e conferma due volte (**Sì**, poi **Sì, VAI IN ONDA**): la radio ti sente al
    posto dello studio. Non serve che lo studio accetti. Se lasci le domande a metà, dopo 20 secondi torna il tasto.
 4. Quando hai finito premi **⏹ FUORI ONDA** e poi **Sì, FUORI ONDA** (con **No, resto in onda** torni indietro):
@@ -327,9 +328,29 @@ lo studio e il pannello.
 Se internet cade mentre sei in onda, la radio torna allo studio; se internet torna entro 10 minuti rientri in onda
 da solo. Se chiudi l'app mentre sei in onda, ti chiede conferma; dopo un minuto la radio torna allo studio.
 
-**Microfoni e audio:** puoi usare fino a **4 microfoni** (**+ Aggiungi un microfono**; **Togli questo
-microfono** chiede conferma) e l'**audio del computer** (spunta **Manda in onda** per mandare una musica o un
-video del computer). Ognuno ha il suo **Volume** e il tasto **🎙 Acceso** / **🔇 Spento: premi per accendere**. Se
+**🎵 Musica dal computer (il player):** trascina i brani dal computer dentro il riquadro, oppure premi **+ Aggiungi
+brani** (mp3, wav, flac, m4a, ogg…). L'elenco resta anche quando chiudi l'app; con **↑ ↓** cambi l'ordine, con **✕**
+togli un brano dall'elenco (il file resta sul computer). Premi **▶** accanto a un brano (o fai doppio clic) per
+mandarlo in onda: va alla radio insieme alla tua voce e lo senti in cuffia. In grande vedi quanto manca (gli ultimi
+15 secondi lampeggiano in rosso); **⏹ Ferma** lo chiude con una breve dissolvenza. Di solito la musica si ferma alla
+fine del brano, come un jingle; con **Uno dopo l'altro** parte da solo il brano seguente. **Volume** regola solo la
+musica. Gli ascoltatori vedono "Artista – Titolo" (preso dal file o dal suo nome) finché dura il brano, poi torna il
+titolo del programma. I brani suonati per almeno 30 secondi finiscono nel registro per il report SIAE, tranne quelli
+più corti di un minuto (jingle e sigle).
+
+**Con il RodeCaster:** se colleghi un RØDECaster (Duo, Pro II…) l'app se ne accorge da sola e mostra **Il tuo
+RØDECaster**: microfoni, volumi e cuffie li regoli sul RodeCaster come sempre, e nell'app vedi solo la barra di
+**Quello che va alla radio**. L'app ascolta il canale **Chat** del RodeCaster e ci manda lo studio: lo senti nelle
+cuffie del RodeCaster (se non lo senti alza il cursore della **Chat**), e la tua voce te la dà il RodeCaster senza
+ritardo. La **musica del player** invece entra nel RodeCaster sul canale **USB** (non sulla Chat): per mandarla in
+onda alza quel cursore, come per un microfono, e la senti nelle sue cuffie. Se il RodeCaster non ha il canale Chat
+attivo, lo studio in cuffia resta spento (tornerebbe in onda come eco): attivalo nell'app RØDE Central. Per tornare
+ai microfoni del computer premi **Non uso il mixer**; se poi ricolleghi il RodeCaster, l'app ti propone **Usa il
+RØDECaster**.
+
+**Microfoni e audio** (senza mixer): puoi usare fino a **4 microfoni** (**+ Aggiungi un microfono**; **Togli questo
+microfono** chiede conferma). L'**audio del computer** (spunta **Manda in onda** per mandare tutto quello che suona
+sul computer) si trova nelle regolazioni avanzate: per la musica usa il player. Ognuno ha il suo **Volume** e il tasto **🎙 Acceso** / **🔇 Spento: premi per accendere**. Se
 hai spostato un volume, **Normale** lo rimette com'era. In fondo, **Quello che va alla radio** mostra il livello
 finale; se compare "Troppo forte" abbassa un po' i volumi. Sul Mac l'audio del computer richiede macOS 13 o più
 nuovo.
@@ -344,13 +365,16 @@ capisce te lo chiede una volta (**Stai usando una cuffia?**). Con le casse, ment
 la tua voce si spengono da soli e tornano quando chiudi il microfono: così il microfono non li riprende e non va in
 onda l'eco. Se l'app ha capito male, premi **No, è una cuffia** o **No, sono le casse**.
 
-**Registrazione:**
+**Registrazione:** non devi fare niente. La radio registra da sola ogni diretta
+([vedi sotto](#ogni-esterna-si-registra-da-sola)) e, quando premi IN ONDA, l'app salva anche una **copia di
+sicurezza sul computer** (te lo dice una riga sotto il tasto): serve se internet cade. Si ferma da sola con FUORI
+ONDA; la trovi nella cartella delle registrazioni (regolazioni avanzate). Con le regolazioni avanzate compare il
+riquadro **⏺ Registrazione** per farlo a mano:
 
 - **Registra la puntata**: scegli il programma e premi **⏺ Registra la puntata**. La puntata si salva sulla radio
   e, per sicurezza, anche sul computer, come i programmi dallo studio
   ([sezione 13](#programmi-fatti-dallo-studio)). Comincia da sola quando premi IN ONDA. Alla fine premi **⏹
-  Programma finito** e conferma: la puntata si pubblica da sola (se il collegamento è caduto la trovi in "Puntate
-  da rivedere" nel pannello). La registrazione non parte da sola all'orario del programma: va avviata dall'app.
+  Programma finito** e conferma: la puntata la trovi in "Puntate da rivedere" nel pannello. La registrazione non parte da sola all'orario del programma: va avviata dall'app.
 - **💾 Registra solo sul computer**: un file sul computer, senza puntata sulla radio (**Apri la cartella** per
   trovarlo).
 
@@ -365,7 +389,7 @@ per comandare lo studio da fuori. **📖 Guida** apre questa guida.
   versione nuova vedi cosa cambia e su Windows **Aggiorna adesso** (l'app si chiude e si riapre in un minuto), sul
   Mac **Scarica la versione nuova** (da installare come la prima volta). Mentre sei in onda non si aggiorna.
 - **Avanzate**: **Mostra le regolazioni avanzate** fa comparire le cose tecniche che di solito non servono:
-  qualità dell'invio (più bassa se internet è molto lento), cartella delle registrazioni sul computer, quale
+  audio del computer, registrazione a mano, qualità dell'invio (più bassa se internet è molto lento), cartella delle registrazioni sul computer, quale
   ingresso della scheda audio usare (utile con una scheda a due ingressi), volumi in dB, il limitatore, il segno
   d'inizio della puntata (**📍 Segna inizio**) e i numeri della linea.
 

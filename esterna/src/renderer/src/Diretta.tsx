@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Canale, Impostazioni, ImpostazioniMixer, TipoUscita, Programma, StatoRegistrazioneLocale, StatoRegistrazioneProgrammi, StatoServer, LineaStato } from '../../shared/api'
-import { DB_MAX, DB_MIN, MAX_CANALI, nuovoCanale } from '../../shared/mixer'
+import { MAX_CANALI, mixerMicrofoni, mixerRodecaster, nuovoCanale, type Rodecaster } from '../../shared/mixer'
+import { Fader, Livello, useLivelli } from './Strumenti'
+import { Player } from './Player'
 import { dispositivi, type Motore } from './motore'
 import { testoErrore } from './App'
 import { ConfermaBottone } from './Conferma'
@@ -17,63 +19,42 @@ function durata(ms: number): string {
 const ora = (ms: number): string => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
 const mb = (b: number): string => `${(b / 1024 / 1024).toLocaleString('it-IT', { maximumFractionDigits: 0 })} MB`
 
-/** Indicatore di livello (dBFS, da -48 a 0). */
-function Livello({ valore }: { valore: number }) {
-  const db = valore > 0 ? 20 * Math.log10(valore) : -60
-  const pct = Math.max(0, Math.min(100, ((db + 48) / 48) * 100))
+/** Con il RodeCaster (19/12/2026): voce, microfoni e cuffie li regola lui; qui solo quello che arriva alla radio. */
+function MixerEsterno({ imp, cambiaMixer, motore, rode }: { imp: Impostazioni; cambiaMixer: (m: ImpostazioniMixer) => void; motore: Motore; rode: Rodecaster | null }) {
+  const m = imp.mixer
+  const l = useLivelli(motore)
+  const c = m.canali[0]
+  const avanzate = imp.mostraAvanzate
   return (
-    <div className="livello" title={`${db.toFixed(1)} dBFS`}>
-      <div className={`livello-pieno ${db > -1 ? 'clip' : db > -9 ? 'alto' : ''}`} style={{ width: `${pct}%` }} />
-    </div>
-  )
-}
-
-/** Livelli aggiornati 20 volte al secondo, con la tenuta del picco. */
-function useLivelli(motore: Motore) {
-  const [l, setL] = useState(() => motore.livelli())
-  useEffect(() => {
-    const tenuti = new Map<string, number>()
-    let raf = 0
-    let ultimo = 0
-    const giro = (t: number): void => {
-      raf = requestAnimationFrame(giro)
-      if (t - ultimo < 50) return
-      ultimo = t
-      const x = motore.livelli()
-      const tieni = (k: string, v: number): number => {
-        const h = Math.max(v, (tenuti.get(k) ?? 0) * 0.85)
-        tenuti.set(k, h)
-        return h
-      }
-      const canali = new Map<string, number>()
-      for (const [k, v] of x.canali) canali.set(k, tieni(k, v))
-      setL({ canali, pc: tieni('pc', x.pc), uscita: tieni('uscita', x.uscita), riduzione: x.riduzione })
-    }
-    raf = requestAnimationFrame(giro)
-    return () => cancelAnimationFrame(raf)
-  }, [motore])
-  return l
-}
-
-function Fader({ db, onChange, avanzate, normale = 0 }: { db: number; onChange: (db: number) => void; avanzate: boolean; normale?: number }) {
-  return (
-    <div className="fader">
-      <span className="etichetta">Volume</span>
-      <input type="range" min={DB_MIN} max={DB_MAX} step={0.5} value={db} onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => onChange(normale)} title="Doppio clic: volume normale" />
-      {avanzate ? (
-        <span className="db">{db <= DB_MIN ? '−∞' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`}</span>
+    <section className="riquadro mixer">
+      <h2>🎚 Il tuo {c?.nome || 'mixer'}</h2>
+      {rode ? (
+        <div className="nota">
+          Microfoni e volumi li regoli sul {c?.nome || 'mixer'}, come sempre. Qui vedi quello che arriva alla radio: parlando, la barra si deve muovere.
+        </div>
       ) : (
-        db !== normale && (
-          <button className="piccolo" onClick={() => onChange(normale)} title="Rimette il volume normale">
-            Normale
-          </button>
-        )
+        <div className="errore">Il {c?.nome || 'mixer'} non risulta collegato al computer: controlla il cavo USB.</div>
       )}
-    </div>
+      <div className="riga uscita">
+        <span className="etichetta">Quello che va alla radio</span>
+        <Livello valore={l.uscita} />
+        {l.riduzione < -6 && <span className="limitatore attivo">Troppo forte: abbassa un po' il volume generale del {c?.nome || 'mixer'}</span>}
+      </div>
+      {c && motore.errori.get(c.id) && <div className="errore">{motore.errori.get(c.id)}</div>}
+      {avanzate && c && <Fader db={c.volumeDb} onChange={(db) => cambiaMixer({ ...m, canali: [{ ...c, volumeDb: db }] })} avanzate />}
+      <div className="nota">
+        {m.cuffiaId
+          ? `Lo studio lo senti nelle cuffie del ${c?.nome || 'mixer'} (canale "Chat"): se non lo senti, alza il cursore della Chat. La musica del player entra invece sul canale USB.`
+          : `Il ${c?.nome || 'mixer'} non ha il canale "Chat" attivo: per non mandare l'eco in onda lo studio non si sente in cuffia. Attiva la Chat nell'app RØDE Central.`}
+      </div>
+      <ConfermaBottone className="piccolo" domanda="Usare i microfoni del computer invece del mixer?" si="Sì, i microfoni" onSi={() => cambiaMixer(mixerMicrofoni(m))}>
+        Non uso il mixer
+      </ConfermaBottone>
+    </section>
   )
 }
 
-function Mixer({ imp, cambiaMixer, motore }: { imp: Impostazioni; cambiaMixer: (m: ImpostazioniMixer) => void; motore: Motore }) {
+function Mixer({ imp, cambiaMixer, motore, rode }: { imp: Impostazioni; cambiaMixer: (m: ImpostazioniMixer) => void; motore: Motore; rode: Rodecaster | null }) {
   const m = imp.mixer
   const l = useLivelli(motore)
   const [ingressi, setIngressi] = useState<MediaDeviceInfo[]>([])
@@ -93,6 +74,17 @@ function Mixer({ imp, cambiaMixer, motore }: { imp: Impostazioni; cambiaMixer: (
   return (
     <section className="riquadro mixer">
       <h2>🎚 Microfoni e audio</h2>
+      {rode && (
+        <div className="domanda-cuffia">
+          <strong>Hai collegato un {rode.nome}.</strong>
+          <span className="nota">Con il mixer è tutto più semplice: microfoni e cuffie li regoli sul {rode.nome}.</span>
+          <div className="bottoni">
+            <button className="primario" onClick={() => cambiaMixer(mixerRodecaster(m, rode))}>
+              Usa il {rode.nome}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="nota">Parla nel microfono: la barra colorata si deve muovere. Se resta ferma, scegli un altro microfono qui sotto.</div>
       <div className="strisce">
         {m.canali.map((c) => (
@@ -135,6 +127,7 @@ function Mixer({ imp, cambiaMixer, motore }: { imp: Impostazioni; cambiaMixer: (
             )}
           </div>
         ))}
+        {(avanzate || m.pc.attivo) && (
         <div className={`striscia pc ${!m.pc.attivo ? 'spenta' : m.pc.muto ? 'muta' : ''}`}>
           <div className="riga">
             <b className="nome">💻 Audio del computer</b>
@@ -161,6 +154,7 @@ function Mixer({ imp, cambiaMixer, motore }: { imp: Impostazioni; cambiaMixer: (
           <small>Per mandare in onda quello che suona sul computer (una musica, un video). Usa per la cuffia un'uscita diversa da quella del computer, se no va in onda anche quello che senti in cuffia.</small>
           {motore.errori.get('pc') && <div className="errore">{motore.errori.get('pc')}</div>}
         </div>
+        )}
       </div>
       <div className="riga uscita">
         {m.canali.length < MAX_CANALI && (
@@ -222,6 +216,26 @@ function Cuffia({ imp, cambiaMixer, stato, motore }: { imp: Impostazioni; cambia
     navigator.mediaDevices.addEventListener('devicechange', leggi)
     return () => navigator.mediaDevices.removeEventListener('devicechange', leggi)
   }, [])
+  if (m.modo === 'mixer') {
+    return (
+      <section className="riquadro cuffia">
+        <h2>🎧 Cuffia</h2>
+        <label className="interruttore">
+          <input type="checkbox" checked={m.ritorno} disabled={!m.cuffiaId} onChange={(e) => cambiaMixer({ ...m, ritorno: e.target.checked })} /> Senti lo studio in cuffia
+          {m.ritorno && m.cuffiaId && (
+            <span className="nota">{!stato?.regia && !motore.ritornoVeloce() ? ' (lo studio è spento)' : motore.ritornoInAscolto() ? ' (lo senti)' : ' (sta arrivando…)'}</span>
+          )}
+        </label>
+        {m.ritorno && m.cuffiaId && (
+          <label>
+            Volume dello studio in cuffia
+            <input type="range" min={0} max={1} step={0.01} value={m.ritornoVolume} onChange={(e) => cambiaMixer({ ...m, ritornoVolume: Number(e.target.value) })} />
+          </label>
+        )}
+        <small>La tua voce in cuffia te la dà già il mixer, senza ritardo.</small>
+      </section>
+    )
+  }
   return (
     <section className="riquadro cuffia">
       <h2>🎧 Cuffia</h2>
@@ -288,6 +302,9 @@ function Registrazione({ imp, programmi, stato }: { imp: Impostazioni; programmi
   }
   const c = s?.corrente
   const locale = loc?.attiva
+  // la radio registra già da sola ogni diretta (19/12/2026): il riquadro si vede solo con le Avanzate o se c'è
+  // una registrazione fatta a mano in corso o da mandare
+  if (!avanzate && !c && !(locale && !loc?.automatica) && !s?.invii.length) return null
   return (
     <section className={`riquadro registrazione ${c || locale ? 'rec' : ''}`}>
       <h2>⏺ Registrazione</h2>
@@ -308,7 +325,7 @@ function Registrazione({ imp, programmi, stato }: { imp: Impostazioni; programmi
       ) : locale ? (
         <>
           <div>
-            <span className="punto-rec" /> Sto registrando sul computer dalle {loc?.inizio ? ora(loc.inizio) : ''} ({loc?.inizio ? durata(now - loc.inizio) : ''}{avanzate ? `, ${mb(loc?.byte ?? 0)}` : ''})
+            <span className="punto-rec" /> {loc?.automatica ? 'Copia di sicurezza sul computer' : 'Sto registrando sul computer'} dalle {loc?.inizio ? ora(loc.inizio) : ''} ({loc?.inizio ? durata(now - loc.inizio) : ''}{avanzate ? `, ${mb(loc?.byte ?? 0)}` : ''})
           </div>
           <div className="riga">
             <ConfermaBottone className="pericolo" domanda="Fermare la registrazione?" si="Sì, ferma" onSi={() => esegui(api.registraLocale(false), setLoc)}>
@@ -333,8 +350,8 @@ function Registrazione({ imp, programmi, stato }: { imp: Impostazioni; programmi
             </button>
           </div>
           <div className="nota">
-            La puntata si salva sulla radio e, per sicurezza, anche su questo computer. Quando hai finito premi "Programma finito": la puntata si
-            pubblica da sola (se il collegamento è caduto, la trovi in "Puntate da rivedere" nel pannello).
+            La puntata si salva sulla radio e, per sicurezza, anche su questo computer. Quando hai finito premi "Programma finito": la puntata la trovi
+            in "Puntate da rivedere" nel pannello. Di solito non serve: la radio registra già da sola ogni diretta.
           </div>
           <div className="riga">
             <button onClick={() => esegui(api.registraLocale(true), setLoc)} title="Un file sul computer, senza puntata sulla radio">💾 Registra solo sul computer</button>
@@ -361,15 +378,22 @@ export function Diretta({
   setImp,
   stato,
   motore,
-  cambiaMixer
+  cambiaMixer,
+  rode
 }: {
   imp: Impostazioni
   setImp: (i: Impostazioni) => void
   stato: StatoServer | null
   motore: Motore
   cambiaMixer: (m: ImpostazioniMixer) => void
+  rode: Rodecaster | null
 }) {
   const [programmi, setProgrammi] = useState<Programma[]>([])
+  const [copia, setCopia] = useState(false)
+  useEffect(() => {
+    void api.statoLocale().then((l) => setCopia(l.attiva && l.automatica))
+    return api.onLocale((l) => setCopia(l.attiva && l.automatica))
+  }, [])
   const [testo, setTesto] = useState(imp.testo)
   const [errore, setErrore] = useState<string | null>(null)
   const [conferma, setConferma] = useState(false)
@@ -461,6 +485,7 @@ export function Diretta({
             </button>
           )
         )}
+        {copia && <div className="nota">💾 Una copia di sicurezza si sta salvando anche su questo computer.</div>}
         {collegato && e && !e.audio && <div className="nota">La radio non riceve ancora la tua voce: aspetta qualche secondo.</div>}
         {collegato && e?.linea && <Linea linea={e.linea} via={e.via ?? null} avanzate={imp.mostraAvanzate} />}
         {errore && <div className="errore">{errore}</div>}
@@ -470,7 +495,7 @@ export function Diretta({
         <h2>📝 Cosa vedono gli ascoltatori</h2>
         <div className="riga">
           <select value={imp.programId ?? ''} onChange={(x) => meta(x.target.value || null, testo)}>
-            <option value="">Nessun programma</option>
+            <option value="">Quale programma fai?</option>
             {programmi.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.title}
@@ -490,11 +515,12 @@ export function Diretta({
           </button>
         </div>
         <div className="nota">
-          Gli ascoltatori leggono: <b>{e?.titolo ?? (testo || 'In diretta')}</b>. Se fai sentire una canzone, la radio la riconosce e mostra il suo titolo finché dura.
+          Gli ascoltatori leggono: <b>{e?.titolo ?? (testo || 'In diretta')}</b>. Quando suoni un brano dal player qui sotto vedono il suo titolo finché dura; anche una canzone fatta sentire in altro modo, la radio prova a riconoscerla. Il programma scelto vale anche per la registrazione che la radio fa da sola.
         </div>
       </section>
 
-      <Mixer imp={imp} cambiaMixer={cambiaMixer} motore={motore} />
+      <Player imp={imp} setImp={setImp} motore={motore} />
+      {imp.mixer.modo === 'mixer' ? <MixerEsterno imp={imp} cambiaMixer={cambiaMixer} motore={motore} rode={rode} /> : <Mixer imp={imp} cambiaMixer={cambiaMixer} motore={motore} rode={rode} />}
       <div className="due">
         <Cuffia imp={imp} cambiaMixer={cambiaMixer} stato={stato} motore={motore} />
         <Registrazione imp={imp} programmi={programmi} stato={stato} />

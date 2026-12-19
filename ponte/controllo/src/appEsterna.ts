@@ -44,6 +44,8 @@ export type FromApp =
   | { t: 'hello'; versione?: string; inOnda?: boolean; programId?: string | null; testo?: string; micAperto?: boolean }
   | { t: 'onda'; on: boolean }
   | { t: 'meta'; programId?: string | null; testo?: string }
+  /** Player dell'app (19/12/2026): brano partito (titolo vuoto = musica fermata). */
+  | { t: 'brano'; artista?: string; titolo?: string; durata?: number }
   /** Collegamento WebRTC: offerta dell'app (la risposta arriva con rtc-risposta). */
   | { t: 'rtc-offerta'; sdp: string }
   /** L'app chiude il WebRTC (non passa: torna all'HTTPS). */
@@ -94,9 +96,21 @@ export interface AppEsternaDeps {
   }
   /** Audio dell'app che arriva al server (HTTPS o WebRTC), per le statistiche del collegamento. */
   onAudio?: (on: boolean) => void
+  /** Brano del player dell'app partito, in onda (titolo per /api/nowplaying). */
+  onBranoInizio?: (b: { artist: string; title: string; duration: number }) => void
+  /**
+   * Brano del player dell'app suonato davvero (almeno BRANO_MIN_S secondi, non un jingle): va nel registro
+   * dei brani e da lì nel report SIAE.
+   */
+  onBranoSuonato?: (b: { artist: string; title: string; duration: number; at: string }) => void
   /** Avviso a chi gestisce la radio (bot Telegram/email). */
   avvisa?: (testo: string) => void
 }
+
+/** Un brano del player va nel registro solo dopo questi secondi (premuto per sbaglio e fermato non conta). */
+export const BRANO_MIN_S = 30
+/** Sotto questa durata è un jingle o una sigla: niente registro SIAE (solo musica, scelta del 15/11/2026). */
+export const BRANO_JINGLE_S = 60
 
 /**
  * App IN ONDA in silenzio (scelta 2 di cristian, 19/12/2026). Liquidsoap avvisa dopo SILENZIO_LQ_S secondi senza audio
@@ -184,6 +198,9 @@ export class AppEsterna {
   private offTimer: ReturnType<typeof setTimeout> | null = null
   private songTimer: ReturnType<typeof setTimeout> | null = null
   private song: { artist: string; title: string } | null = null
+  /** Brano del player dell'app: fino a quando suona (ms) e attesa per scriverlo nel registro. */
+  private playerFino = 0
+  private playerTimer: ReturnType<typeof setTimeout> | null = null
   /** Microfoni dell'app aperti (le versioni che non lo dicono contano come aperti). */
   private micAperto = true
   /** Silenzio dall'app: da quando (ms), null se l'audio c'è. */
@@ -299,6 +316,8 @@ export class AppEsterna {
           void this.setOnda(msg.on === true)
         } else if (msg.t === 'meta') {
           this.setMeta(msg.programId, msg.testo)
+        } else if (msg.t === 'brano') {
+          this.branoApp(msg)
         } else if (msg.t === 'rtc-offerta') {
           void this.rtcApri(c, typeof msg.sdp === 'string' ? msg.sdp : '')
         } else if (msg.t === 'rtc-chiudi') {
@@ -411,6 +430,43 @@ export class AppEsterna {
       this.song = null
       void this.sendTitle()
     }, Math.max(15, Math.min(15 * 60, remainingSec)) * 1000)
+  }
+
+  /** Il player dell'app sta suonando un brano (il riconoscimento intanto si ferma: il brano lo dice l'app). */
+  playerAttivo(): boolean {
+    return this.playerFino > this.now()
+  }
+
+  /** Brano partito (o fermato) dal player dell'app. */
+  private branoApp(m: { artista?: unknown; titolo?: unknown; durata?: unknown }): void {
+    if (this.playerTimer) clearTimeout(this.playerTimer)
+    this.playerTimer = null
+    const title = pulisciTesto(m.titolo)
+    const artist = pulisciTesto(m.artista)
+    const d = Number(m.durata)
+    const duration = Number.isFinite(d) && d > 0 ? Math.min(d, 3 * 3600) : 0
+    if (!title || !this.effective) {
+      this.playerFino = 0
+      // musica fermata: torna il titolo del programma
+      if (this.song) {
+        if (this.songTimer) clearTimeout(this.songTimer)
+        this.songTimer = null
+        this.song = null
+        void this.sendTitle()
+      }
+      return
+    }
+    const at = new Date(this.now()).toISOString()
+    // durata non nota: si considera in corso per 10 minuti (o finché l'app dice che è finito)
+    this.playerFino = this.now() + (duration || 600) * 1000
+    this.brano(artist, title, duration || 600)
+    this.d.onBranoInizio?.({ artist, title, duration })
+    this.log(`${this.user ?? '?'} suona dal player: ${artist ? `${artist} - ` : ''}${title}`)
+    if (duration && duration < BRANO_JINGLE_S) return
+    this.playerTimer = setTimeout(() => {
+      this.playerTimer = null
+      if (this.effective) this.d.onBranoSuonato?.({ artist, title, duration, at })
+    }, BRANO_MIN_S * 1000)
   }
 
   /** IN ONDA / FUORI ONDA. */
@@ -614,6 +670,11 @@ export class AppEsterna {
         clearTimeout(this.songTimer)
         this.songTimer = null
         this.song = null
+      }
+      if (!eff) {
+        if (this.playerTimer) clearTimeout(this.playerTimer)
+        this.playerTimer = null
+        this.playerFino = 0
       }
       this.d.onAir(eff, this.user ?? '', this.titolo())
     }

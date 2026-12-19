@@ -20,6 +20,12 @@ export interface Canale {
 export type TipoUscita = 'cuffia' | 'altoparlanti'
 
 export interface ImpostazioniMixer {
+  /**
+   * Come si va in onda (19/12/2026): 'microfoni' = microfoni o scheda audio mixati qui; 'mixer' = un mixer come
+   * il RodeCaster fa già tutto (un solo ingresso, niente propria voce in cuffia); null = non ancora deciso (se si
+   * trova un RodeCaster si passa da soli a 'mixer').
+   */
+  modo: 'microfoni' | 'mixer' | null
   canali: Canale[]
   /** Audio del computer (tutto quello che suona sul PC). */
   pc: { attivo: boolean; volumeDb: number; muto: boolean; inCuffia: boolean }
@@ -31,11 +37,37 @@ export interface ImpostazioniMixer {
    * mentre un microfono è aperto, lo studio e la propria voce si spengono (niente eco o fischio in onda).
    */
   tipiUscita: Record<string, TipoUscita>
+  /**
+   * Uscita della musica del player ('' = va in onda dall'app). Con il RodeCaster è la sua uscita USB principale
+   * (scelta di cristian, 19/12/2026): la musica entra nel suo canale USB, si regola dal cursore e torna in onda
+   * dalla Chat insieme ai microfoni.
+   */
+  musicaId: string
   /** Ritorno dello studio in cuffia. */
   ritorno: boolean
   ritornoVolume: number
   /** Qualità dell'invio al server (kbit/s). */
   kbps: 96 | 128 | 160 | 256
+}
+
+/** Un brano del player (file sul computer). */
+export interface BranoPlayer {
+  id: string
+  /** Nome del file, da mostrare (il percorso resta nel processo principale). */
+  file: string
+  titolo: string
+  artista: string
+  /** Secondi (0 = non si sa ancora). */
+  durata: number
+}
+
+/** Player dei file del computer (19/12/2026). */
+export interface ImpostazioniPlayer {
+  brani: BranoPlayer[]
+  /** Finito un brano parte il successivo (altrimenti si ferma, come un jingle). */
+  unoDopoAltro: boolean
+  /** Volume della musica (dB). */
+  volumeDb: number
 }
 
 export interface Impostazioni {
@@ -53,6 +85,7 @@ export interface Impostazioni {
   testoGrande: boolean
   /** Mostra le regolazioni tecniche (qualità, canali della scheda, dettagli della linea…). */
   mostraAvanzate: boolean
+  player: ImpostazioniPlayer
 }
 
 /** Messaggi WebRTC dal processo principale: connessione nuova (si prova il WebRTC), risposta, errore. */
@@ -93,6 +126,8 @@ export interface StatoRegistrazioneLocale {
   problema: string | null
   /** Ultimo file finito. */
   ultimo: string | null
+  /** Copia di sicurezza partita da sola con IN ONDA (si ferma da sola con FUORI ONDA). */
+  automatica: boolean
 }
 
 /** Perché adesso non si può aggiornare: si è IN ONDA o si sta registrando. */
@@ -158,6 +193,17 @@ export interface EsternaApi {
   versione(): Promise<string>
   piattaforma: 'win32' | 'darwin' | 'linux'
   apriGuida(): Promise<void>
+  // player dei file del computer
+  /** Finestra per scegliere i file; li aggiunge in fondo all'elenco. */
+  aggiungiBrani(): Promise<Impostazioni>
+  /** File trascinati nella finestra. */
+  aggiungiFile(files: File[]): Promise<Impostazioni>
+  /** Ordine, brani tolti, "uno dopo l'altro", volume (si possono solo togliere o spostare i brani già aggiunti). */
+  salvaPlayer(p: ImpostazioniPlayer): Promise<Impostazioni>
+  /** Il file del brano, per suonarlo. */
+  leggiBrano(id: string): Promise<ArrayBuffer>
+  /** Brano partito (titolo agli ascoltatori e registro SIAE) o fermato (null). */
+  branoInOnda(b: { artista: string; titolo: string; durata: number } | null): void
 }
 
 declare global {

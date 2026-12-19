@@ -424,6 +424,9 @@ const appEsterna = new AppEsterna({
       }
     : undefined,
   onAudio: (on) => collegamentoEsterna.collegata(on),
+  // player dell'app: il titolo subito, il registro (SIAE) dopo 30 secondi suonati
+  onBranoInizio: (b) => setNowPlaying({ artist: b.artist, title: b.title, duration: b.duration, at: Date.now(), source: 'esterna' }),
+  onBranoSuonato: (b) => void playLog.add({ at: b.at, source: 'esterna', id: '', title: b.title, artist: b.artist, duration: b.duration }),
   avvisa: (t) => void notifier.send(t)
 })
 const appSockets = APP_PASSWORD ? voiceSockets({ host: VOICE_HOST, port: 41050 }, 41060, (pkt) => appEsterna.ritornoRtc(pkt)) : null
@@ -600,6 +603,7 @@ const esterne = new EsterneRecognition({
   unknowns,
   playLog,
   url: env('RICONOSCIMENTO_AUDIO_URL', 'http://liquidsoap:8093/programma'),
+  pausa: () => appEsterna.playerAttivo(),
   onUnknown: (n, u) => {
     // con il bot delle etichette arriva subito l'audio da etichettare
     if (labelBot) {
@@ -828,6 +832,11 @@ if (env('REGISTRAZIONE_PUNTATE', 'si') !== 'no') {
     bitrate: env('PUNTATE_BITRATE', '128k'),
     noSpace: () => disk.check(DATA_DIR),
     esterne: env('REGISTRA_ESTERNE', 'si') !== 'no',
+    // programma scelto nell'app Radio Esterna: la registrazione dell'esterna va lì (19/12/2026)
+    programmaEsterna: () => {
+      const st = appEsterna.status()
+      return st.inOnda ? st.programId : null
+    },
     // registrazione partita, non partita, senza audio, scartata: subito sul bot (scelta di cristian, 17/12/2026)
     avvisa: (text) => void notifier.send(text).catch(() => {}),
     onDraft: (e) => {

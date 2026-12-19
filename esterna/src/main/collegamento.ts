@@ -142,6 +142,14 @@ export class Collegamento {
     this.manda({ t: 'meta', programId, testo })
   }
 
+  /**
+   * Brano partito dal player (titolo agli ascoltatori e registro SIAE) o fermato (null). Se il collegamento cade
+   * il server lo dimentica: il titolo torna al programma, che è il comportamento più prudente.
+   */
+  brano(b: { artista: string; titolo: string; durata: number } | null): void {
+    this.manda(b ? { t: 'brano', artista: b.artista, titolo: b.titolo, durata: b.durata } : { t: 'brano', titolo: '' })
+  }
+
   /** Microfoni del mixer aperti o chiusi: il server lo sa per decidere cosa fare se in onda c'è silenzio. */
   setMic(aperto: boolean): void {
     if (aperto === this.micAperto) return

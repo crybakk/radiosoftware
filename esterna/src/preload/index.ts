@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AggiornamentoStato, EsternaApi, MessaggioRtc, StatoRegistrazioneLocale, StatoRegistrazioneProgrammi, StatoServer } from '../shared/api'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,7 +44,13 @@ const api: EsternaApi = {
   onAggiornamento: (cb) => ascolta<AggiornamentoStato>('aggiornamento', cb),
   versione: call('versione'),
   piattaforma: process.platform as EsternaApi['piattaforma'],
-  apriGuida: call('apriGuida')
+  apriGuida: call('apriGuida'),
+  aggiungiBrani: call('aggiungiBrani'),
+  // i file trascinati: alla finestra si dà solo il percorso (il file lo legge il processo principale)
+  aggiungiFile: (files) => ipcRenderer.invoke('aggiungiPercorsi', files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
+  salvaPlayer: call('salvaPlayer'),
+  leggiBrano: call('leggiBrano'),
+  branoInOnda: (b) => ipcRenderer.send('brano-in-onda', b)
 }
 
 contextBridge.exposeInMainWorld('esterna', api)

@@ -8,6 +8,7 @@
  */
 import { guadagno, indovinaUscita, nomeUscita, spegniAscolto } from '../../shared/mixer'
 import { InvioRtc } from './rtc'
+import { Lettore } from './lettore'
 import type { Canale, ImpostazioniMixer, TipoUscita } from '../../shared/api'
 
 const api = window.esterna
@@ -49,6 +50,10 @@ export class Motore {
   private readonly analizzatoreUscita = this.ctx.createAnalyser()
   private readonly dest = this.ctx.createMediaStreamDestination()
   private readonly cuffiaBus = this.ctx.createGain()
+  /** Tutto quello che va in cuffia: la propria voce (cuffiaBus) e la musica del player. */
+  private readonly cuffiaUscita = this.ctx.createGain()
+  /** Player dei file del computer: va in onda (dal limitatore) e in cuffia. */
+  readonly lettore = new Lettore(this.ctx, this.bus, this.cuffiaUscita)
   /** Solo se il sistema non sa scegliere l'uscita del mixer: cuffia tramite un elemento audio (meno stabile). */
   private readonly cuffiaDiretta = typeof this.ctx.setSinkId === 'function'
   private readonly cuffia: AudioConUscita = new Audio()
@@ -101,12 +106,13 @@ export class Motore {
     this.uscita.connect(this.analizzatoreUscita)
     this.uscita.connect(this.dest)
     this.analizzatoreUscita.fftSize = 2048
+    this.cuffiaBus.connect(this.cuffiaUscita)
     if (this.cuffiaDiretta) {
       // la cuffia esce direttamente dal mixer, senza passare da un flusso intermedio
-      this.cuffiaBus.connect(this.ctx.destination)
+      this.cuffiaUscita.connect(this.ctx.destination)
     } else {
       const d = this.ctx.createMediaStreamDestination()
-      this.cuffiaBus.connect(d)
+      this.cuffiaUscita.connect(d)
       this.cuffia.srcObject = d.stream
       void this.cuffia.play().catch(() => {})
     }
@@ -219,6 +225,7 @@ export class Motore {
     await this.applicaPc(m)
     this.mixer = m
     await this.setCuffia(m.cuffiaId)
+    await this.lettore.setUscita(m.modo === 'mixer' ? m.musicaId : null)
     await this.controllaUscita(false)
     this.ritornoAcceso = m.ritorno
     this.aggiornaRitorno()
@@ -318,9 +325,13 @@ export class Motore {
   private applicaAscolto(): void {
     const m = this.mixer
     if (!m) return
-    const spento = spegniAscolto(this.infoUscita.tipo, this.ingressi.size ? m.canali.filter((c) => this.ingressi.has(c.id)) : [])
+    // con un mixer (RodeCaster) la propria voce la dà già lui, senza ritardo, e la cuffia è la sua: niente eco
+    const conMixer = m.modo === 'mixer'
+    const spento = !conMixer && spegniAscolto(this.infoUscita.tipo, this.ingressi.size ? m.canali.filter((c) => this.ingressi.has(c.id)) : [])
     this.ascoltoSpento = spento
-    this.cuffiaBus.gain.setTargetAtTime(spento ? 0 : m.cuffiaVolume, this.ctx.currentTime, spento ? 0.03 : 0.1)
+    this.cuffiaBus.gain.setTargetAtTime(spento || conMixer ? 0 : m.cuffiaVolume, this.ctx.currentTime, spento ? 0.03 : 0.1)
+    // la musica del player dalle casse tornerebbe nel microfono aperto: si spegne come lo studio
+    this.lettore.cuffia.gain.setTargetAtTime(spento ? 0 : 1, this.ctx.currentTime, spento ? 0.03 : 0.1)
     const voluto = spento ? 0 : Math.max(0, Math.min(1, m.ritornoVolume))
     if (this.dissolvenza) clearInterval(this.dissolvenza)
     this.dissolvenza = null
@@ -472,12 +483,13 @@ export class Motore {
 
   // ---------- livelli ----------
 
-  livelli(): { canali: Map<string, number>; pc: number; uscita: number; riduzione: number } {
+  livelli(): { canali: Map<string, number>; pc: number; musica: number; uscita: number; riduzione: number } {
     const canali = new Map<string, number>()
     for (const [id, i] of this.ingressi) canali.set(id, picco(i.analizzatore, this.buf))
     return {
       canali,
       pc: this.pc ? picco(this.pc.analizzatore, this.buf) : 0,
+      musica: this.lettore.stato().id ? picco(this.lettore.analizzatore, this.buf) : 0,
       uscita: picco(this.analizzatoreUscita, this.buf),
       riduzione: this.limitatore.reduction
     }
