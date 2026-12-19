@@ -7,6 +7,8 @@
  * (allarme chiuso, riconoscimento dei brani fermato, titoli della regia sul sito) con RickyDJ ancora in onda.
  * Adesso la diretta esterna finisce solo quando non c'è più nessuno dei due.
  */
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+
 export type IngressoEsterna = 'butt' | 'app'
 
 export interface CambioEsterne {
@@ -42,5 +44,78 @@ export class EsterneInOnda {
     if (this.attivi.has('app')) return 'app'
     if (this.attivi.has('butt')) return 'butt'
     return null
+  }
+}
+
+/** Periodo con una diretta esterna in onda (ms); `to` null = ancora in onda. */
+export interface PeriodoEsterna {
+  from: number
+  to: number | null
+}
+
+const CONSERVA_MS = 14 * 24 * 3600_000
+
+/**
+ * Quando c'è stata una diretta esterna in onda (ultime 2 settimane, salvato su file).
+ * Serve alle puntate dei programmi dallo studio: se nel programma c'era un'esterna, il file della regia
+ * non è quello andato in onda (19/12/2026, cristian: "non è veritiera quella della regia").
+ */
+export class StoricoEsterne {
+  private periodi: PeriodoEsterna[] = []
+
+  constructor(
+    private readonly file: string | null,
+    private readonly now: () => number = () => Date.now()
+  ) {
+    if (file && existsSync(file)) {
+      try {
+        const v = JSON.parse(readFileSync(file, 'utf8')) as unknown
+        if (Array.isArray(v)) {
+          this.periodi = v.filter(
+            (p): p is PeriodoEsterna =>
+              !!p && typeof (p as PeriodoEsterna).from === 'number' && ((p as PeriodoEsterna).to === null || typeof (p as PeriodoEsterna).to === 'number')
+          )
+        }
+      } catch {
+        // file rovinato: si riparte
+      }
+    }
+    // rimasto aperto da prima di un riavvio: si chiude adesso (se l'esterna c'è ancora si riapre subito)
+    const aperto = this.periodi.find((p) => p.to === null)
+    if (aperto) {
+      aperto.to = this.now()
+      this.salva()
+    }
+  }
+
+  inizio(): void {
+    if (this.periodi.some((p) => p.to === null)) return
+    this.periodi.push({ from: this.now(), to: null })
+    this.salva()
+  }
+
+  fine(): void {
+    const aperto = this.periodi.find((p) => p.to === null)
+    if (!aperto) return
+    aperto.to = this.now()
+    this.salva()
+  }
+
+  /** C'è stata un'esterna in onda tra `from` e `to` (ms)? */
+  cera(from: number, to: number): boolean {
+    const adesso = this.now()
+    return this.periodi.some((p) => p.from < to && (p.to ?? adesso) > from)
+  }
+
+  private salva(): void {
+    const limite = this.now() - CONSERVA_MS
+    this.periodi = this.periodi.filter((p) => p.to === null || p.to >= limite)
+    if (!this.file) return
+    try {
+      writeFileSync(`${this.file}.tmp`, JSON.stringify(this.periodi))
+      renameSync(`${this.file}.tmp`, this.file)
+    } catch {
+      // disco pieno o non scrivibile: resta in memoria
+    }
   }
 }

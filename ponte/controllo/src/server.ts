@@ -111,7 +111,7 @@ import { distanzaDallaDiretta, fraseRitardo, OreDeiPezzi, RitardoHls } from './r
 import { ErroriImprevisti } from './erroriImprevisti.ts'
 import { RegistroServer } from './registroServer.ts'
 import { ChiaveMcp, gestisciMcp, type StrumentoMcp } from './mcp.ts'
-import { EsterneInOnda, type IngressoEsterna } from './esterneInOnda.ts'
+import { EsterneInOnda, StoricoEsterne, type IngressoEsterna } from './esterneInOnda.ts'
 
 // errori sfuggiti: si scrivono nel log e si va avanti quando è sicuro (vedi erroriImprevisti.ts)
 const erroriImprevisti = new ErroriImprevisti({
@@ -389,6 +389,8 @@ let esternaSince: number | null = null
 let esternaDj: string | null = null
 /** BUTT/Larix e app Radio Esterna in onda, ognuno per conto suo (possono esserci tutti e due). */
 const esterneInOnda = new EsterneInOnda()
+/** Quando c'è stata un'esterna in onda: con un'esterna nel programma il file della regia non vale (puntateRegia). */
+const storicoEsterne = new StoricoEsterne(join(DATA_DIR, 'esterne-in-onda.json'))
 /** Titolo dell'app Radio Esterna in onda (per /api/nowplaying), null se non è in onda. */
 let esternaTitolo: string | null = null
 
@@ -626,6 +628,7 @@ setTimeout(() => {
       // anche la diretta esterna in corso torna "live" per /api/nowplaying
       if (st?.esterna) esternaSince ??= Date.now()
       if (st?.esterna) esterneInOnda.cambia('butt', true, null)
+      if (st?.esterna) storicoEsterne.inizio()
       // esterna già in onda: non si sa se l'app manda il titolo, quindi non lo si copre
       if (st?.esterna) {
         spoken.esternaConnected(Date.now())
@@ -733,7 +736,8 @@ const puntateRegia = new PuntateRegia({
   studio: collegamentoStudio,
   publish: publishDraft,
   daRivedere: (e) => daRivedere(programs.get(e.programId)?.title ?? e.programId, e),
-  seconds: mp3Seconds
+  seconds: mp3Seconds,
+  esterna: (from, to) => storicoEsterne.cera(from, to)
 })
 // app Radio Esterna: stesse regole dei programmi dallo studio, con i collegamenti dell'app al posto della regia
 const collegamentoEsterna = new CollegamentoStudio(join(DATA_DIR, 'collegamento-esterna.json'))
@@ -2523,6 +2527,8 @@ let esternaEvento = false
  */
 function esternaCambia(chi: IngressoEsterna, on: boolean, dj: string | null): void {
   const c = esterneInOnda.cambia(chi, on, dj)
+  if (c.iniziata) storicoEsterne.inizio()
+  if (c.finita) storicoEsterne.fine()
   if (c.iniziata || c.finita) {
     esternaEvento = true
     try {

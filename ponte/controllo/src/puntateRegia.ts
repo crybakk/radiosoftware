@@ -100,6 +100,11 @@ export interface PuntateRegiaDeps {
   seconds: (file: string) => Promise<number>
   /** Chi registra: la regia dello studio o l'app Radio Esterna (cambia solo le note dei segni). */
   chi?: 'regia' | 'esterna'
+  /**
+   * C'è stata una diretta esterna in onda tra `from` e `to` (ms)? Solo per la regia: in quel caso il suo file
+   * non è quello andato in onda e non si usa mai (vale la registrazione del server o quella dell'app Radio Esterna).
+   */
+  esterna?: (from: number, to: number) => boolean
   log?: (s: string) => void
 }
 
@@ -147,6 +152,14 @@ export class PuntateRegia {
     const interr = this.d.studio.interruzioni(f.startedAt, f.endedAt)
     const why = motivo(interr, f)
     const t = taglio(f)
+    // nel programma c'era una diretta esterna (19/12/2026: RickyDJ con Radio Esterna, nessuno in studio): la regia
+    // non è andata in onda, il suo file non vale e non decide nemmeno il taglio. La puntata del server resta intera,
+    // da rivedere; se l'app Radio Esterna manda il suo file (collegamento caduto), vale quello.
+    if (this.d.chi !== 'esterna' && this.d.esterna?.(f.startedAt, f.endedAt)) {
+      const ponte = this.registrazionePonteVicina(f)
+      this.log(`${ponte?.title ?? f.programId}: durante la registrazione della regia c'era una diretta esterna in onda, vale la registrazione del server${ponte ? '' : ' (non trovata: controlla le puntate)'}`)
+      return { usa: 'ponte', interruzioni: [], revisione: true }
+    }
     // fermata subito (nessuno in studio): la puntata del ponte resta intera, da rivedere come le altre bozze
     if (t.to - t.from < REGIA_TROPPO_BREVE_MS) {
       const ponte = this.registrazionePonteVicina(f)
@@ -232,6 +245,14 @@ export class PuntateRegia {
     const length = (await this.d.seconds(this.d.programs.rawFile(id)).catch(() => 0)) || Math.round((f.endedAt - f.startedAt) / 1000)
     const t = taglio(f)
     const cut = { from: Math.max(0, (t.from - f.startedAt) / 1000), to: Math.min(length, (t.to - f.startedAt) / 1000) }
+    if (this.d.chi !== 'esterna' && this.d.esterna?.(f.startedAt, f.endedAt)) {
+      // file della regia arrivato lo stesso (deciso prima): si tiene da parte, senza togliere le altre puntate
+      const reason = 'durante il programma era in onda una diretta esterna: questo è l\'audio dello studio, non quello andato in onda'
+      const e = this.d.programs.addStudioEpisode({ id, programId: f.programId, from: f.startedAt, to: f.endedAt, length, markers: [], cut, reason })
+      this.log(`ricevuta la registrazione della regia: ${e.title}, ma c'era una diretta esterna in onda: tenuta da parte, da rivedere`)
+      this.d.daRivedere(e)
+      return this.d.programs.episode(id) ?? e
+    }
     const e = this.d.programs.addStudioEpisode({ id, programId: f.programId, from: f.startedAt, to: f.endedAt, length, markers: segni(f, f.startedAt, interr, this.d.chi), cut, reason: why })
     // la registrazione del ponte dello stesso programma non serve più
     for (const old of this.d.programs.episodes(f.programId)) {

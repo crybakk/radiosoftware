@@ -10,7 +10,7 @@ import { hms, leggiTaglio, leggiTempo, pianoCopia, RevisioneTelegram } from './r
 const T0 = new Date('2026-11-23T21:00:00').getTime()
 const MIN = 60_000
 
-function setup(collegata = true) {
+function setup(collegata = true, esterna?: (from: number, to: number) => boolean) {
   const dir = mkdtempSync(join(tmpdir(), 'preg-'))
   let now = T0 - 10 * MIN
   const programs = new Programs(dir, () => now)
@@ -28,6 +28,7 @@ function setup(collegata = true) {
     },
     daRivedere: (e) => review.push(e),
     seconds: async () => 3600,
+    esterna,
     log: () => {}
   })
   return { dir, programs, p, studio, regia, published, review, setNow: (t: number) => (now = t) }
@@ -257,5 +258,48 @@ describe('registrazione della regia fermata subito (19/12/2026: nessuno in studi
     expect(s.review[0].cut).toEqual({ from: 0, to: 70 * 60 })
     expect(s.review[0].reason).toMatch(/solo 10 secondi su 70 minuti/)
     expect(s.programs.episode(ep.id)?.autoPublish).toBeUndefined()
+  })
+})
+
+describe('programma dallo studio con una diretta esterna in onda (19/12/2026: RickyDJ, nessuno in studio)', () => {
+  const inOnda = (from: number, to: number): boolean => from < T0 + 40 * MIN && to > T0 + 10 * MIN
+
+  it('regia scollegata: il suo file non si usa, la puntata del server resta intera e da rivedere', async () => {
+    const s = setup(true, inOnda)
+    const ep = s.programs.startRecording('mattina', T0 - 2 * MIN)
+    s.setNow(T0 + 20 * MIN)
+    s.studio.collegata(false)
+    s.setNow(T0 + 20 * MIN + 8000)
+    s.studio.collegata(true)
+    s.setNow(T0 + 60 * MIN)
+    const r = await s.regia.fine(fine())
+    expect(r).toEqual({ usa: 'ponte', interruzioni: [], revisione: true })
+    writeFileSync(s.programs.rawFile(ep.id), Buffer.alloc(20_000))
+    const draft = s.programs.endRecording(ep.id, T0 + 62 * MIN, 64 * 60)!
+    expect(s.regia.dopoRegistrazione(draft)).toBe(false)
+    await new Promise((ok) => setTimeout(ok, 10))
+    expect(s.published).toEqual([])
+    expect(s.programs.episode(ep.id)?.status).toBe('bozza')
+    expect(s.programs.episode(ep.id)?.replaced).toBeFalsy()
+  })
+
+  it('file della regia arrivato lo stesso: tenuto da parte, non sostituisce la puntata del server', async () => {
+    const s = setup(true, inOnda)
+    const ep = s.programs.startRecording('mattina', T0 - 2 * MIN)
+    s.setNow(T0 + 60 * MIN)
+    const id = s.regia.nuovoId()
+    writeFileSync(s.programs.rawFile(id), Buffer.alloc(20_000))
+    const e = await s.regia.ricevuto(id, fine())
+    expect(e.reason).toMatch(/diretta esterna/)
+    expect(s.published).toEqual([])
+    expect(s.review).toHaveLength(1)
+    expect(s.programs.episode(ep.id)?.replaced).toBeFalsy()
+  })
+
+  it('nessuna esterna nel programma: tutto come prima', async () => {
+    const s = setup(true, () => false)
+    s.programs.startRecording('mattina', T0 - 2 * MIN)
+    s.setNow(T0 + 60 * MIN)
+    expect((await s.regia.fine(fine())).revisione).toBe(false)
   })
 })

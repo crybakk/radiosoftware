@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { EsterneInOnda } from './esterneInOnda.ts'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { EsterneInOnda, StoricoEsterne } from './esterneInOnda.ts'
 
 describe('dirette esterne insieme (BUTT e app Radio Esterna)', () => {
   it('19/12/2026: LindoDJ con BUTT, RickyDJ con l\'app, LindoDJ chiude: la diretta continua', () => {
@@ -28,5 +31,29 @@ describe('dirette esterne insieme (BUTT e app Radio Esterna)', () => {
     expect(e.cambia('app', false).finita).toBe(true)
     // un "fuori onda" in più non chiude niente
     expect(e.cambia('app', false).finita).toBe(false)
+  })
+})
+
+describe('storico delle esterne in onda', () => {
+  it('ricorda i periodi anche dopo un riavvio, e chiude quello rimasto aperto', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'storico-')), 'esterne.json')
+    let now = 1_000_000
+    const a = new StoricoEsterne(file, () => now)
+    a.inizio()
+    now += 60_000
+    a.fine()
+    now += 60_000
+    a.inizio()
+    now += 30_000
+    expect(a.cera(1_000_000 + 10_000, 1_000_000 + 20_000)).toBe(true)
+    expect(a.cera(1_000_000 + 61_000, 1_000_000 + 119_000)).toBe(false)
+    // in onda adesso: conta
+    expect(a.cera(now - 1000, now)).toBe(true)
+    // riavvio: il periodo aperto si chiude all'avvio
+    now += 10_000
+    const b = new StoricoEsterne(file, () => now)
+    expect(b.cera(1_000_000 + 10_000, 1_000_000 + 20_000)).toBe(true)
+    now += 60_000
+    expect(b.cera(now - 30_000, now)).toBe(false)
   })
 })
