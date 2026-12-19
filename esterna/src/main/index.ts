@@ -13,8 +13,13 @@ import { Aggiornamenti } from './aggiornamenti'
 import { accedi, Collegamento, normalizzaServer } from './collegamento'
 import { Registratore } from './registratore'
 import { ServerHttp } from './server'
-import { mixerPredefinito, pulisciMixer } from '../shared/mixer'
+import { guadagno, mixerPredefinito, pulisciMixer } from '../shared/mixer'
 import type { Impostazioni, ImpostazioniMixer, StatoRegistrazioneLocale } from '../shared/api'
+
+/** Almeno un microfono (canale del mixer) aperto: volume sopra il minimo e non muto. */
+function micAperto(m: ImpostazioniMixer): boolean {
+  return m.canali.some((c) => guadagno(c.volumeDb, c.muto) > 0)
+}
 
 const NOME = 'Radio Esterna'
 const GUIDA = 'https://github.com/crybakk/radiosoftware/blob/main/docs/GUIDA.md#3-fare-una-diretta-esterna'
@@ -159,6 +164,8 @@ app.whenReady().then(async () => {
     },
     versione: app.getVersion()
   })
+  // microfoni aperti nel mixer: il server lo usa se in onda arriva silenzio (scelta di cristian, 19/12/2026)
+  collegamento.setMic(micAperto(salvate.mixer))
 
   const http = (): ServerHttp | null => {
     const t = leggiToken()
@@ -357,6 +364,7 @@ app.whenReady().then(async () => {
   handle('salvaMixer', (m: ImpostazioniMixer) => {
     salvate.mixer = pulisciMixer(m)
     salva()
+    collegamento.setMic(micAperto(salvate.mixer))
   })
   handle('accedi', async (server: string, utente: string, password: string) => {
     const base = normalizzaServer(server)

@@ -10,7 +10,8 @@
  *     (PUT /api/programmi/regia/registrazione), che diventa la puntata al posto di quella del ponte, con i
  *     segni nei punti delle interruzioni. Alla pubblicazione passa in Stereo Tool come ultimo passaggio.
  * Se inizio e fine sono stati entrambi automatici (dal palinsesto, nessun segno) la puntata resta da
- * rivedere anche senza interruzioni. Si rivede dal pannello o da Telegram.
+ * rivedere anche senza interruzioni. Si rivede dal pannello o da Telegram. Dal 19/12/2026 nessuna puntata si pubblica
+ * da sola: anche quelle senza problemi restano da rivedere, con il taglio già messo (scelta di cristian).
  */
 import { randomUUID } from 'node:crypto'
 import type { CollegamentoStudio, Interruzione } from './collegamentoStudio.ts'
@@ -99,6 +100,17 @@ function copre(f: FineRegia, old: Episode): boolean {
   return f.endedAt >= old.recordedTo - COPERTURA_INIZIO
 }
 
+/** Minuti di registrazione del server che un taglio può lasciare fuori senza chiedere di rivedere. */
+const FUORI_TAGLIO_S = 15 * 60
+
+/** Il taglio lascia fuori più di 15 minuti all'inizio o alla fine? Descrizione per il motivo, null se no. */
+function parziali(from: number, to: number, length: number): string | null {
+  const parti: string[] = []
+  if (from > FUORI_TAGLIO_S) parti.push(`mancano i primi ${minutiTesto(from)}`)
+  if (length > 0 && length - to > FUORI_TAGLIO_S) parti.push(`mancano gli ultimi ${minutiTesto(length - to)}`)
+  return parti.length ? parti.join(', ') : null
+}
+
 export interface PuntateRegiaDeps {
   programs: Programs
   studio: CollegamentoStudio
@@ -121,6 +133,11 @@ export interface PuntateRegiaDeps {
 export class PuntateRegia {
   private readonly d: PuntateRegiaDeps
   private readonly log: (s: string) => void
+
+  /** "la regia" o "Radio Esterna", per i motivi delle puntate da rivedere. */
+  private get chiTesto(): string {
+    return this.d.chi === 'esterna' ? 'Radio Esterna' : 'la regia'
+  }
 
   constructor(d: PuntateRegiaDeps) {
     this.d = d
@@ -203,26 +220,27 @@ export class PuntateRegia {
       // si pubblica (o si segnala) appena il ponte chiude la sua registrazione: vedi dopoRegistrazione
       this.d.programs.patchEpisode(ep.id, { markers, cut, reason: why, autoPublish: why ? undefined : t })
     } else {
-      const e = this.d.programs.patchEpisode(ep.id, { markers, cut: { ...cut, to: Math.min(cut.to, ep.length || cut.to) }, reason: why })
-      if (why) this.d.daRivedere(e)
+      const to = Math.min(cut.to, ep.length || cut.to)
+      const parziale = why ? null : parziali(cut.from, to, ep.length)
+      const e = this.d.programs.patchEpisode(ep.id, {
+        markers,
+        cut: parziale ? { from: 0, to: ep.length } : { ...cut, to },
+        reason: parziale ? `${this.chiTesto} ha registrato solo una parte (${parziale}): la puntata è intera, controlla dove iniziare e finire` : why
+      })
+      if (why || parziale) this.d.daRivedere(e)
       else await this.pubblica(e)
     }
     this.log(`${ep.title}: tenuta la registrazione del ponte${why ? ', da rivedere' : ''}`)
     return { usa: 'ponte', interruzioni: [], revisione: !!why }
   }
 
+  /**
+   * Puntata pronta, con il taglio sui segni di chi conduce: si rivede sempre prima di pubblicarla, niente
+   * pubblicazione automatica (scelta di cristian, 19/12/2026: "rivediamo sempre per sicurezza").
+   */
   private async pubblica(e: Episode): Promise<void> {
-    const cut = e.cut ?? { from: 0, to: e.length }
-    try {
-      await this.d.publish(e.id, { from: cut.from, to: Math.min(cut.to, e.length || cut.to), title: e.title, description: e.description })
-      this.log(`pubblicata da sola: ${e.title}`)
-    } catch (err) {
-      const why = err instanceof Error ? err.message : String(err)
-      if (this.d.programs.episode(e.id)) {
-        const back = this.d.programs.patchEpisode(e.id, { reason: `pubblicazione automatica non riuscita: ${why}` })
-        this.d.daRivedere(back)
-      }
-    }
+    this.log(`${e.title}: pronta, da rivedere e pubblicare`)
+    this.d.daRivedere(e)
   }
 
   /**
@@ -247,9 +265,28 @@ export class PuntateRegia {
           autoPublish: undefined,
           cut: { from: 0, to: cur.length },
           markers: [],
-          reason: `in regia la registrazione è durata solo ${minutiTesto(Math.max(0, to - from))} su ${minutiTesto(cur.length)}: controlla dove iniziare e finire`
+          reason: `la registrazione ${this.d.chi === 'esterna' ? 'di Radio Esterna' : 'della regia'} è durata solo ${minutiTesto(Math.max(0, to - from))} su ${minutiTesto(cur.length)}: controlla dove iniziare e finire`
         })
-        this.log(`${cur.title}: la regia ha segnato solo ${minutiTesto(Math.max(0, to - from))}, puntata intera da rivedere`)
+        this.log(`${cur.title}: ${this.chiTesto} ha segnato solo ${minutiTesto(Math.max(0, to - from))}, puntata intera da rivedere`)
+        this.d.daRivedere(e2)
+        return true
+      }
+      // 19/12/2026: RickyDJ ha premuto Registra un'ora dopo l'inizio di "Non c'è sabato senza sale": la puntata è
+      // stata pubblicata da sola dalle 10:59 e il resto cancellato. Se il taglio lascia fuori più di 15 minuti
+      // all'inizio o alla fine della registrazione del server, niente pubblicazione automatica: intera, da rivedere.
+      const parziale = parziali(from, to, cur.length)
+      if (parziale) {
+        const e2 = this.d.programs.patchEpisode(cur.id, {
+          autoPublish: undefined,
+          cut: { from: 0, to: cur.length },
+          markers: [
+            ...(cur.markers ?? []).filter((m) => m.kind === 'interruzione'),
+            { at: from, kind: 'inizio' } satisfies Marker,
+            { at: to, kind: 'fine' } satisfies Marker
+          ].sort((a, b) => a.at - b.at),
+          reason: `${this.chiTesto} ha registrato solo una parte (${parziale}): la puntata è intera, controlla dove iniziare e finire`
+        })
+        this.log(`${cur.title}: ${this.chiTesto} ha registrato solo una parte (${parziale}), puntata intera da rivedere`)
         this.d.daRivedere(e2)
         return true
       }

@@ -88,3 +88,31 @@ describe('Radio Esterna: collegamento che resta appeso', () => {
     expect(c.stato().collegamento).toBe('scollegato')
   })
 })
+
+describe('Radio Esterna: il server toglie dall\'onda per silenzio (19/12/2026)', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('manda lo stato dei microfoni e, dopo "fuori-onda", al ricollegamento non rientra da solo', () => {
+    const aperti: (FintoWs & { inviati: unknown[] })[] = []
+    const ws: WsFactory = () => {
+      const w = Object.assign(new FintoWs(), { inviati: [] as unknown[] })
+      ;(w as unknown as { send: (d: string) => void }).send = (d: string) => void w.inviati.push(JSON.parse(d))
+      aperti.push(w)
+      return w
+    }
+    const c = new Collegamento({ riavviaInvio: () => {}, onStato: () => {}, ws })
+    c.avvia('https://radio.example', 'tok')
+    aperti[0].apri()
+    c.setMic(false)
+    expect(aperti[0].inviati.at(-1)).toEqual({ t: 'mic', aperto: false })
+    c.onda(true)
+    aperti[0].emetti('message', Buffer.from(JSON.stringify({ t: 'fuori-onda', messaggio: 'Sei fuori onda' })), false)
+    expect(c.stato().messaggio).toBe('Sei fuori onda')
+    // la rete cade e torna: hello senza richiesta di tornare in onda, con i microfoni chiusi
+    aperti[0].emetti('close', 1006, Buffer.from(''))
+    vi.advanceTimersByTime(60_000)
+    aperti.at(-1)!.apri()
+    expect(aperti.at(-1)!.inviati[0]).toMatchObject({ t: 'hello', inOnda: false, micAperto: false })
+  })
+})

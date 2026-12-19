@@ -91,7 +91,7 @@ describe('registrazione automatica delle dirette esterne (scelta del 14/12/2026)
     await rec.stop()
   })
 
-  it('parte la fascia di un programma durante l\'esterna: si chiude quella dell\'esterna, a fine fascia ne riparte una', async () => {
+  it('parte la fascia di un programma durante l\'esterna: un file unico per l\'esterna più quello della puntata', async () => {
     const { clock, rec, p, audio } = setup('2026-11-16T20:30:00')
     const prog = p.saveProgram({ title: 'Sera', slots: [{ days: [1], start: '21:00', end: '22:00' }] })
     rec.setEsterna(true)
@@ -99,27 +99,28 @@ describe('registrazione automatica delle dirette esterne (scelta del 14/12/2026)
     clock.t = at('2026-11-16T21:00:00')
     rec.tick()
     await wait()
-    expect(rec.recording()).toEqual([expect.objectContaining({ programId: prog.id })])
-    expect(p.episodes(ESTERNE_ID)).toEqual([expect.objectContaining({ status: 'bozza' })])
+    expect(rec.recording().map((r) => r.programId).sort()).toEqual([ESTERNE_ID, prog.id].sort())
     await audio()
-    // fine fascia (con i 2 minuti di margine): l'esterna è ancora in onda
+    // fine fascia (con i 2 minuti di margine): l'esterna è ancora in onda e continua nello stesso file
     clock.t = at('2026-11-16T22:03:00')
     rec.tick()
     await wait()
     rec.tick()
     expect(rec.recording()).toEqual([expect.objectContaining({ programId: ESTERNE_ID })])
-    expect(p.episodes(ESTERNE_ID)).toHaveLength(2)
+    expect(p.episodes(ESTERNE_ID)).toEqual([expect.objectContaining({ status: 'registrazione' })])
+    expect(p.episodes(prog.id)).toEqual([expect.objectContaining({ status: 'bozza' })])
     await rec.stop()
   })
 
-  it('registrazione a mano dall\'app durante l\'esterna: vale quella del programma scelto', async () => {
+  it('registrazione a mano dall\'app durante l\'esterna: si registrano tutte e due', async () => {
     const { rec, p, audio } = setup('2026-12-14T23:10:00')
     const prog = p.saveProgram({ title: 'Notte', slots: [] })
     rec.setEsterna(true)
     await audio()
     rec.startManual(prog.id)
     await wait()
-    expect(rec.recording()).toEqual([expect.objectContaining({ programId: prog.id })])
+    // la registrazione dell'esterna continua: un file per l'esterna, uno per la puntata
+    expect(rec.recording().map((r) => r.programId).sort()).toEqual([ESTERNE_ID, prog.id].sort())
     await rec.stop()
   })
 

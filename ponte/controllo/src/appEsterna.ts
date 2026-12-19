@@ -41,13 +41,15 @@ type Spawn = (cmd: string, args: string[], opts: { stdio: ('ignore' | 'pipe')[] 
 
 /** Messaggi dall'app (testo JSON). L'audio arriva a parte, in binario. */
 export type FromApp =
-  | { t: 'hello'; versione?: string; inOnda?: boolean; programId?: string | null; testo?: string }
+  | { t: 'hello'; versione?: string; inOnda?: boolean; programId?: string | null; testo?: string; micAperto?: boolean }
   | { t: 'onda'; on: boolean }
   | { t: 'meta'; programId?: string | null; testo?: string }
   /** Collegamento WebRTC: offerta dell'app (la risposta arriva con rtc-risposta). */
   | { t: 'rtc-offerta'; sdp: string }
   /** L'app chiude il WebRTC (non passa: torna all'HTTPS). */
   | { t: 'rtc-chiudi' }
+  /** Microfoni del mixer dell'app: almeno uno aperto (volume sopra il minimo e non muto). */
+  | { t: 'mic'; aperto: boolean }
 
 /** Messaggi verso l'app. */
 export type ToApp =
@@ -56,6 +58,8 @@ export type ToApp =
   | { t: 'errore'; messaggio: string }
   | { t: 'rtc-risposta'; sdp: string }
   | { t: 'rtc-errore'; messaggio: string }
+  /** Il server ha tolto l'app dall'onda (silenzio): l'app smette di voler essere in onda e mostra il motivo. */
+  | { t: 'fuori-onda'; messaggio: string }
 
 export interface AppEsternaDeps {
   /** POST all'HTTP interno di Liquidsoap; true se ha risposto ok. */
@@ -90,7 +94,20 @@ export interface AppEsternaDeps {
   }
   /** Audio dell'app che arriva al server (HTTPS o WebRTC), per le statistiche del collegamento. */
   onAudio?: (on: boolean) => void
+  /** Avviso a chi gestisce la radio (bot Telegram/email). */
+  avvisa?: (testo: string) => void
 }
+
+/**
+ * App IN ONDA in silenzio (scelta 2 di cristian, 19/12/2026). Liquidsoap avvisa dopo SILENZIO_LQ_S secondi senza audio
+ * dall'app (app_silenzio) e quando torna (app_voce).
+ *   - microfoni aperti nell'app: dopo SILENZIO_MIC_APERTO_MS fuori onda (torna la regia o la riserva) e l'app scrive
+ *     "Sei fuori onda: non arriva la tua voce";
+ *   - microfoni chiusi: subito l'avviso a chi gestisce la radio, dopo SILENZIO_MIC_CHIUSO_MS fuori onda.
+ */
+export const SILENZIO_LQ_S = 10
+export const SILENZIO_MIC_APERTO_MS = 30_000
+export const SILENZIO_MIC_CHIUSO_MS = 90_000
 
 /** Byte al massimo in attesa verso ffmpeg: oltre si scartano (ffmpeg bloccato). */
 const MAX_PENDING_BYTES = 2 * 1024 * 1024
@@ -167,6 +184,12 @@ export class AppEsterna {
   private offTimer: ReturnType<typeof setTimeout> | null = null
   private songTimer: ReturnType<typeof setTimeout> | null = null
   private song: { artist: string; title: string } | null = null
+  /** Microfoni dell'app aperti (le versioni che non lo dicono contano come aperti). */
+  private micAperto = true
+  /** Silenzio dall'app: da quando (ms), null se l'audio c'è. */
+  private silenzioDa: number | null = null
+  private silenzioTimer: ReturnType<typeof setInterval> | null = null
+  private silenzioAvvisato = false
 
   constructor(d: AppEsternaDeps) {
     this.d = d
@@ -267,6 +290,7 @@ export class AppEsterna {
         }
         if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return
         if (msg.t === 'hello') {
+          if (typeof msg.micAperto === 'boolean') this.micAperto = msg.micAperto
           if (msg.programId !== undefined || msg.testo !== undefined) this.setMeta(msg.programId, msg.testo)
           // dopo una caduta: l'app dice se chi è fuori vuole ancora essere in onda
           if (typeof msg.inOnda === 'boolean' && msg.inOnda !== this.inOnda) void this.setOnda(msg.inOnda)
@@ -279,6 +303,9 @@ export class AppEsterna {
           void this.rtcApri(c, typeof msg.sdp === 'string' ? msg.sdp : '')
         } else if (msg.t === 'rtc-chiudi') {
           this.rtcChiudi(c)
+        } else if (msg.t === 'mic') {
+          this.micAperto = msg.aperto !== false
+          this.controllaSilenzio()
         }
       },
       close: () => {
@@ -435,6 +462,48 @@ export class AppEsterna {
     return ok
   }
 
+  /** Eventi di Liquidsoap: l'app manda silenzio da SILENZIO_LQ_S secondi (true) o di nuovo audio (false). */
+  setSilenzio(on: boolean): void {
+    if (!on) {
+      this.silenzioDa = null
+      this.silenzioAvvisato = false
+      if (this.silenzioTimer) clearInterval(this.silenzioTimer)
+      this.silenzioTimer = null
+      return
+    }
+    if (this.silenzioDa !== null) return
+    this.silenzioDa = this.now() - SILENZIO_LQ_S * 1000
+    this.silenzioTimer = setInterval(() => this.controllaSilenzio(), 2000)
+    this.silenzioTimer.unref?.()
+    this.controllaSilenzio()
+  }
+
+  private controllaSilenzio(): void {
+    if (this.silenzioDa === null) return
+    // conta solo mentre l'app è davvero in onda
+    if (!this.effective) {
+      this.silenzioDa = this.now()
+      this.silenzioAvvisato = false
+      return
+    }
+    const da = this.now() - this.silenzioDa
+    const chi = this.user ?? 'chi è fuori'
+    if (!this.micAperto && !this.silenzioAvvisato) {
+      this.silenzioAvvisato = true
+      this.d.avvisa?.(`🔇 Radio Esterna (${chi}) è in onda con i microfoni chiusi: silenzio. Tra ${Math.round(SILENZIO_MIC_CHIUSO_MS / 1000)} secondi torna la regia o la musica di riserva.`)
+    }
+    const limite = this.micAperto ? SILENZIO_MIC_APERTO_MS : SILENZIO_MIC_CHIUSO_MS
+    if (da < limite) return
+    const messaggio = this.micAperto
+      ? 'Sei fuori onda: non arriva la tua voce. Controlla il microfono e premi di nuovo IN ONDA.'
+      : 'Sei fuori onda: i microfoni sono chiusi da troppo tempo. Aprili e premi di nuovo IN ONDA.'
+    this.log(`${chi}: ${Math.round(da / 1000)} secondi di silenzio con i microfoni ${this.micAperto ? 'aperti' : 'chiusi'}: fuori onda`)
+    this.d.avvisa?.(`🔇 Radio Esterna (${chi}) tolta dall'onda: ${Math.round(da / 1000)} secondi di silenzio con i microfoni ${this.micAperto ? 'aperti' : 'chiusi'}.`)
+    this.setSilenzio(false)
+    if (this.conn) this.sendTo(this.conn.peer, { t: 'fuori-onda', messaggio })
+    void this.setOnda(false)
+  }
+
   /** Evento di Liquidsoap: l'audio dell'app arriva (o non arriva più) all'ingresso HTTPS interno. */
   setAudio(on: boolean): void {
     this.audioHttps = on
@@ -527,8 +596,11 @@ export class AppEsterna {
   sync(audio: boolean): void {
     this.audioHttps = audio
     this.audio = audio || this.audioRtc
-    // dopo un riavvio del controllo nessuno sa chi era in onda: si spegne
-    void this.d.lq('/app/onda', { on: false })
+    // dopo un riavvio del controllo nessuno sa chi era in onda: si spegne. Ma se l'app si è già ricollegata e ha
+    // chiesto di tornare in onda (rientro entro 10 minuti, vedi hello), non la si toglie: prima questo arrivava
+    // dopo il rientro e spegneva il mixer mentre il server la credeva in onda (scelta 1 di cristian, 19/12/2026)
+    if (this.inOnda) void this.d.lq('/app/onda', { on: true })
+    else void this.d.lq('/app/onda', { on: false })
     this.update()
   }
 
