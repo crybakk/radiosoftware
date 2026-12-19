@@ -38,6 +38,26 @@ export interface ImpostazioniMixer {
   kbps: 96 | 128 | 160 | 256
 }
 
+/** Un brano del player (file sul computer). */
+export interface BranoPlayer {
+  id: string
+  /** Nome del file, da mostrare (il percorso resta nel processo principale). */
+  file: string
+  titolo: string
+  artista: string
+  /** Secondi (0 = non si sa ancora). */
+  durata: number
+}
+
+/** Player dei file del computer (19/12/2026). */
+export interface ImpostazioniPlayer {
+  brani: BranoPlayer[]
+  /** Finito un brano parte il successivo (altrimenti si ferma, come un jingle). */
+  unoDopoAltro: boolean
+  /** Volume della musica (dB). */
+  volumeDb: number
+}
+
 export interface Impostazioni {
   /** Indirizzo del server, es. https://radio.esempio.it:9443 */
   server: string
@@ -53,6 +73,7 @@ export interface Impostazioni {
   testoGrande: boolean
   /** Mostra le regolazioni tecniche (qualità, canali della scheda, dettagli della linea…). */
   mostraAvanzate: boolean
+  player: ImpostazioniPlayer
 }
 
 /** Messaggi WebRTC dal processo principale: connessione nuova (si prova il WebRTC), risposta, errore. */
@@ -158,6 +179,17 @@ export interface EsternaApi {
   versione(): Promise<string>
   piattaforma: 'win32' | 'darwin' | 'linux'
   apriGuida(): Promise<void>
+  // player dei file del computer
+  /** Finestra per scegliere i file; li aggiunge in fondo all'elenco. */
+  aggiungiBrani(): Promise<Impostazioni>
+  /** File trascinati nella finestra. */
+  aggiungiFile(files: File[]): Promise<Impostazioni>
+  /** Ordine, brani tolti, "uno dopo l'altro", volume (si possono solo togliere o spostare i brani già aggiunti). */
+  salvaPlayer(p: ImpostazioniPlayer): Promise<Impostazioni>
+  /** Il file del brano, per suonarlo. */
+  leggiBrano(id: string): Promise<ArrayBuffer>
+  /** Brano partito (titolo agli ascoltatori e registro SIAE) o fermato (null). */
+  branoInOnda(b: { artista: string; titolo: string; durata: number } | null): void
 }
 
 declare global {

@@ -14,6 +14,7 @@ import { accedi, Collegamento, normalizzaServer } from './collegamento'
 import { Registratore } from './registratore'
 import { ServerHttp } from './server'
 import { mixerPredefinito, pulisciMixer } from '../shared/mixer'
+import { applicaModifica, ESTENSIONI, leggiFile, nuoviBrani, playerPredefinito, pubblico, pulisciPlayer, type PlayerSalvato } from './player'
 import type { Impostazioni, ImpostazioniMixer, StatoRegistrazioneLocale } from '../shared/api'
 
 const NOME = 'Radio Esterna'
@@ -46,6 +47,7 @@ interface Salvate {
   cartellaRegistrazioni: string
   testoGrande: boolean
   mostraAvanzate: boolean
+  player: PlayerSalvato
 }
 
 const fileImpostazioni = (): string => join(app.getPath('userData'), 'impostazioni.json')
@@ -62,11 +64,12 @@ function carica(): Salvate {
     testo: '',
     cartellaRegistrazioni: join(app.getPath('documents'), NOME),
     testoGrande: false,
-    mostraAvanzate: false
+    mostraAvanzate: false,
+    player: playerPredefinito()
   }
   try {
     const s = JSON.parse(readFileSync(fileImpostazioni(), 'utf8')) as Partial<Salvate>
-    return { ...base, ...s, mixer: pulisciMixer(s.mixer), testoGrande: s.testoGrande === true, mostraAvanzate: s.mostraAvanzate === true }
+    return { ...base, ...s, mixer: pulisciMixer(s.mixer), testoGrande: s.testoGrande === true, mostraAvanzate: s.mostraAvanzate === true, player: pulisciPlayer(s.player) }
   } catch {
     return base
   }
@@ -110,7 +113,8 @@ function pubbliche(): Impostazioni {
     testo: salvate.testo,
     cartellaRegistrazioni: salvate.cartellaRegistrazioni,
     testoGrande: salvate.testoGrande,
-    mostraAvanzate: salvate.mostraAvanzate
+    mostraAvanzate: salvate.mostraAvanzate,
+    player: pubblico(salvate.player)
   }
 }
 
@@ -473,6 +477,42 @@ app.whenReady().then(async () => {
   handle('installaAggiornamento', () => aggiornamenti.installa())
   handle('versione', () => app.getVersion())
   handle('apriGuida', () => shell.openExternal(GUIDA))
+  // ---------- player dei file del computer ----------
+  handle('aggiungiBrani', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Scegli i brani da suonare',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Brani', extensions: ESTENSIONI }]
+    })
+    if (!r.canceled && r.filePaths.length) {
+      salvate.player = await nuoviBrani(salvate.player, r.filePaths)
+      salva()
+    }
+    return pubbliche()
+  })
+  handle('aggiungiPercorsi', async (percorsi: unknown) => {
+    if (Array.isArray(percorsi)) {
+      salvate.player = await nuoviBrani(salvate.player, percorsi.slice(0, 500))
+      salva()
+    }
+    return pubbliche()
+  })
+  handle('salvaPlayer', (p: unknown) => {
+    salvate.player = applicaModifica(salvate.player, p)
+    salva()
+    return pubbliche()
+  })
+  handle('leggiBrano', (id: unknown) => leggiFile(salvate.player, id))
+  ipcMain.on('brano-in-onda', (e, b: unknown) => {
+    if (!dallApp(e)) return
+    const x = b && typeof b === 'object' ? (b as { artista?: unknown; titolo?: unknown; durata?: unknown }) : null
+    const durata = Number(x?.durata)
+    collegamento.brano(
+      x && typeof x.titolo === 'string' && x.titolo.trim()
+        ? { artista: typeof x.artista === 'string' ? x.artista.slice(0, 200) : '', titolo: x.titolo.slice(0, 200), durata: Number.isFinite(durata) ? Math.max(0, durata) : 0 }
+        : null
+    )
+  })
 
   // sessione salvata: si ricollega da sola (se è scaduta, il collegamento lo dice e si rientra)
   void collega()

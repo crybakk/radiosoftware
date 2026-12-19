@@ -140,6 +140,14 @@ export class Collegamento {
     this.manda({ t: 'meta', programId, testo })
   }
 
+  /**
+   * Brano partito dal player (titolo agli ascoltatori e registro SIAE) o fermato (null). Se il collegamento cade
+   * il server lo dimentica: il titolo torna al programma, che è il comportamento più prudente.
+   */
+  brano(b: { artista: string; titolo: string; durata: number } | null): void {
+    this.manda(b ? { t: 'brano', artista: b.artista, titolo: b.titolo, durata: b.durata } : { t: 'brano', titolo: '' })
+  }
+
   /** IN ONDA / FUORI ONDA premuto da chi è fuori. */
   onda(on: boolean): void {
     if (on && this.s.collegamento !== 'collegato') throw new Error('Non sei collegato alla radio: aspetta che torni il collegamento (riprovo da solo).')

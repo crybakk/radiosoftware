@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Canale, Impostazioni, ImpostazioniMixer, TipoUscita, Programma, StatoRegistrazioneLocale, StatoRegistrazioneProgrammi, StatoServer, LineaStato } from '../../shared/api'
-import { DB_MAX, DB_MIN, MAX_CANALI, nuovoCanale } from '../../shared/mixer'
+import { MAX_CANALI, nuovoCanale } from '../../shared/mixer'
+import { Fader, Livello, useLivelli } from './Strumenti'
+import { Player } from './Player'
 import { dispositivi, type Motore } from './motore'
 import { testoErrore } from './App'
 import { ConfermaBottone } from './Conferma'
@@ -16,62 +18,6 @@ function durata(ms: number): string {
 }
 const ora = (ms: number): string => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
 const mb = (b: number): string => `${(b / 1024 / 1024).toLocaleString('it-IT', { maximumFractionDigits: 0 })} MB`
-
-/** Indicatore di livello (dBFS, da -48 a 0). */
-function Livello({ valore }: { valore: number }) {
-  const db = valore > 0 ? 20 * Math.log10(valore) : -60
-  const pct = Math.max(0, Math.min(100, ((db + 48) / 48) * 100))
-  return (
-    <div className="livello" title={`${db.toFixed(1)} dBFS`}>
-      <div className={`livello-pieno ${db > -1 ? 'clip' : db > -9 ? 'alto' : ''}`} style={{ width: `${pct}%` }} />
-    </div>
-  )
-}
-
-/** Livelli aggiornati 20 volte al secondo, con la tenuta del picco. */
-function useLivelli(motore: Motore) {
-  const [l, setL] = useState(() => motore.livelli())
-  useEffect(() => {
-    const tenuti = new Map<string, number>()
-    let raf = 0
-    let ultimo = 0
-    const giro = (t: number): void => {
-      raf = requestAnimationFrame(giro)
-      if (t - ultimo < 50) return
-      ultimo = t
-      const x = motore.livelli()
-      const tieni = (k: string, v: number): number => {
-        const h = Math.max(v, (tenuti.get(k) ?? 0) * 0.85)
-        tenuti.set(k, h)
-        return h
-      }
-      const canali = new Map<string, number>()
-      for (const [k, v] of x.canali) canali.set(k, tieni(k, v))
-      setL({ canali, pc: tieni('pc', x.pc), uscita: tieni('uscita', x.uscita), riduzione: x.riduzione })
-    }
-    raf = requestAnimationFrame(giro)
-    return () => cancelAnimationFrame(raf)
-  }, [motore])
-  return l
-}
-
-function Fader({ db, onChange, avanzate, normale = 0 }: { db: number; onChange: (db: number) => void; avanzate: boolean; normale?: number }) {
-  return (
-    <div className="fader">
-      <span className="etichetta">Volume</span>
-      <input type="range" min={DB_MIN} max={DB_MAX} step={0.5} value={db} onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => onChange(normale)} title="Doppio clic: volume normale" />
-      {avanzate ? (
-        <span className="db">{db <= DB_MIN ? '−∞' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`}</span>
-      ) : (
-        db !== normale && (
-          <button className="piccolo" onClick={() => onChange(normale)} title="Rimette il volume normale">
-            Normale
-          </button>
-        )
-      )}
-    </div>
-  )
-}
 
 function Mixer({ imp, cambiaMixer, motore }: { imp: Impostazioni; cambiaMixer: (m: ImpostazioniMixer) => void; motore: Motore }) {
   const m = imp.mixer
@@ -490,10 +436,11 @@ export function Diretta({
           </button>
         </div>
         <div className="nota">
-          Gli ascoltatori leggono: <b>{e?.titolo ?? (testo || 'In diretta')}</b>. Se fai sentire una canzone, la radio la riconosce e mostra il suo titolo finché dura.
+          Gli ascoltatori leggono: <b>{e?.titolo ?? (testo || 'In diretta')}</b>. Quando suoni un brano dal player qui sotto vedono il suo titolo finché dura; anche una canzone fatta sentire in altro modo, la radio prova a riconoscerla.
         </div>
       </section>
 
+      <Player imp={imp} setImp={setImp} motore={motore} />
       <Mixer imp={imp} cambiaMixer={cambiaMixer} motore={motore} />
       <div className="due">
         <Cuffia imp={imp} cambiaMixer={cambiaMixer} stato={stato} motore={motore} />

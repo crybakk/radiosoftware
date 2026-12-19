@@ -336,6 +336,13 @@ export class Recognizer {
   }
 
   /** Fine della diretta esterna: chiude il tratto sconosciuto in corso. */
+  /** Ricomincia da capo buttando via il tratto sconosciuto (mentre suona il player dell'app, che dice lui il brano). */
+  scarta(): void {
+    this.unknown = []
+    this.unknownLen = 0
+    this.end()
+  }
+
   end(): void {
     this.closeUnknown()
     this.hqTotal = 0

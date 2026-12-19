@@ -183,6 +183,48 @@ describe('app Radio Esterna sul server', () => {
     }
   })
 
+  it("player dell'app: titolo subito, registro dopo 30 s, niente registro per jingle o brani fermati presto", async () => {
+    vi.useFakeTimers()
+    try {
+      const suonati: { title: string }[] = []
+      const iniziati: string[] = []
+      const t = setup({ onBranoSuonato: (b) => suonati.push(b), onBranoInizio: (b) => iniziati.push(b.title) })
+      const h = t.app.attach(new FakePeer(), 'Mario')
+      const manda = (m: unknown): void => h.message(Buffer.from(JSON.stringify(m)), false)
+      // fuori onda: il player non conta
+      manda({ t: 'brano', artista: 'A', titolo: 'Prova', durata: 200 })
+      expect(iniziati).toEqual([])
+      manda({ t: 'meta', programId: 'p1', testo: '' })
+      manda({ t: 'onda', on: true })
+      await vi.advanceTimersByTimeAsync(0)
+      t.app.setAudio(true)
+      manda({ t: 'brano', artista: 'Artista', titolo: 'Canzone', durata: 200 })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(t.lq.at(-1)).toEqual({ path: '/app/metadata', body: { artist: 'Artista', title: 'Canzone' } })
+      expect(iniziati).toEqual(['Canzone'])
+      expect(t.app.playerAttivo()).toBe(true)
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(suonati.map((b) => b.title)).toEqual(['Canzone'])
+      // fermato: torna il programma e il riconoscimento riparte
+      manda({ t: 'brano', titolo: '' })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(t.lq.at(-1)).toEqual({ path: '/app/metadata', body: { artist: '', title: 'Mattina' } })
+      expect(t.app.playerAttivo()).toBe(false)
+      // fermato dopo 10 secondi: non va nel registro
+      manda({ t: 'brano', artista: 'B', titolo: 'Sbagliato', durata: 200 })
+      await vi.advanceTimersByTimeAsync(10_000)
+      manda({ t: 'brano', titolo: '' })
+      await vi.advanceTimersByTimeAsync(40_000)
+      // jingle di 20 secondi: titolo sì, registro no
+      manda({ t: 'brano', artista: '', titolo: 'Sigla', durata: 20 })
+      await vi.advanceTimersByTimeAsync(40_000)
+      expect(suonati.map((b) => b.title)).toEqual(['Canzone'])
+      expect(iniziati).toEqual(['Canzone', 'Sbagliato', 'Sigla'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('i token di ascolto valgono solo con l\'app collegata', () => {
     const t = setup()
     const p = new FakePeer()

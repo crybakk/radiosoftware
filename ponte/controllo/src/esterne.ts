@@ -56,6 +56,8 @@ export interface EsterneDeps {
   log?: (s: string) => void
   /** Avviso quando arriva un brano sconosciuto da etichettare. */
   onUnknown?: (count: number, u: Unknown) => void
+  /** Il player dell'app Radio Esterna sta suonando: il brano lo dice l'app, niente riconoscimento né sconosciuti. */
+  pausa?: () => boolean
 }
 
 export class EsterneRecognition {
@@ -67,6 +69,7 @@ export class EsterneRecognition {
   private readonly spawn: Spawn
   private readonly ffmpeg: string
   private readonly log: (s: string) => void
+  private inPausa = false
   /** Ultimo brano riconosciuto (per il pannello). */
   last: { id: string; title: string; artist: string; at: string } | null = null
 
@@ -117,15 +120,23 @@ export class EsterneRecognition {
     // dopo lo stop arrivano ancora pezzi già letti: non vanno nel riconoscimento (ripartito da zero)
     p.stdout?.on('data', (c: Buffer) => {
       if (this.proc !== p) return
+      const pezzo = lq.read(c)
+      if (this.d.pausa?.()) {
+        if (!this.inPausa) this.rec.scarta()
+        this.inPausa = true
+        return
+      }
+      this.inPausa = false
       try {
-        this.rec.push(lq.read(c))
+        this.rec.push(pezzo)
       } catch (e) {
         // un errore qui (disco pieno, indice) non deve far cadere il server
         this.log(`errore nel riconoscimento: ${e instanceof Error ? e.message : String(e)}`)
       }
     })
     ;(p.stdio[3] as NodeJS.ReadableStream | null)?.on('data', (c: Buffer) => {
-      if (this.proc === p) this.rec.pushClip(hq.read(c))
+      const pezzo = hq.read(c)
+      if (this.proc === p && !this.inPausa) this.rec.pushClip(pezzo)
     })
     // ffmpeg mancante o non avviabile: senza questo l'errore farebbe cadere il server
     p.on('error', (e) => {

@@ -423,7 +423,10 @@ const appEsterna = new AppEsterna({
         sendAudio: (pkt) => appSockets?.sendVoice(pkt)
       }
     : undefined,
-  onAudio: (on) => collegamentoEsterna.collegata(on)
+  onAudio: (on) => collegamentoEsterna.collegata(on),
+  // player dell'app: il titolo subito, il registro (SIAE) dopo 30 secondi suonati
+  onBranoInizio: (b) => setNowPlaying({ artist: b.artist, title: b.title, duration: b.duration, at: Date.now(), source: 'esterna' }),
+  onBranoSuonato: (b) => void playLog.add({ at: b.at, source: 'esterna', id: '', title: b.title, artist: b.artist, duration: b.duration })
 })
 const appSockets = APP_PASSWORD ? voiceSockets({ host: VOICE_HOST, port: 41050 }, 41060, (pkt) => appEsterna.ritornoRtc(pkt)) : null
 
@@ -599,6 +602,7 @@ const esterne = new EsterneRecognition({
   unknowns,
   playLog,
   url: env('RICONOSCIMENTO_AUDIO_URL', 'http://liquidsoap:8093/programma'),
+  pausa: () => appEsterna.playerAttivo(),
   onUnknown: (n, u) => {
     // con il bot delle etichette arriva subito l'audio da etichettare
     if (labelBot) {
