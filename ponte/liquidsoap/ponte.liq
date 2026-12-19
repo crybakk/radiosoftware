@@ -195,6 +195,17 @@ app_rtp =
     source.fail()
   end
 app_ingresso = fallback(id="app_ingresso", track_sensitive=false, [app_rtp, app_harbor])
+# silenzio dall'app (scelta di cristian, 19/12/2026): dopo 10 secondi il controllo lo sa e decide (microfoni aperti:
+# fuori onda dopo 30 secondi; chiusi: avviso subito e fuori onda dopo 90)
+app_ingresso =
+  blank.detect(
+    id="app_silenzio",
+    max_blank=10.,
+    threshold=-50.,
+    on_noise=fun () -> notify("app_voce", ""),
+    fun () -> notify("app_silenzio", ""),
+    app_ingresso
+  )
 # titolo del programma scritto nell'app (e brani riconosciuti), inviato dal controllo
 app_titoli = insert_metadata(app_ingresso)
 app_esterna = switch(id="app_in_onda", track_sensitive=false, [({app_in_onda()}, app_titoli)])

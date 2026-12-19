@@ -8,9 +8,12 @@
  *   - le API pubbliche sono le stesse di AzuraCast, così l'app della radio continua a funzionare.
  */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setAsideBroken } from './statoFile.ts'
+
+/** Giorni per cui si tiene la registrazione intera di una puntata pubblicata (scelta di cristian, 19/12/2026). */
+export const INTERE_GIORNI = 14
 
 /** Identificativo del programma delle dirette esterne registrate fuori fascia (vedi ensureEsterne). */
 export const ESTERNE_ID = 'dirette-esterne'
@@ -181,7 +184,7 @@ export class Programs {
     this.dir = dir
     this.now = now
     this.file = join(dir, 'programmi.json')
-    for (const d of ['registrazioni', 'puntate', 'copertine', 'originali', 'caricamenti']) mkdirSync(join(dir, d), { recursive: true })
+    for (const d of ['registrazioni', 'puntate', 'copertine', 'originali', 'caricamenti', 'registrazioni-intere']) mkdirSync(join(dir, d), { recursive: true })
     this.data = { settings: { station: 'radio', marginMinutes: 2 }, programs: [], episodes: [] }
     if (existsSync(this.file)) {
       try {
@@ -581,7 +584,7 @@ export class Programs {
       size: this.fileSize(this.episodeFile(id)),
       publishAt: e.publishAt || Math.floor(this.now() / 1000)
     })
-    rmSync(this.rawFile(id), { force: true })
+    this.tieniIntera(id)
     this.save()
     return { ...e }
   }
@@ -657,7 +660,48 @@ export class Programs {
     return { ...e }
   }
 
+  /**
+   * Registrazione intera di una puntata appena pubblicata: si tiene per INTERE_GIORNI giorni in
+   * registrazioni-intere/ invece di cancellarla (19/12/2026: una puntata pubblicata da sola con un taglio sbagliato
+   * aveva fatto sparire la prima ora del programma). Si cancella con pulisciIntere o con la puntata.
+   */
+  private tieniIntera(id: string): void {
+    const raw = this.rawFile(id)
+    if (!existsSync(raw)) return
+    try {
+      renameSync(raw, this.wholeFile(id))
+      const t = new Date(this.now())
+      utimesSync(this.wholeFile(id), t, t)
+    } catch {
+      rmSync(raw, { force: true })
+    }
+  }
+
+  /** Registrazione intera tenuta dopo la pubblicazione (vedi tieniIntera). */
+  wholeFile(id: string): string {
+    return join(this.dir, 'registrazioni-intere', `${id}.mp3`)
+  }
+
+  /** Cancella le registrazioni intere tenute da più di INTERE_GIORNI giorni. */
+  pulisciIntere(): number {
+    const dir = join(this.dir, 'registrazioni-intere')
+    const limite = this.now() - INTERE_GIORNI * 24 * 3600_000
+    let n = 0
+    for (const f of existsSync(dir) ? readdirSync(dir) : []) {
+      try {
+        if (statSync(join(dir, f)).mtimeMs < limite) {
+          rmSync(join(dir, f), { force: true })
+          n++
+        }
+      } catch {
+        // file sparito nel frattempo
+      }
+    }
+    return n
+  }
+
   removeEpisode(id: string): void {
+    rmSync(this.wholeFile(id), { force: true })
     rmSync(this.rawFile(id), { force: true })
     rmSync(this.episodeFile(id), { force: true })
     rmSync(this.originalFile(id), { force: true })

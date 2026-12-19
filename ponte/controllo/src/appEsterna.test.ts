@@ -110,6 +110,27 @@ describe('app Radio Esterna sul server', () => {
     expect(t.status()).toMatchObject({ inOnda: false, since: null })
   })
 
+  it('server riavviato: l\'app che si ricollega in onda prima del controllo iniziale resta in onda', async () => {
+    const t = setup()
+    const peer = new FakePeer()
+    const h = t.app.attach(peer, 'Mario')
+    // l'app rientra dopo il riavvio e chiede di restare in onda
+    h.message(Buffer.from(JSON.stringify({ t: 'hello', inOnda: true })), false)
+    await flush()
+    // poi arriva lo stato letto da Liquidsoap all'avvio del controllo
+    t.app.sync(true)
+    await flush()
+    expect(t.lq.at(-1)).toEqual({ path: '/app/onda', body: { on: true } })
+    expect(t.status()).toMatchObject({ inOnda: true, inOndaDavvero: true })
+  })
+
+  it('server riavviato senza nessuno che rientra: fuori onda', async () => {
+    const t = setup()
+    t.app.sync(true)
+    await flush()
+    expect(t.lq.at(-1)).toEqual({ path: '/app/onda', body: { on: false } })
+  })
+
   it('una sola app alla volta; la stessa persona prende il posto della connessione vecchia', () => {
     const t = setup()
     const a = new FakePeer()
@@ -351,5 +372,67 @@ describe('linea in HTTPS', async () => {
     for (let t = 0; t <= 5000; t += 250) if (t < 2500 || t > 3000) d.push(t)
     expect(d.stato(5000)).toMatchObject({ livello: 'debole', frase: expect.stringContaining('intero') })
     expect(d.stato(8000).livello).toBe('assente')
+  })
+})
+
+describe('app IN ONDA in silenzio (scelta 2 di cristian, 19/12/2026)', () => {
+  async function inOnda(avvisi: string[], now: { t: number }) {
+    const t = setup({ avvisa: (s) => avvisi.push(s), now: () => now.t })
+    const peer = new FakePeer()
+    const h = t.app.attach(peer, 'RickyDJ')
+    h.message(Buffer.from(JSON.stringify({ t: 'onda', on: true })), false)
+    await flush()
+    t.app.setAudio(true)
+    return { t, peer, h }
+  }
+
+  it('microfoni aperti: dopo 30 secondi di silenzio fuori onda, e l\'app sa perché', async () => {
+    const avvisi: string[] = []
+    const now = { t: 1_000_000 }
+    const { t, peer } = await inOnda(avvisi, now)
+    // Liquidsoap avvisa dopo 10 secondi di silenzio
+    t.app.setSilenzio(true)
+    now.t += 15_000
+    t.app.setSilenzio(true)
+    expect(t.status()?.inOnda).toBe(true)
+    // altri 5 secondi: 30 in tutto
+    now.t += 5_000
+    ;(t.app as unknown as { controllaSilenzio(): void }).controllaSilenzio()
+    await flush()
+    expect(t.status()?.inOnda).toBe(false)
+    expect(peer.last('fuori-onda').messaggio).toContain('non arriva la tua voce')
+    expect(avvisi.some((a) => a.includes('tolta dall\'onda'))).toBe(true)
+    t.app.setSilenzio(false)
+  })
+
+  it('microfoni chiusi: avviso subito, fuori onda solo dopo 90 secondi', async () => {
+    const avvisi: string[] = []
+    const now = { t: 1_000_000 }
+    const { t, h, peer } = await inOnda(avvisi, now)
+    h.message(Buffer.from(JSON.stringify({ t: 'mic', aperto: false })), false)
+    t.app.setSilenzio(true)
+    expect(avvisi).toHaveLength(1)
+    expect(avvisi[0]).toContain('microfoni chiusi')
+    now.t += 60_000
+    ;(t.app as unknown as { controllaSilenzio(): void }).controllaSilenzio()
+    expect(t.status()?.inOnda).toBe(true)
+    now.t += 21_000
+    ;(t.app as unknown as { controllaSilenzio(): void }).controllaSilenzio()
+    await flush()
+    expect(t.status()?.inOnda).toBe(false)
+    expect(peer.last('fuori-onda').messaggio).toContain('microfoni sono chiusi')
+  })
+
+  it('la voce torna in tempo: resta in onda', async () => {
+    const avvisi: string[] = []
+    const now = { t: 1_000_000 }
+    const { t } = await inOnda(avvisi, now)
+    t.app.setSilenzio(true)
+    now.t += 15_000
+    t.app.setSilenzio(false)
+    now.t += 60_000
+    ;(t.app as unknown as { controllaSilenzio(): void }).controllaSilenzio()
+    expect(t.status()?.inOnda).toBe(true)
+    expect(avvisi).toEqual([])
   })
 })

@@ -107,6 +107,8 @@ export class Collegamento {
   /** Il prossimo pezzo d'audio deve essere l'inizio di un flusso. */
   private attesaInizio = true
   private meta: { programId: string | null; testo: string } = { programId: null, testo: '' }
+  /** Almeno un microfono aperto nel mixer (il server lo usa per il silenzio in onda). */
+  private micAperto = true
   private s: StatoServer = {
     collegamento: 'scollegato',
     messaggio: 'Non collegato alla radio',
@@ -146,6 +148,13 @@ export class Collegamento {
    */
   brano(b: { artista: string; titolo: string; durata: number } | null): void {
     this.manda(b ? { t: 'brano', artista: b.artista, titolo: b.titolo, durata: b.durata } : { t: 'brano', titolo: '' })
+  }
+
+  /** Microfoni del mixer aperti o chiusi: il server lo sa per decidere cosa fare se in onda c'è silenzio. */
+  setMic(aperto: boolean): void {
+    if (aperto === this.micAperto) return
+    this.micAperto = aperto
+    this.manda({ t: 'mic', aperto })
   }
 
   /** IN ONDA / FUORI ONDA premuto da chi è fuori. */
@@ -214,7 +223,7 @@ export class Collegamento {
       const rientra = this.inOndaVoluto && (this.cadutoAlle === null || this.now() - this.cadutoAlle < RIENTRO_MAX_MS)
       if (!rientra) this.inOndaVoluto = false
       this.cadutoAlle = null
-      this.manda({ t: 'hello', versione: this.d.versione, inOnda: rientra, programId: this.meta.programId, testo: this.meta.testo })
+      this.manda({ t: 'hello', versione: this.d.versione, inOnda: rientra, programId: this.meta.programId, testo: this.meta.testo, micAperto: this.micAperto })
       this.cambia({ collegamento: 'collegato', messaggio: 'Collegato alla radio', caduto: false })
       this.d.riavviaInvio()
       this.d.onRtc?.({ t: 'nuova' })
@@ -252,6 +261,11 @@ export class Collegamento {
         this.cambia({ esterna: e, regia: m.regia === true })
       } else if (m.t === 'errore') {
         this.cambia({ messaggio: String(m.messaggio ?? 'errore del server') })
+      } else if (m.t === 'fuori-onda') {
+        // il server ci ha tolto dall'onda (silenzio): se la rete cade non si rientra da soli
+        this.inOndaVoluto = false
+        this.cadutoAlle = null
+        this.cambia({ messaggio: String(m.messaggio ?? 'Sei fuori onda.') })
       } else if (m.t === 'rtc-risposta' && typeof m.sdp === 'string') {
         this.d.onRtc?.({ t: 'risposta', sdp: m.sdp })
       } else if (m.t === 'rtc-errore') {

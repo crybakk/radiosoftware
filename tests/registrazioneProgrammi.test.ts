@@ -18,7 +18,7 @@ describe('fasce dei programmi dallo studio', () => {
   })
 })
 
-function setup() {
+function setup(esterna?: () => boolean) {
   const dir = mkdtempSync(join(tmpdir(), 'regprog-'))
   let now = at('20:45')
   let active = false
@@ -53,7 +53,7 @@ function setup() {
       uploads.push({ f, bytes })
     }
   }
-  const r = new RegistrazioneProgrammi({ recorder, server: () => server, programs: async () => [PROG], stateFile: join(dir, 's.json'), now: () => now, log: () => {} })
+  const r = new RegistrazioneProgrammi({ recorder, server: () => server, programs: async () => [PROG], stateFile: join(dir, 's.json'), now: () => now, log: () => {}, esternaInOnda: esterna ? async () => esterna() : undefined })
   return {
     r,
     started,
@@ -67,6 +67,22 @@ function setup() {
 }
 
 describe('registrazione dei programmi in regia', () => {
+  it('19/12/2026: all\'orario c\'è già un\'esterna in onda, la regia non registra; parte se l\'esterna finisce', async () => {
+    let fuori = true
+    const t = setup(() => fuori)
+    t.set('21:00')
+    await t.r.tick()
+    expect(t.started).toEqual([])
+    t.set('21:30')
+    await t.r.tick()
+    expect(t.started).toEqual([])
+    fuori = false
+    t.set('21:31')
+    await t.r.tick()
+    expect(t.started).toEqual(['Sera'])
+    expect(t.r.status().corrente?.startAuto).toBe(true)
+  })
+
   it('parte da sola all\'orario, avvisa prima della fine e si ferma da sola: il ponte tiene la sua', async () => {
     const t = setup()
     await t.r.tick()

@@ -46,7 +46,7 @@ const fine = (x: Partial<FineRegia> = {}): FineRegia => ({
 })
 
 describe('fine della registrazione in regia', () => {
-  it('nessuna interruzione e ponte che sta ancora registrando: si pubblica quella del ponte appena finisce', async () => {
+  it('nessuna interruzione e ponte che sta ancora registrando: si tiene quella del ponte, tagliata, da rivedere', async () => {
     const s = setup()
     const ep = s.programs.startRecording('mattina', T0 - 2 * MIN)
     s.setNow(T0 + 60 * MIN)
@@ -56,8 +56,9 @@ describe('fine della registrazione in regia', () => {
     const draft = s.programs.endRecording(ep.id, T0 + 62 * MIN, 64 * 60)!
     expect(s.regia.dopoRegistrazione(draft)).toBe(true)
     await new Promise((ok) => setTimeout(ok, 10))
-    expect(s.published).toEqual([{ id: ep.id, from: 4 * 60, to: 60 * 60 }])
-    expect(s.review).toEqual([])
+    // niente pubblicazione automatica (19/12/2026): da rivedere, con il taglio già messo
+    expect(s.published).toEqual([])
+    expect(s.review.map((e) => [e.id, e.cut])).toEqual([[ep.id, { from: 4 * 60, to: 60 * 60 }]])
   })
 
   it('inizio e fine automatici senza segni: si tiene il ponte ma da rivedere', async () => {
@@ -109,7 +110,7 @@ describe('fine della registrazione in regia', () => {
     expect(s.programs.episode(ep.id)).toBeUndefined()
   })
 
-  it('senza registrazione del ponte e senza interruzioni: il file della regia si pubblica subito', async () => {
+  it('senza registrazione del ponte e senza interruzioni: il file della regia, tagliato, da rivedere', async () => {
     const s = setup()
     s.setNow(T0 + 60 * MIN)
     const f = fine()
@@ -117,7 +118,8 @@ describe('fine della registrazione in regia', () => {
     const id = s.regia.nuovoId()
     writeFileSync(s.programs.rawFile(id), Buffer.alloc(20_000))
     await s.regia.ricevuto(id, f)
-    expect(s.published).toEqual([{ id, from: 120, to: 58 * 60 }])
+    expect(s.published).toEqual([])
+    expect(s.review.map((e) => [e.id, e.cut])).toEqual([[id, { from: 120, to: 58 * 60 }]])
   })
 
   it('dati non validi', () => {
@@ -285,7 +287,7 @@ describe('programma dallo studio con una diretta esterna in onda (19/12/2026: Ri
     expect(s.programs.episode(ep.id)?.replaced).toBeFalsy()
   })
 
-  it('regia sempre collegata e un ospite da fuori per un pezzo: come sempre, si pubblica quella del server', async () => {
+  it('regia sempre collegata e un ospite da fuori per un pezzo: quella del server, tagliata, da rivedere', async () => {
     const s = setup(true, inOnda)
     const ep = s.programs.startRecording('mattina', T0 - 2 * MIN)
     s.setNow(T0 + 60 * MIN)
@@ -294,7 +296,8 @@ describe('programma dallo studio con una diretta esterna in onda (19/12/2026: Ri
     const draft = s.programs.endRecording(ep.id, T0 + 62 * MIN, 64 * 60)!
     expect(s.regia.dopoRegistrazione(draft)).toBe(true)
     await new Promise((ok) => setTimeout(ok, 10))
-    expect(s.published).toEqual([{ id: ep.id, from: 4 * 60, to: 60 * 60 }])
+    expect(s.published).toEqual([])
+    expect(s.review.map((e) => [e.id, e.cut])).toEqual([[ep.id, { from: 4 * 60, to: 60 * 60 }]])
   })
 
   it('file di Radio Esterna di 10 minuti dentro un programma di un\'ora: la registrazione del server resta', async () => {
@@ -326,5 +329,37 @@ describe('programma dallo studio con una diretta esterna in onda (19/12/2026: Ri
     s.programs.startRecording('mattina', T0 - 2 * MIN)
     s.setNow(T0 + 60 * MIN)
     expect((await s.regia.fine(fine())).revisione).toBe(false)
+  })
+})
+
+describe('registrazione di chi conduce che copre solo una parte (19/12/2026, "Non c\'è sabato senza sale")', () => {
+  it('Registra premuto un\'ora dopo: niente pubblicazione automatica, puntata intera da rivedere con i segni', async () => {
+    const s = setup()
+    const ep = s.programs.startRecording('mattina', T0 - 5 * MIN)
+    s.setNow(T0 + 130 * MIN)
+    // inizio segnato a +60 minuti, fine a +130: la registrazione del server parte a -5
+    const r = await s.regia.fine(fine({ startedAt: T0 + 60 * MIN, endedAt: T0 + 130 * MIN, startMark: null, endMark: T0 + 130 * MIN }))
+    expect(r.usa).toBe('ponte')
+    writeFileSync(s.programs.rawFile(ep.id), Buffer.alloc(20_000))
+    const draft = s.programs.endRecording(ep.id, T0 + 130 * MIN, 135 * 60)!
+    expect(s.regia.dopoRegistrazione(draft)).toBe(true)
+    await new Promise((ok) => setTimeout(ok, 10))
+    expect(s.published).toEqual([])
+    expect(s.review).toHaveLength(1)
+    expect(s.review[0].cut).toEqual({ from: 0, to: 135 * 60 })
+    expect(s.review[0].reason).toMatch(/mancano i primi 65 minuti/)
+    expect(s.review[0].markers?.map((m) => [m.kind, m.at])).toEqual([['inizio', 65 * 60], ['fine', 135 * 60]])
+  })
+
+  it('registrazione del server già finita: stessa regola', async () => {
+    const s = setup()
+    const ep = s.programs.startRecording('mattina', T0 - 5 * MIN)
+    writeFileSync(s.programs.rawFile(ep.id), Buffer.alloc(20_000))
+    s.programs.endRecording(ep.id, T0 + 130 * MIN, 135 * 60)
+    s.setNow(T0 + 131 * MIN)
+    await s.regia.fine(fine({ startedAt: T0 + 60 * MIN, endedAt: T0 + 130 * MIN, startMark: null, endMark: T0 + 130 * MIN }))
+    expect(s.published).toEqual([])
+    expect(s.review).toHaveLength(1)
+    expect(s.review[0].cut).toEqual({ from: 0, to: 135 * 60 })
   })
 })

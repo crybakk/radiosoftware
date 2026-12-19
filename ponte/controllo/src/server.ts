@@ -426,7 +426,8 @@ const appEsterna = new AppEsterna({
   onAudio: (on) => collegamentoEsterna.collegata(on),
   // player dell'app: il titolo subito, il registro (SIAE) dopo 30 secondi suonati
   onBranoInizio: (b) => setNowPlaying({ artist: b.artist, title: b.title, duration: b.duration, at: Date.now(), source: 'esterna' }),
-  onBranoSuonato: (b) => void playLog.add({ at: b.at, source: 'esterna', id: '', title: b.title, artist: b.artist, duration: b.duration })
+  onBranoSuonato: (b) => void playLog.add({ at: b.at, source: 'esterna', id: '', title: b.title, artist: b.artist, duration: b.duration }),
+  avvisa: (t) => void notifier.send(t)
 })
 const appSockets = APP_PASSWORD ? voiceSockets({ host: VOICE_HOST, port: 41050 }, 41060, (pkt) => appEsterna.ritornoRtc(pkt)) : null
 
@@ -691,6 +692,17 @@ setInterval(rescan, 30 * 60_000)
 // ---------- programmi e puntate on demand ----------
 
 const programs = new Programs(join(DATA_DIR, 'programmi'))
+// registrazioni intere delle puntate pubblicate: si tengono 14 giorni, poi si cancellano (vedi Programs.tieniIntera)
+const pulisciIntere = (): void => {
+  try {
+    const n = programs.pulisciIntere()
+    if (n) console.log(`[puntate] cancellate ${n} registrazioni intere più vecchie di 14 giorni`)
+  } catch (e) {
+    console.log(`[puntate] pulizia delle registrazioni intere non riuscita: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+pulisciIntere()
+setInterval(pulisciIntere, 6 * 3600_000).unref()
 
 // collegamenti della regia dello studio: a fine programma dicono se la registrazione del ponte è completa
 const collegamentoStudio = new CollegamentoStudio(join(DATA_DIR, 'collegamento-studio.json'))
@@ -2585,6 +2597,8 @@ function onLqEvent(kind: string, detail: string): void {
     return
   }
   // audio dell'app Radio Esterna collegato o caduto (non vuol dire in onda: lo decide chi è fuori)
+  // silenzio dall'app Radio Esterna (10 secondi) e audio tornato: decide appEsterna (scelta 2 di cristian)
+  if (kind === 'app_silenzio' || kind === 'app_voce') return appEsterna.setSilenzio(kind === 'app_silenzio')
   if (kind === 'app_collegata' || kind === 'app_scollegata') {
     // le statistiche del collegamento (collegamentoEsterna) le aggiorna appEsterna (onAudio): HTTPS o WebRTC
     appEsterna.setAudio(kind === 'app_collegata')

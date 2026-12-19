@@ -575,3 +575,28 @@ describe('indirizzi HTTP', () => {
     expect((await fetch(`${base}/altro`)).status).toBe(404)
   })
 })
+
+describe('registrazione intera tenuta dopo la pubblicazione (19/12/2026)', () => {
+  it('si tiene 14 giorni in registrazioni-intere, poi si cancella; sparisce con la puntata', async () => {
+    const { mkdtempSync, writeFileSync, existsSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { Programs } = await import('./programmi.ts')
+    const dir = mkdtempSync(join(tmpdir(), 'intere-'))
+    let now = Date.parse('2026-12-19T10:00:00Z')
+    const p = new Programs(dir, () => now)
+    const prog = p.saveProgram({ title: 'Prova', slots: [], record: true })
+    const ep = p.startRecording(prog.id, now)
+    writeFileSync(p.rawFile(ep.id), Buffer.alloc(20_000))
+    p.endRecording(ep.id, now + 60_000, 60)
+    writeFileSync(p.episodeFile(ep.id), Buffer.alloc(10_000))
+    p.published(ep.id, { title: 'Prova', description: '', length: 50 })
+    expect(existsSync(p.rawFile(ep.id))).toBe(false)
+    expect(existsSync(p.wholeFile(ep.id))).toBe(true)
+    now += 13 * 24 * 3600_000
+    expect(p.pulisciIntere()).toBe(0)
+    now += 2 * 24 * 3600_000
+    expect(p.pulisciIntere()).toBe(1)
+    expect(existsSync(p.wholeFile(ep.id))).toBe(false)
+  })
+})

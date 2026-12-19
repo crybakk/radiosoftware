@@ -225,6 +225,7 @@ if (primary) app.whenReady().then(async () => {
     // nel registro della regia (logs/regia.log): prima finiva solo nella console e non si vedeva cosa era successo
     log: (riga) => regLog?.(riga)
   })
+  const esternaChiesta = { at: 0, on: false }
   const registrazioni = new RegistrazioneProgrammi({
     log: (riga) => regLog?.(riga),
     recorder: studioRecorder,
@@ -235,7 +236,20 @@ if (primary) app.whenReady().then(async () => {
     programs: () => ponte.listPrograms(),
     stateFile: join(app.getPath('userData'), 'registrazioni.json'),
     // invio subito ma senza togliere tutta la banda del 4G alla diretta
-    maxKbps: 3000
+    maxKbps: 3000,
+    // con un'esterna già in onda all'orario la regia non registra (il programma si fa da fuori)
+    esternaInOnda: async () => {
+      if (ponte.getStatus().esterna?.inOndaDavvero) return true
+      // BUTT/Larix li sa solo il server: si chiede al massimo ogni 30 secondi (il 4G costa)
+      if (Date.now() - esternaChiesta.at < 30_000) return esternaChiesta.on
+      try {
+        esternaChiesta.on = !!(await ponte.remoteState()).externalConnected
+      } catch {
+        esternaChiesta.on = false
+      }
+      esternaChiesta.at = Date.now()
+      return esternaChiesta.on
+    }
   })
   // notiziari: scaricati al momento, uno per fonte (l'ultimo)
   const newsDir = join(app.getPath('userData'), 'notiziari')
