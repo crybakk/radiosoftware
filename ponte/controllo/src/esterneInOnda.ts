@@ -62,11 +62,12 @@ const CONSERVA_MS = 14 * 24 * 3600_000
  */
 export class StoricoEsterne {
   private periodi: PeriodoEsterna[] = []
+  private readonly file: string | null
+  private readonly now: () => number
 
-  constructor(
-    private readonly file: string | null,
-    private readonly now: () => number = () => Date.now()
-  ) {
+  constructor(file: string | null, now: () => number = () => Date.now()) {
+    this.file = file
+    this.now = now
     if (file && existsSync(file)) {
       try {
         const v = JSON.parse(readFileSync(file, 'utf8')) as unknown
