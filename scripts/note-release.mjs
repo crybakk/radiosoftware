@@ -47,6 +47,10 @@ export function programmiCambiati(file, usatiDallaRegia, usatiDallEsterna = null
     if (
       f.startsWith('src/') ||
       f.startsWith('build-resources/') ||
+      // finestra e comportamento dell'installer della regia (installer/prova/ serve solo a provarlo)
+      (f.startsWith('installer/') && !f.startsWith('installer/prova/')) ||
+      // i modelli delle AI vanno dentro l'installer della regia
+      f.startsWith('modelli/') ||
       ['package.json', 'package-lock.json', 'electron.vite.config.ts'].includes(f) ||
       usatiDallaRegia.has(f)
     )
@@ -57,6 +61,14 @@ export function programmiCambiati(file, usatiDallaRegia, usatiDallEsterna = null
   }
   // senza l'elenco dei file dell'app (chiamate vecchie) si risponde come prima
   return usatiDallEsterna ? { regia, server, esterna } : { regia, server }
+}
+
+/**
+ * Testo di un file senza gli "import type … from": i tipi servono solo ai controlli e non finiscono nel programma,
+ * quindi un file usato solo per i suoi tipi (es. ponte/controllo/src/protocol.ts) non lo cambia.
+ */
+export function senzaImportDiTipi(testo) {
+  return testo.replace(/^[ \t]*(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+)\s*from\s*['"][^'"]+['"]/gm, '')
 }
 
 /** File fuori da esterna/ (regia src/ o ponte/) che l'app Radio Esterna include, direttamente o no. */
@@ -76,7 +88,7 @@ export function fileUsatiDallEsterna(radice) {
   const visti = new Set(daGuardare)
   while (daGuardare.length) {
     const f = daGuardare.pop()
-    const testo = readFileSync(join(radice, f), 'utf8')
+    const testo = senzaImportDiTipi(readFileSync(join(radice, f), 'utf8'))
     for (const m of testo.matchAll(IMPORT)) {
       if (!m[1].startsWith('.')) continue
       let dest = posix.normalize(posix.join(posix.dirname(f), m[1]))
@@ -106,7 +118,7 @@ export function fileUsatiDallaRegia(radice) {
   elenca('src')
   while (daGuardare.length) {
     const f = daGuardare.pop()
-    const testo = readFileSync(join(radice, f), 'utf8')
+    const testo = senzaImportDiTipi(readFileSync(join(radice, f), 'utf8'))
     for (const m of testo.matchAll(IMPORT)) {
       if (!m[1].startsWith('.')) continue
       const dest = posix.normalize(posix.join(posix.dirname(f), m[1]))
@@ -189,11 +201,17 @@ export function componiNote(cambiati, frammenti) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const versione = process.argv[2]
+  // con --precedente scrive solo il tag della release precedente (niente se è la prima)
+  const soloPrecedente = process.argv[2] === '--precedente'
+  const versione = process.argv[soloPrecedente ? 3 : 2]
   if (!SEMPLICE.test(versione ?? '')) throw new Error('Uso: node scripts/note-release.mjs <versione>')
   const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).split('\n').filter(Boolean)
   const prec = tagPrecedente(versione, git('tag', '-l', 'v*'))
-  const cambiati = prec ? git('diff', '--name-only', prec, 'HEAD') : ['src/', 'ponte/', 'esterna/']
+  if (soloPrecedente) {
+    process.stdout.write(prec ?? '')
+    process.exit(0)
+  }
+  const cambiati = prec ? git('diff', '--name-only', '--no-renames', prec, 'HEAD') : ['src/', 'ponte/', 'esterna/']
   const nuovi = (prec ? git('diff', '--name-only', '--diff-filter=A', prec, 'HEAD', '--', 'novita') : git('ls-files', 'novita'))
     .filter((f) => f.endsWith('.md') && !/LEGGIMI\.md$/i.test(f))
     .sort()
