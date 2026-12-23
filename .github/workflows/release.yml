@@ -1,7 +1,8 @@
 name: Pubblica release
 
 # Parte da sola a ogni merge su main: aumenta l'ultima cifra della versione (0.1.0 -> 0.1.1 ...),
-# rifà test e installer Windows, prepara lo ZIP del server e pubblica la release con il tag v<versione>.
+# rifà le prove, compila i programmi cambiati (gli altri li riporta dalla release precedente), prepara lo ZIP
+# del server e pubblica la release con il tag v<versione>.
 # Per una versione "importante" (es. 0.2.0) scrivila in package.json: la prima release dopo il merge
 # userà quel numero. Si può anche avviare a mano (Actions > Pubblica release > Run workflow).
 on:
@@ -62,6 +63,10 @@ jobs:
   bozza:
     needs: controllo
     runs-on: ubuntu-latest
+    outputs:
+      precedente: ${{ steps.cosa.outputs.precedente }}
+      regia: ${{ steps.cosa.outputs.regia }}
+      esterna: ${{ steps.cosa.outputs.esterna }}
     steps:
       # tutta la storia e i tag: le note confrontano con la release precedente
       - uses: actions/checkout@v4
@@ -84,6 +89,42 @@ jobs:
           node scripts/note-release.mjs "$VERSIONE" > note.md
           cat note.md
           gh release create "v$VERSIONE" --draft --target "$GITHUB_SHA" --title "Radio Regia $VERSIONE" --notes-file note.md
+      # i programmi non cambiati non si ricompilano: i loro file si riportano dalla release precedente
+      - name: Decidi cosa compilare
+        id: cosa
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIONE: ${{ needs.controllo.outputs.versione }}
+        run: |
+          precedente=$(node scripts/note-release.mjs --precedente "$VERSIONE")
+          : > file-precedenti.txt
+          if [ -n "$precedente" ]; then
+            # se la release precedente non si legge, l'elenco resta vuoto e si compila tutto
+            gh release view "$precedente" --json assets -q '.assets[].name' > file-precedenti.txt || : > file-precedenti.txt
+          fi
+          echo "precedente=$precedente" >> "$GITHUB_OUTPUT"
+          node scripts/cosa-compilare.mjs release "$VERSIONE" note.md file-precedenti.txt | tee -a "$GITHUB_OUTPUT"
+
+  prove:
+    uses: ./.github/workflows/prove.yml
+
+  riporta:
+    needs: [controllo, bozza]
+    if: needs.bozza.outputs.regia == 'no' || needs.bozza.outputs.esterna == 'no'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PRECEDENTE: ${{ needs.bozza.outputs.precedente }}
+      NUOVA: v${{ needs.controllo.outputs.versione }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regia dalla release precedente
+        if: needs.bozza.outputs.regia == 'no'
+        run: bash scripts/riporta-installer.sh "$PRECEDENTE" "$NUOVA" regia
+      - name: Radio Esterna dalla release precedente
+        if: ${{ !cancelled() && needs.bozza.outputs.esterna == 'no' }}
+        run: bash scripts/riporta-installer.sh "$PRECEDENTE" "$NUOVA" esterna
 
   build:
     needs: [controllo, bozza]
@@ -91,13 +132,16 @@ jobs:
     with:
       versione: ${{ needs.controllo.outputs.versione }}
       release_bozza: v${{ needs.controllo.outputs.versione }}
+      regia: ${{ needs.bozza.outputs.regia }}
+      esterna: ${{ needs.bozza.outputs.esterna }}
 
   # Si pubblica anche se manca l'app Radio Esterna per Mac: a volte GitHub non ha Mac liberi e quel lavoro viene
   # annullato dopo 15 minuti ("not acquired by Runner"), e senza questo la release di regia e server restava ferma.
-  # Senza l'installer della regia invece non si pubblica: il primo passo (gh release download) fallisce.
+  # Senza l'installer della regia (compilato o riportato) invece non si pubblica: il primo passo fallisce.
+  # Le prove vanno insieme alle compilazioni, quindi qui si controlla che siano riuscite.
   pubblica:
-    needs: [controllo, build]
-    if: ${{ always() && needs.controllo.result == 'success' }}
+    needs: [controllo, prove, riporta, build]
+    if: ${{ always() && needs.controllo.result == 'success' && needs.prove.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,7 +152,9 @@ jobs:
         run: |
           mkdir -p uscita
           # installer e latest.yml già caricati nella bozza dalla build Windows: servono per le impronte
-          gh release download "v$VERSIONE" -D uscita -p "RadioRegia-Setup-$VERSIONE.exe" -p "RadioRegia-Setup-$VERSIONE.exe.blockmap" -p latest.yml
+          gh release download "v$VERSIONE" -D uscita -p 'RadioRegia-Setup-*.exe' -p 'RadioRegia-Setup-*.exe.blockmap' -p latest.yml
+          installer=$(sed -n 's/^path: *//p' uscita/latest.yml)
+          test -n "$installer" && test -f "uscita/$installer" && test -f "uscita/$installer.blockmap" || { echo "::error::manca l'installer della regia"; ls uscita; exit 1; }
           # ZIP del server: cartella ponte + guida con le immagini (le copia installa-server.sh)
           cartella="radio-ponte-$VERSIONE"
           mkdir -p "$cartella/docs"
@@ -127,8 +173,8 @@ jobs:
         run: |
           file=$(gh release view "v$VERSIONE" --json assets -q '.assets[].name')
           echo "$file"
-          for parte in mac-arm64.dmg mac-x64.dmg; do
-            echo "$file" | grep -q -- "$parte" || echo "::warning::Manca RadioEsterna $parte (Mac di GitHub non disponibili): la release esce lo stesso"
+          for parte in esterna.yml RadioEsterna-Setup- mac-arm64.dmg mac-x64.dmg; do
+            echo "$file" | grep -q -- "$parte" || echo "::warning::Manca un file di Radio Esterna: $parte (per i Mac: GitHub a volte non ne ha di liberi). La release esce lo stesso, la prossima ci riprova"
           done
       - name: Pubblica la release
         env:
