@@ -67,7 +67,8 @@ export interface AnnounceCtx {
 
 /** Aggiornamento della regia dalle release (si installa solo premendo "Aggiorna"). */
 export interface AggiornamentoStato {
-  stato: 'nessuno' | 'disponibile' | 'scarico' | 'pronto' | 'errore'
+  /** installo = la regia si sta chiudendo per installare la versione nuova */
+  stato: 'nessuno' | 'disponibile' | 'scarico' | 'pronto' | 'installo' | 'errore'
   /** versione installata */
   attuale: string
   /** versione nuova */
@@ -271,6 +272,8 @@ export interface RadioApi {
   onPonteStatus(cb: (s: PonteStatus) => void): () => void
   // aggiornamento della regia
   aggiornamentoStato(): Promise<AggiornamentoStato>
+  /** Scarica la versione nuova senza installarla (stato 'pronto' quando ha finito). */
+  aggiornamentoScarica(): Promise<void>
   aggiornamentoInstalla(): Promise<void>
   aggiornamentoControlla(): Promise<AggiornamentoStato>
   onAggiornamento(cb: (s: AggiornamentoStato) => void): () => void

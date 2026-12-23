@@ -1,0 +1,32 @@
+name: Prova dell'aggiornamento della regia
+
+# Un installer rotto lascerebbe la radio senza regia: quando cambiano l'installer o le sue impostazioni si prova un
+# aggiornamento su un Windows vero, con una regia finta (pochi minuti, senza compilare tutto).
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['installer/**', 'package.json', 'package-lock.json', '.github/workflows/prova-aggiornamento.yml']
+  workflow_dispatch:
+
+jobs:
+  prova:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node installer/prova/prepara.mjs "$env:RUNNER_TEMP/finta"
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - run: ./installer/prova/prova.ps1 "$env:RUNNER_TEMP/finta/dist" "$env:RUNNER_TEMP/immagini"
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: immagini-aggiornamento
+          path: ${{ runner.temp }}/immagini
+          retention-days: 1
