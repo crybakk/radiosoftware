@@ -17,6 +17,7 @@ describe('note delle release', () => {
     expect(usati.has('ponte/controllo/src/server.ts')).toBe(false)
     expect(programmiCambiati(['ponte/controllo/src/server.ts', 'tests/x.test.ts'], usati)).toEqual({ regia: false, server: true })
     expect(programmiCambiati(['src/main/index.ts', 'docs/GUIDA.md'], usati)).toEqual({ regia: true, server: false })
+    expect(programmiCambiati(['standalone/motore/Dockerfile'], usati)).toEqual({ regia: false, server: true })
     expect(programmiCambiati(['ponte/controllo/src/novita.ts'], usati)).toEqual({ regia: true, server: true })
     expect(programmiCambiati(['ponte/controllo/src/hls.test.ts', 'README.md', '.github/workflows/build.yml'], usati)).toEqual({ regia: false, server: false })
   })

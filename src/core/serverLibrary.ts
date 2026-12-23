@@ -78,11 +78,23 @@ export function serverId(path: string, folders: LibraryFolder[]): string | null 
   if (!best) return null
   const root = norm(best.path)
   const rel = p.slice(root.length + 1)
+  if (root === radiceServer) return rel
   return folderPrefix(best) + rel.split('/').map(cleanPart).join('/')
+}
+
+let radiceServer: string | null = null
+
+/**
+ * Motore del server standalone: questa cartella È la libreria del server, quindi i percorsi sul server sono quelli
+ * dentro la cartella, senza "regia/<nome>/" davanti e senza ritocchi ai nomi.
+ */
+export function usaLibreriaDelServer(path: string | null): void {
+  radiceServer = path === null ? null : path.replace(/\/+$/, '')
 }
 
 /** Inizio dei percorsi sul server dei brani di una cartella della libreria ("regia/<nome>/"). */
 export function folderPrefix(f: Pick<LibraryFolder, 'path'>): string {
+  if (radiceServer !== null && f.path.replace(/\/+$/, '') === radiceServer) return ''
   const name = f.path.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || 'musica'
   return `regia/${cleanPart(name)}/`
 }

@@ -1,7 +1,7 @@
 name: Prove
 
 # Controlli e prove di tutti i programmi. La usano le prove dei rami (build.yml) e la pubblicazione delle release
-# (release.yml, che senza prove riuscite non pubblica). I due lavori vanno insieme, per fare prima.
+# (release.yml, che senza prove riuscite non pubblica). I lavori vanno insieme, per fare prima.
 on:
   workflow_call:
 
@@ -71,3 +71,20 @@ jobs:
           curl -fs http://127.0.0.1:9080/ | grep -q "player.js"
           curl -fs -X POST -H 'Content-Type: application/json' -d '{"name":"admin","password":"password-admin"}' http://127.0.0.1:9080/api/login
           docker logs ctl
+  # server standalone, insieme agli altri lavori per non allungare le prove
+  standalone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # il pacchetto si prepara e il motore musicale parte e suona davvero (senza PC né scheda audio)
+      - name: Prova del motore musicale standalone
+        run: |
+          npx electron-vite build
+          scripts/prepara-standalone.sh 0.0.0 /tmp/standalone
+          docker build -t radio-motore /tmp/standalone/radio-standalone-0.0.0/ponte/motore
+          bash standalone/prove/prova-motore.sh radio-motore

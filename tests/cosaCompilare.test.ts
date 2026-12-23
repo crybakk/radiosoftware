@@ -24,6 +24,7 @@ const note = (r: boolean, s: boolean, e: boolean): string =>
 describe('cosa compilare', () => {
   it('solo il programma toccato', () => {
     expect(cosa('ponte/controllo/src/server.ts', 'docs/GUIDA.md', 'novita/x.md')).toEqual({ regia: false, esterna: false })
+    expect(cosa('standalone/motore/Dockerfile')).toEqual({ regia: false, esterna: false })
     expect(cosa('src/renderer/src/App.tsx')).toEqual({ regia: true, esterna: false })
     expect(cosa('modelli/voce.onnx')).toEqual({ regia: true, esterna: false })
     expect(cosa('installer/aggiornamento.nsh')).toEqual({ regia: true, esterna: false })

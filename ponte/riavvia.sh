@@ -86,4 +86,12 @@ fi
 # riparte solo quando lo script è davvero cambiato.
 LIQUIDSOAP_SCRIPT=$(cat liquidsoap/*.liq liquidsoap/*.sdp 2>/dev/null | sha256sum | cut -c1-16)
 export LIQUIDSOAP_SCRIPT
-docker compose -f docker-compose.yml up -d --build --remove-orphans "$@"
+# server standalone: c'è anche il motore musicale (il file lo mette il pacchetto standalone)
+compose=(-f docker-compose.yml)
+if [[ -f docker-compose.motore.yml ]]; then
+  compose+=(-f docker-compose.motore.yml)
+  # jingle e spot stanno a parte: non devono finire tra la musica di riserva
+  mkdir -p jingle spot
+  chown 1000:1000 jingle spot 2>/dev/null || true
+fi
+docker compose "${compose[@]}" up -d --build --remove-orphans "$@"

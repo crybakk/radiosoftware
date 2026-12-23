@@ -653,7 +653,11 @@ function drawAi(info) {
   $('ai-cancel').hidden = !(running || j.state === 'pronto' || j.state === 'errore')
   $('ai-badge').textContent = info.installed ? info.modelName : ''
   let st = ''
-  if (!info.installed) st = "Il modello dell'AI non è ancora nella regia: scaricalo dalla regia (Eventi → Rotazioni con l'AI, circa 2,5 GB). Dopo si usa anche da qui."
+  // server standalone: niente AI locale, solo il file per Claude
+  $('ai-go').hidden = !info.modelName
+  $('ai-claude').textContent = info.modelName ? 'Oppure fallo preparare a Claude in chat:' : 'Fallo preparare a Claude in chat:'
+  if (!info.modelName && j.state !== 'pronto' && j.state !== 'errore') st = 'Premi "Esporta per Claude", dai il file a Claude in chat e poi carica qui la sua risposta con "Importa piano".'
+  else if (info.modelName && !info.installed) st = "Il modello dell'AI non è ancora nella regia: scaricalo dalla regia (Eventi → Rotazioni con l'AI, circa 2,5 GB). Dopo si usa anche da qui."
   else if (running) st = `⏳ L'AI della regia sta preparando le fasce (chiesto da ${j.by || '?'} alle ${hhmm(j.startedAt)}). Su un PC lento può volerci qualche minuto: puoi chiudere la pagina, il risultato resta qui.`
   else if (j.state === 'errore') st = `Non riuscito: ${j.error}`
   else if (j.state === 'pronto') st = `Pronto${j.result.seconds ? ` in ${j.result.seconds} s` : ''}: controlla le fasce e crea gli eventi.`

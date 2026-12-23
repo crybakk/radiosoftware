@@ -23,7 +23,7 @@ const COMPILAZIONE = new Set(['.github/workflows/build.yml', 'scripts/cosa-compi
  * un'app rimasta indietro.
  */
 const CONOSCIUTI =
-  /^(src|ponte|esterna|modelli|build-resources|installer|docs|novita|tests|tools|scripts|\.github)\/|^[^/]+\.md$|^(LICENSE|\.gitignore|vitest\.config\.ts|package\.json|package-lock\.json|electron\.vite\.config\.ts|tsconfig\.json)$/
+  /^(src|ponte|standalone|esterna|modelli|build-resources|installer|docs|novita|tests|tools|scripts|\.github)\/|^[^/]+\.md$|^(LICENSE|\.gitignore|vitest\.config\.ts|package\.json|package-lock\.json|electron\.vite\.config\.ts|tsconfig\.json)$/
 
 /** Programmi da compilare per i file cambiati. */
 export function daiFile(file, usatiDallaRegia, usatiDallEsterna) {

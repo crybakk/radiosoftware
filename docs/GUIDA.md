@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 23/12/2026, aggiornamento della regia con la barra di avanzamento.
+**Ultimo aggiornamento:** 23/12/2026, server standalone: musica 24 ore su 24 senza PC.
 
 ## Indice
 
@@ -1462,6 +1462,31 @@ nuova cambia solo la regia, il server non propone di aggiornarsi. Non si aggiorn
 nuovo lo ZIP, copialo nella VM come al punto 4 e rilancia `sudo bash installa-server.sh` dalla cartella `ponte`
 (serve anche la prima volta, per installare il servizio di aggiornamento).
 
+### Server standalone: musica 24 ore su 24 senza PC
+
+È un programma **a parte**: lo stesso server di sopra con dentro anche la regia della musica. Non serve un PC acceso.
+La musica parte da sola, anche dopo un riavvio, con rotazioni, jingle, Mix DJ, eventi e annunci vocali. Quando è ora
+di un programma ti colleghi con **Radio Esterna** (o BUTT, Larix): la diretta prende il posto della musica e, quando
+finisce, la musica torna da sola.
+
+La radio di oggi (PC di regia + server) non cambia: lo standalone si installa in una **macchina virtuale sua**, con un
+**nome di dominio suo**.
+
+1. Crea la VM e copia il programma come nei punti 1-4 qui sopra, ma scarica **RadioStandalone-server-<versione>.zip**.
+   Dopo `unzip` la cartella è `radio-standalone-<versione>/ponte`. Installa con lo stesso comando del punto 5. La prima
+   volta ci mette qualche minuto in più (circa 2 GB di spazio per il motore musicale).
+2. Apri il pannello e incolla la **chiave di attivazione**: la musica parte dopo.
+3. Copia i file audio nella VM, in tre cartelle: `/opt/radio-ponte/musica`, `/opt/radio-ponte/jingle` e
+   `/opt/radio-ponte/spot`. I brani nuovi si aggiungono da soli, senza riavviare.
+4. Sul router servono le stesse porte, tranne la UDP 9000 (non c'è la regia da collegare).
+
+Coda, eventi, rotazioni, utenti e dirette si comandano dal **pannello**. Le **rotazioni** si preparano con Claude: nel
+pannello **Eventi** → **Rotazioni con l'AI** premi **Esporta per Claude**, dai il file a Claude in chat e carica la
+sua risposta con **Importa piano**. Nello standalone non c'è l'AI locale.
+
+Non si fa ancora dal pannello: schede e pulizia della libreria, caricamento di jingle e spot, report SIAE, notiziari e
+impostazioni della regia. Nemmeno i dati della regia di oggi (eventi, playlist, categorie) si possono ancora portare qui.
+
 ### Provare il server mentre AzuraCast è ancora acceso
 
 Le porte 80, 443 e 8000 del router possono andare a una sola macchina. Per provare senza spegnere AzuraCast:
@@ -1771,6 +1796,8 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 
 - Radio Esterna: registrazione della puntata che parte da sola all'orario del programma.
 - Mix DJ anche sul server (diretta autonoma e musica di emergenza) e dal pannello.
+- Server standalone: libreria, jingle e spot, report SIAE, notiziari e impostazioni dal pannello; importare i dati della
+  regia di oggi.
 - FluidStream, se un giorno servirà.
 
 ## 26. Modifiche alla guida
@@ -1845,3 +1872,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 23/12/2026 | Ospiti in diretta: fino a 5 insieme (prima 3) e un volume per ogni ospite nel pannello |
 | 23/12/2026 | Radio Esterna: si può andare in onda **alla fine del brano** che la radio sta suonando, con conto alla rovescia |
 | 23/12/2026 | Aggiornamento della regia: barra di avanzamento, scelta **Alla fine del brano** o **Subito**, avviso su Telegram |
+| 23/12/2026 | Server standalone: un programma a parte che manda la musica 24 ore su 24 senza PC, con le dirette esterne |

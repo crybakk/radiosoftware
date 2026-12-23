@@ -163,6 +163,8 @@ setInterval(() => {
 }, 10_000).unref()
 const aggiornamento = new AggiornamentoServer({
   attuale: env('VERSIONE_SERVER'),
+  // server standalone (standalone/docker-compose.motore.yml): si aggiorna con il suo pacchetto
+  standalone: env('STANDALONE') === 'si',
   cartellaRichieste: env('IMPOSTAZIONI_RICHIESTE', '/richieste'),
   // le novità da mostrare dopo l'aggiornamento stanno coi dati (la cartella delle richieste la usa lo script di root)
   fileNovita: join(DATA_DIR, 'novita-aggiornamento.json')
@@ -2657,12 +2659,28 @@ function onLqEvent(kind: string, detail: string): void {
   if (kind === 'studio_connesso') playLog.end(['riserva'])
   if (kind === 'studio_connesso' || kind === 'esterna_collegata') auto.reserveStopped()
   if (kind === 'studio_connesso' || kind === 'studio_scollegato') collegamentoStudio.collegata(kind === 'studio_connesso')
+  // riavvio veloce della regia (o del motore standalone): gli avvisi "connesso" e "scollegato" possono arrivare scambiati
+  // e l'allarme restava acceso con la regia in onda. Svuotata la riserva audio si chiede al mixer com'è davvero.
+  if (kind === 'studio_connesso' || kind === 'studio_scollegato') {
+    clearTimeout(ricontrolloStudio)
+    if (kind === 'studio_scollegato') ricontrolloStudio = setTimeout(() => void ricontrollaStudio(), RICONTROLLO_STUDIO_MS)
+  }
   if (kind === 'esterna_scollegata') esternaSince = null
   if (kind === 'esterna_collegata') spoken.esternaConnected(Date.now())
   if (kind === 'esterna_scollegata') spoken.esternaDisconnected()
   if (kind === 'studio_connesso') spoken.studioConnected()
   alarms.onEvent(kind, detail)
   spokenTick()
+}
+
+let ricontrolloStudio: NodeJS.Timeout | undefined
+/** Più della riserva audio di Liquidsoap (10 s), meno dell'attesa dell'allarme (30 s). */
+const RICONTROLLO_STUDIO_MS = (Number(env('SRT_BUFFER_SECONDS', '10')) || 10) * 1000 + 5000
+async function ricontrollaStudio(): Promise<void> {
+  const st = (await fetch(`${LIQUIDSOAP}/stato`, { signal: AbortSignal.timeout(3000) })
+    .then((r) => r.json())
+    .catch(() => null)) as { studio?: boolean } | null
+  if (st?.studio) onLqEvent('studio_connesso', '')
 }
 
 // ---------- collegamento con Claude: strumenti di sola lettura (vedi mcp.ts) ----------

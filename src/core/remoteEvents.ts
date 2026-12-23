@@ -115,6 +115,7 @@ export class RemoteAiJob {
         const description = str(cmd.description, 4000)
         if (!description.trim()) throw new Error('scrivi prima il palinsesto')
         const st = await ai.status()
+        if (!st.modelName) throw new Error('qui non c\'è l\'AI: usa "Esporta per Claude" e poi "Importa piano"')
         if (!st.installed) throw new Error("il modello dell'AI non è ancora scaricato: si scarica dalla regia (Eventi → Rotazioni con l'AI)")
         if (this.job.state === 'in_corso' || st.busy) throw new Error("l'AI sta già preparando un piano: aspetta che finisca")
         const job: RemoteAiInfo['job'] = { state: 'in_corso', by, startedAt: (deps.now?.() ?? new Date()).toISOString(), result: null, error: null }

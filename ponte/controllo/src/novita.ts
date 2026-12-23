@@ -10,6 +10,8 @@
 
 /** I programmi che si aggiornano dalle release: regia, server e app Radio Esterna (dal 24/11/2026). */
 export type Programma = 'regia' | 'server' | 'esterna'
+/** Chi si aggiorna: i programmi di sopra o il server standalone (server e regia insieme, con un pacchetto suo). */
+export type Installato = Programma | 'standalone'
 
 const VERSIONE = /^\d+\.\d+\.\d+$/
 
@@ -150,7 +152,8 @@ export interface Valutazione {
 }
 
 /** Il server si installa solo da release con il suo ZIP; la regia da release con l'installer. */
-function installabile(r: InfoRelease, chi: Programma): boolean {
+function installabile(r: InfoRelease, chi: Installato): boolean {
+  if (chi === 'standalone') return r.assets.includes(`RadioStandalone-server-${r.versione}.zip`)
   if (chi === 'server') return r.assets.includes(`RadioPonte-server-${r.versione}.zip`)
   // Radio Esterna: esterna.yml (aggiornamento su Windows) o il file per il Mac
   if (chi === 'esterna') return r.assets.includes('esterna.yml') || r.assets.some((a) => a.startsWith(`RadioEsterna-${r.versione}`) && a.endsWith('.dmg'))
@@ -161,19 +164,20 @@ function installabile(r: InfoRelease, chi: Programma): boolean {
  * Dice se un programma ha bisogno di aggiornarsi e cosa cambia, dall'elenco delle release di GitHub.
  * `attuale` vuoto (versione sconosciuta) = va aggiornato.
  */
-export function valuta(release: unknown, attuale: string, chi: Programma): Valutazione {
+export function valuta(release: unknown, attuale: string, chi: Installato): Valutazione {
   const elenco = (Array.isArray(release) ? release : []).map(leggiRelease).filter((r): r is InfoRelease => !!r)
   let ultima: string | null = null
   for (const r of elenco) if (installabile(r, chi) && (!ultima || confrontaVersioni(r.versione, ultima) > 0)) ultima = r.versione
   const nuove = elenco
     .filter((r) => ultima && confrontaVersioni(r.versione, ultima) <= 0 && (!VERSIONE.test(attuale) || confrontaVersioni(r.versione, attuale) > 0))
-    .filter((r) => r[chi])
+    // nello standalone la musica la fa la regia: contano tutte e due
+    .filter((r) => (chi === 'standalone' ? r.server || r.regia : r[chi]))
     .sort((a, b) => confrontaVersioni(b.versione, a.versione))
   return {
     ultima,
     daAggiornare: nuove.length > 0,
     novita: nuove.map((r) => {
-      const n = chi === 'regia' ? r.novitaRegia : chi === 'esterna' ? r.novitaEsterna : r.novitaServer
+      const n = chi === 'regia' ? r.novitaRegia : chi === 'esterna' ? r.novitaEsterna : chi === 'standalone' ? [...new Set([...r.novitaServer, ...r.novitaRegia])] : r.novitaServer
       return { versione: r.versione, novita: n.length ? n : ['Correzioni e miglioramenti interni.'] }
     })
   }

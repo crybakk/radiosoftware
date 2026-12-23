@@ -51,14 +51,16 @@ export class AggiornamentoServer {
   private controllato?: string
   private erroreControllo?: string
   private readonly attuale: string
+  private readonly chi: 'server' | 'standalone'
   private readonly cartella: string
   /** file con le novità dell'aggiornamento chiesto, per mostrarle quando il server è ripartito */
   private readonly fileNovita: string
   private readonly scarica: (url: string) => Promise<unknown>
   private readonly now: () => number
 
-  constructor(opz: { attuale: string; cartellaRichieste: string; fileNovita?: string; scarica?: (url: string) => Promise<unknown>; now?: () => number }) {
+  constructor(opz: { attuale: string; standalone?: boolean; cartellaRichieste: string; fileNovita?: string; scarica?: (url: string) => Promise<unknown>; now?: () => number }) {
     this.attuale = VERSIONE.test(opz.attuale) ? opz.attuale : ''
+    this.chi = opz.standalone ? 'standalone' : 'server'
     this.cartella = opz.cartellaRichieste
     this.fileNovita = opz.fileNovita ?? join(opz.cartellaRichieste, 'novita-aggiornamento.json')
     this.now = opz.now ?? Date.now
@@ -99,7 +101,7 @@ export class AggiornamentoServer {
     } catch {
       esito = undefined
     }
-    const v = valuta(this.release, this.attuale, 'server')
+    const v = valuta(this.release, this.attuale, this.chi)
     return {
       attuale: this.attuale,
       ultima: v.ultima,
@@ -119,7 +121,7 @@ export class AggiornamentoServer {
   /** Lascia la richiesta di aggiornare all'ultima versione (e si segna le novità da mostrare dopo). */
   chiedi(versione: string): void {
     if (!VERSIONE.test(versione)) throw new Error('versione non valida')
-    const v = valuta(this.release, this.attuale, 'server')
+    const v = valuta(this.release, this.attuale, this.chi)
     if (versione !== v.ultima) throw new Error(`la versione ${versione} non è l'ultima pubblicata`)
     try {
       const salvate: NovitaSalvate = { da: this.attuale, a: versione, novita: v.novita.slice(0, 15) }

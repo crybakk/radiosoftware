@@ -1,0 +1,42 @@
+# Server standalone: si aggiunge a docker-compose.yml (riavvia.sh lo usa da solo quando c'è) e fa suonare la musica
+# 24 ore su 24 senza il PC della regia. Il motore entra nel mixer al posto della regia; le dirette esterne passano
+# davanti e, quando finiscono, la musica riprende.
+services:
+  controllo:
+    environment:
+      # gli aggiornamenti si prendono dal pacchetto standalone
+      STANDALONE: "si"
+
+  motore:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    build: ./motore
+    restart: unless-stopped
+    init: true
+    # Chromium usa /dev/shm: i 64 MB di Docker sono pochi
+    shm_size: 512m
+    # chiusura ordinata (il brano in onda va nel registro)
+    stop_grace_period: 15s
+    # solo i valori che servono: cambiare dal pannello, per esempio, Telegram non ferma la musica
+    environment:
+      TZ: Europe/Rome
+      NOME_RADIO: ${NOME_RADIO:-Radio}
+      CHIAVE_ATTIVAZIONE: ${CHIAVE_ATTIVAZIONE:-}
+      CONTROLLO_TOKEN: ${CONTROLLO_TOKEN:-}
+      SRT_PORT: ${SRT_PORT:-9000}
+      SRT_PASSPHRASE: ${SRT_PASSPHRASE:-}
+    volumes:
+      - motore_dati:/dati
+      - ./musica:/musica
+      - ./jingle:/jingle
+      - ./spot:/spot
+    depends_on:
+      - liquidsoap
+      - controllo
+
+volumes:
+  # libreria, eventi, rotazioni, registro dei brani
+  motore_dati:

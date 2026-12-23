@@ -45,6 +45,8 @@ import { flussoConRipresa } from '../core/flussoRipresa'
 import { ServerLibrarySync } from './serverSync'
 import { controllaAttivazione } from './attivazione'
 import { Aggiornamenti } from './aggiornamenti'
+import { usaLibreriaDelServer } from '../core/serverLibrary'
+import { cartelleDaAggiungere, guardiano, impostazioniMotore, motivoFermo, motoreDaAmbiente } from './motore'
 import type { RemoteCommand, RemoteState } from '../core/remote'
 
 protocol.registerSchemesAsPrivileged([
@@ -53,6 +55,16 @@ protocol.registerSchemesAsPrivileged([
 
 // Cartella dati alternativa (prove, installazione portatile)
 if (process.env.RADIO_DATA_DIR) app.setPath('userData', process.env.RADIO_DATA_DIR)
+
+/** Motore musicale del server standalone (null = regia normale con la sua finestra), vedi motore.ts. */
+const motore = motoreDaAmbiente(process.env)
+if (motore) app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
+/** Errore che ferma l'avvio: una finestra nella regia, una riga nel registro del contenitore nel motore. */
+function erroreAvvio(titolo: string, testo: string): void {
+  if (motore) console.error(`[motore] ${titolo}: ${testo}`)
+  else dialog.showErrorBox(titolo, testo)
+}
 
 /** Pausa del lavoro in sottofondo attorno a un cambio di brano (parte un minuto prima del cambio). */
 const PAUSA_FONDO_CAMBIO_MS = 90_000
@@ -94,6 +106,8 @@ function createWindow(): void {
     minWidth: 1100,
     minHeight: 700,
     title: 'Radio Regia',
+    // motore del server: la finestra c'è (dentro gira la messa in onda) ma non si disegna
+    show: !motore,
     backgroundColor: '#111418',
     autoHideMenuBar: true,
     webPreferences: {
@@ -104,7 +118,7 @@ function createWindow(): void {
       backgroundThrottling: false
     }
   })
-  win.maximize()
+  if (!motore) win.maximize()
   win.webContents.setWindowOpenHandler(({ url }) => {
     // solo pagine web: un link file:// o di un altro programma non deve aprirsi da qui
     if (/^(https?:|mailto:)/i.test(url)) void shell.openExternal(url)
@@ -139,6 +153,15 @@ function localDay(d: Date): string {
 
 // solo la prima istanza apre database, ponte e finestra
 if (primary) app.whenReady().then(async () => {
+  if (motore) {
+    const motivo = motivoFermo(motore)
+    if (motivo) {
+      // si resta accesi senza fare niente: salvando la chiave dal pannello il contenitore riparte con quella nuova
+      console.error(`[motore] fermo: ${motivo}`)
+      setInterval(() => {}, 3600_000)
+      return
+    }
+  }
   // senza chiave di attivazione valida la regia installata non parte
   if (!(await controllaAttivazione(app.getPath('userData')))) {
     app.quit()
@@ -148,7 +171,7 @@ if (primary) app.whenReady().then(async () => {
   try {
     restoredFrom = applyPendingRestore(app.getPath('userData'))
   } catch (e) {
-    dialog.showErrorBox('Ripristino non riuscito', e instanceof Error ? e.message : String(e))
+    erroreAvvio('Ripristino non riuscito', e instanceof Error ? e.message : String(e))
   }
   const db = new RadioDb(join(app.getPath('userData'), 'radio.db'))
   // un backup arriva dal server: gli eventi con un comando esterno ripartono spenti
@@ -157,11 +180,16 @@ if (primary) app.whenReady().then(async () => {
     if (restoredFrom) commandEventsOff = db.disableCommandEvents()
   } catch (e) {
     // meglio non partire che lasciare accesi comandi arrivati con un backup
-    dialog.showErrorBox('Ripristino non sicuro', e instanceof Error ? e.message : String(e))
+    erroreAvvio('Ripristino non sicuro', e instanceof Error ? e.message : String(e))
     app.exit(1)
     return
   }
   db.closeDanglingLog(new Date())
+  if (motore) {
+    db.saveSettings(impostazioniMotore(motore, db.getSettings()))
+    for (const f of cartelleDaAggiungere(motore, db.listFolders())) db.addFolder(f.path, f.kind)
+    usaLibreriaDelServer(motore.cartelle[0].path)
+  }
   const voiceTuningDir = join(app.getPath('userData'), 'voce-affina')
   // analisi per il Mix DJ in un processo a parte: la piccola AI dei battiti riparte pulita a ogni riavvio
   const djAvvio = canaleProcesso((data) => {
@@ -186,7 +214,8 @@ if (primary) app.whenReady().then(async () => {
     log: (riga) => log(riga)
   })
   library.setVoiceTuning(voiceTuning.text())
-  voiceTuning.start()
+  // nel motore del server niente affinamento notturno: è un lavoro pesante per un'AI locale
+  if (!motore) voiceTuning.start()
   app.on('will-quit', () => voiceTuning.stop())
   const rotation = new RotationService(db)
   // invio dell'audio al server in un processo a parte: la finestra gli parla direttamente, così un fermo del
@@ -211,7 +240,7 @@ if (primary) app.whenReady().then(async () => {
     nuovoFiglio: (f) => collegaPortaUplink(f)
   })
   finestraCaricata = () => collegaPortaUplink(uplinkProcesso.figlioAttuale())
-  const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath(), (riga) => log(riga), uplinkProcesso)
+  const ponte = new PonteService(db, app.getPath('userData'), ffmpegPath(), (riga) => log(riga), uplinkProcesso, motore?.mixerHost)
   // registrazione in regia dei programmi fatti dallo studio (stesso audio che va al ponte)
   // la cartella si può cambiare dalle Impostazioni; se quella scelta non si raggiunge si registra in quella di base
   const cartellaRegistrazioniBase = join(app.getPath('userData'), 'registrazioni')
@@ -323,7 +352,14 @@ if (primary) app.whenReady().then(async () => {
   })
   const tags = tagWorkers(db, (st) => win?.webContents.send('tagStatus', st))
   const tagWorker = (s: TagService) => tags.find((w) => w.service === s)!
-  const log = registro(join(app.getPath('userData'), 'logs'))
+  const scrivi = registro(join(app.getPath('userData'), 'logs'))
+  // nel motore anche nel registro del contenitore (docker compose logs motore)
+  const log = motore
+    ? (riga: string): void => {
+        console.log(`[motore] ${riga}`)
+        scrivi(riga)
+      }
+    : scrivi
   regLog = log
   // processo principale fermo per più di 2 secondi (l'invio al server passa di qui: è un buco in onda): resta scritto
   // quanto e se c'era una registrazione in corso
@@ -350,6 +386,8 @@ if (primary) app.whenReady().then(async () => {
     while (ricariche.length && ora - ricariche[0] > 10 * 60_000) ricariche.shift()
     if (ricariche.length >= 3) {
       log('la finestra della regia continua a cadere: non la ricarico più da sola, riavvia la regia')
+      // nel motore del server non c'è nessuno a riavviarla: ci pensa Docker
+      if (motore) app.exit(1)
       return
     }
     ricariche.push(ora)
@@ -439,6 +477,14 @@ if (primary) app.whenReady().then(async () => {
     void importServerPlays()
   }, 10 * 60_000)
   void importServerPlays()
+  // motore del server: la copia della libreria è spenta (la musica è già lì), ma le impronte per riconoscere i brani
+  // nelle dirette esterne vanno date lo stesso al server
+  const impronteTimer = motore
+    ? setInterval(() => {
+        const c = ponte.client()
+        if (c) void serverSync.syncFingerprints(c, false).catch((e) => log(`impronte non mandate: ${e instanceof Error ? e.message : String(e)}`))
+      }, 30 * 60_000)
+    : null
 
   // repliche: nelle 3 ore prima la puntata si scarica sul PC e va in onda da lì (vedi replicheCache.ts)
   const replicheDir = join(app.getPath('userData'), 'repliche')
@@ -761,7 +807,9 @@ if (primary) app.whenReady().then(async () => {
   handle('tagRetry', (s: TagService) => tagWorker(s).retry())
 
   // rotazioni generate dall'AI
-  handle('aiStatus', () => ai.status())
+  // motore del server: niente AI locale (scelta di cristian, 23/12/2026). Senza nome del modello il pannello propone
+  // solo il file per Claude
+  handle('aiStatus', () => (motore ? { ...ai.status(), modelName: '', installed: false } : ai.status()))
   handle('aiDownload', () => {
     void ai.download()
   })
@@ -825,7 +873,8 @@ if (primary) app.whenReady().then(async () => {
     (st) => win?.webContents.send('aggiornamento', st),
     (versione) => ponte.annunciaAggiornamento(versione)
   )
-  aggiornamenti.avvia()
+  // il motore si aggiorna insieme al server, dal pannello
+  if (!motore) aggiornamenti.avvia()
   handle('aggiornamentoStato', () => aggiornamenti.get())
   handle('aggiornamentoScarica', () => aggiornamenti.prepara())
   handle('aggiornamentoInstalla', () => aggiornamenti.installa())
@@ -933,7 +982,17 @@ if (primary) app.whenReady().then(async () => {
   handle('registrazioneFine', () => registrazioni.fine())
   registrazioni.onStatus((s) => win?.webContents.send('registrazioneStato', s))
   registrazioni.start()
-  ipcMain.on('remote:state', (e, state: RemoteState) => fromRegia(e) && ponte.sendRemoteState(state))
+  const guardia = motore
+    ? guardiano((motivo) => {
+        log(motivo)
+        app.exit(1)
+      })
+    : null
+  ipcMain.on('remote:state', (e, state: RemoteState) => {
+    if (!fromRegia(e)) return
+    guardia?.vivo()
+    ponte.sendRemoteState(state)
+  })
   // comandi dal pannello remoto: li esegue l'interfaccia, che ha il motore di messa in onda
   const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   let remoteSeq = 0
@@ -986,6 +1045,8 @@ if (primary) app.whenReady().then(async () => {
     }
     registrazioni.stop()
     clearInterval(syncTimer)
+    if (impronteTimer) clearInterval(impronteTimer)
+    guardia?.ferma()
     clearInterval(replicheTimer)
     mb.stop()
     for (const w of tags) w.stop()
