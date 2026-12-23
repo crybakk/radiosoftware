@@ -42,7 +42,7 @@ fi
 
 passo "Ponte: copio i file in $CARTELLA_PONTE"
 mkdir -p "$CARTELLA_PONTE"
-rsync -a --exclude .env --exclude proxmox --exclude musica --exclude richieste --exclude stereotool "$QUI/" "$CARTELLA_PONTE/"
+rsync -a --exclude .env --exclude proxmox --exclude musica --exclude jingle --exclude spot --exclude richieste --exclude stereotool "$QUI/" "$CARTELLA_PONTE/"
 # guida d'uso con gli screenshot (si apre dal menu del pannello)
 if [[ -f "$QUI/../docs/GUIDA.md" ]]; then
   mkdir -p "$CARTELLA_PONTE/guida/immagini"
@@ -109,6 +109,40 @@ systemctl enable --now radio-ponte-aggiorna.path
 leggi() { grep -E "^$1=" .env | head -1 | cut -d= -f2-; }
 IP_LOCALE="$(hostname -I | awk '{print $1}')"
 DOM="$(leggi DOMINIO)"
+
+# server standalone: c'è il motore musicale, niente PC della regia da collegare
+if [[ -f docker-compose.motore.yml ]]; then
+  cat <<FINE
+
+============================================================
+ Installazione completata: server standalone, musica 24 ore su 24
+============================================================
+
+1) Sul router, inoltra verso $IP_LOCALE:
+     TCP 80 e 443              (HTTPS: pannello, ascolto, app Radio Esterna)
+     TCP $(leggi ICECAST_PORTA)                  (ascolto senza https, facoltativo)
+     TCP $(leggi ESTERNA_PORTA)                  (dirette esterne con BUTT o Larix)
+     UDP $(leggi WEBRTC_PORTE)      (microfono remoto, ospiti e app Radio Esterna)
+   Il nome $DOM deve puntare all'IP pubblico di casa.
+
+2) Pannello: https://$DOM
+     utente: admin   password: $(leggi PANNELLO_ADMIN_PASSWORD)
+   Al primo accesso incolla la chiave di attivazione: la musica parte dopo.
+
+3) Copia i file audio (partono da soli, senza riavviare niente):
+     musica   $CARTELLA_PONTE/musica
+     jingle   $CARTELLA_PONTE/jingle
+     spot     $CARTELLA_PONTE/spot
+
+4) Ascolto della radio: https://$DOM$(leggi ICECAST_MOUNT)
+
+5) Dirette esterne con BUTT o Larix:
+     server $DOM, porta $(leggi ESTERNA_PORTA), mount $(leggi ESTERNA_MOUNT), utente $(leggi ESTERNA_UTENTE), password $(leggi ESTERNA_PASSWORD)
+
+Questi valori restano in $CARTELLA_PONTE/.env (sudo cat $CARTELLA_PONTE/.env).
+FINE
+  exit 0
+fi
 
 cat <<FINE
 

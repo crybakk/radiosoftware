@@ -96,7 +96,9 @@ export class PonteService {
     ffmpegPath: string | null,
     log: (riga: string) => void = () => {},
     /** Invio al ponte (nella regia: in un processo a parte, vedi uplinkProcesso.ts). */
-    uplink?: UplinkLike
+    uplink?: UplinkLike,
+    /** Mixer a cui mandare l'audio, se non è allo stesso indirizzo del controllo (motore del server: rete Docker). */
+    private readonly mixerHost?: string
   ) {
     this.db = db
     this.dataDir = dataDir
@@ -155,6 +157,7 @@ export class PonteService {
   }
 
   private srtHost(): string {
+    if (this.mixerHost) return this.mixerHost
     return parsePonteHost(this.settings?.host ?? '').hostname
   }
 

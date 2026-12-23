@@ -101,6 +101,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - name: Prepara lo ZIP del server e le impronte
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,6 +122,11 @@ jobs:
           cp docs/GUIDA.md "$cartella/docs/"
           cp -r docs/immagini "$cartella/docs/"
           zip -qr "uscita/RadioPonte-server-$VERSIONE.zip" "$cartella"
+          # ZIP del server standalone (musica 24 ore su 24 senza PC): lo stesso server più il motore musicale compilato
+          npm ci --ignore-scripts
+          npx electron-vite build
+          scripts/prepara-standalone.sh "$VERSIONE" .
+          zip -qr "uscita/RadioStandalone-server-$VERSIONE.zip" "radio-standalone-$VERSIONE"
           (cd uscita && sha256sum * > SHA256SUMS.txt)
           ls -l uscita
       - name: Avviso se manca qualche file di Radio Esterna
@@ -137,5 +146,5 @@ jobs:
           # le release automatiche sono anteprime finché la regia non è provata in onda
           ANTEPRIMA: ${{ github.event_name == 'push' || inputs.anteprima }}
         run: |
-          gh release upload "v$VERSIONE" "uscita/RadioPonte-server-$VERSIONE.zip" uscita/SHA256SUMS.txt --clobber
+          gh release upload "v$VERSIONE" "uscita/RadioPonte-server-$VERSIONE.zip" "uscita/RadioStandalone-server-$VERSIONE.zip" uscita/SHA256SUMS.txt --clobber
           gh release edit "v$VERSIONE" --draft=false --prerelease="$ANTEPRIMA"

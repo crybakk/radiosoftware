@@ -15,7 +15,10 @@ else
   # stessa impronta dello script dell'audio di riavvia.sh: senza, ogni impostazione salvata riavvierebbe l'audio
   LIQUIDSOAP_SCRIPT=$(cat liquidsoap/*.liq liquidsoap/*.sdp 2>/dev/null | sha256sum | cut -c1-16)
   export LIQUIDSOAP_SCRIPT
-  uscita=$(docker compose -f docker-compose.yml up -d --remove-orphans 2>&1)
+  # server standalone: anche il motore musicale (come in riavvia.sh, senza si spegnerebbe la musica)
+  compose=(-f docker-compose.yml)
+  if [[ -f docker-compose.motore.yml ]]; then compose+=(-f docker-compose.motore.yml); fi
+  uscita=$(docker compose "${compose[@]}" up -d --remove-orphans 2>&1)
   codice=$?
 fi
 echo "$uscita"

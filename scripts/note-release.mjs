@@ -51,7 +51,7 @@ export function programmiCambiati(file, usatiDallaRegia, usatiDallEsterna = null
       usatiDallaRegia.has(f)
     )
       regia = true
-    if (f.startsWith('ponte/')) server = true
+    if (f.startsWith('ponte/') || f.startsWith('standalone/')) server = true
     // app Radio Esterna: la sua cartella e i file della regia o del ponte che include
     if (f.startsWith('esterna/') || usatiDallEsterna?.has(f)) esterna = true
   }

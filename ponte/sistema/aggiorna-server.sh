@@ -46,12 +46,18 @@ fi
 echo "Aggiorno il server alla versione $versione"
 base="https://github.com/$REPO/releases/download/v$versione"
 zip="RadioPonte-server-$versione.zip"
+cartella="radio-ponte-$versione"
+# server standalone (con il motore musicale): ha un pacchetto tutto suo
+if [[ -f docker-compose.motore.yml ]]; then
+  zip="RadioStandalone-server-$versione.zip"
+  cartella="radio-standalone-$versione"
+fi
 curl -fsSL --retry 3 -o "$lavoro/$zip" "$base/$zip" || fallito "non riesco a scaricare $zip"
 curl -fsSL --retry 3 -o "$lavoro/SHA256SUMS.txt" "$base/SHA256SUMS.txt" || fallito "non riesco a scaricare SHA256SUMS.txt"
 (cd "$lavoro" && grep " $zip\$" SHA256SUMS.txt | sha256sum -c --status -) || fallito "lo ZIP scaricato non corrisponde all'impronta"
 command -v unzip >/dev/null || apt-get install -y -q unzip >/dev/null || fallito "manca unzip"
 unzip -q "$lavoro/$zip" -d "$lavoro/x" || fallito "ZIP non leggibile"
-script="$lavoro/x/radio-ponte-$versione/ponte/installa-server.sh"
+script="$lavoro/x/$cartella/ponte/installa-server.sh"
 [[ -f "$script" ]] || fallito "nello ZIP manca installa-server.sh"
 uscita=$(bash "$script" 2>&1)
 codice=$?

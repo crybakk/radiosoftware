@@ -30,6 +30,16 @@ describe('novità delle release', () => {
     expect(leggiRelease({ tag_name: 'prova' })).toBeNull()
   })
 
+  it('il server standalone si aggiorna con il suo pacchetto, anche quando cambia solo la regia', () => {
+    const rel = [
+      nuova('0.1.13', true, true, '### Regia\n- Tutte e due\n### Server\n- Tutte e due'),
+      { ...nuova('0.1.12', true, false, '### Regia\n- Novità regia'), assets: [{ name: 'RadioPonte-server-0.1.12.zip' }, { name: 'RadioStandalone-server-0.1.12.zip' }] }
+    ]
+    // la 0.1.13 non ha ancora il pacchetto standalone: non si propone
+    expect(valuta(rel, '0.1.11', 'standalone')).toEqual({ ultima: '0.1.12', daAggiornare: true, novita: [{ versione: '0.1.12', novita: ['Novità regia'] }] })
+    expect(valuta(rel, '0.1.11', 'server').ultima).toBe('0.1.13')
+  })
+
   it('la regia non si aggiorna per versioni che cambiano solo il server', () => {
     const rel = [nuova('0.1.12', false, true, '### Server\n- Solo server'), nuova('0.1.11', true, false, '### Regia\n- Novità regia')]
     expect(valuta(rel, '0.1.11', 'regia')).toEqual({ ultima: '0.1.12', daAggiornare: false, novita: [] })

@@ -1,0 +1,18 @@
+{
+  "name": "radio-motore",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "Motore musicale del server standalone: la regia senza finestra (stesse versioni di package.json della regia, senza l'AI locale)",
+  "main": "out/main/index.js",
+  "type": "module",
+  "dependencies": {
+    "electron": "45.3.2",
+    "electron-updater": "6.8.11",
+    "essentia.js": "0.1.3",
+    "ffmpeg-static": "5.3.0",
+    "music-metadata": "12.5.0",
+    "onnxruntime-node": "1.23.2",
+    "sherpa-onnx-node": "1.13.8"
+  }
+}

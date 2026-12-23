@@ -430,7 +430,7 @@
         </div>
         <div class="card prog-form" id="ai-card" hidden>
           <div class="section-title">Rotazioni con l'AI <span id="ai-badge" class="mic-who"></span></div>
-          <p class="hint">Scrivi il palinsesto a parole: l'AI della regia prepara le fasce orarie (generi, anni, energia, jingle).
+          <p class="hint">Scrivi il palinsesto a parole: l'AI prepara le fasce orarie (generi, anni, energia, jingle).
             Controlli l'anteprima, correggi se serve e la approvi: diventa una serie di eventi con il nome che inizia con "AI · ".</p>
           <textarea id="ai-text" rows="5" maxlength="4000" placeholder="Dal lunedì al venerdì dalle 7 alle 10 pop italiano allegro. Tutti i giorni dalle 22 alle 2 musica tranquilla, jazz e lounge."></textarea>
           <div class="row">
@@ -438,7 +438,7 @@
             <button class="ghost" type="button" id="ai-cancel" hidden>Annulla</button>
           </div>
           <div class="row">
-            <span class="hint">Oppure fallo preparare a Claude in chat:</span>
+            <span class="hint" id="ai-claude">Oppure fallo preparare a Claude in chat:</span>
             <button class="small" type="button" id="ai-export">Esporta per Claude</button>
             <button class="small" type="button" id="ai-import">Importa piano</button>
             <input type="file" id="ai-import-file" accept=".md,.json,.txt,text/markdown,application/json,text/plain" hidden />

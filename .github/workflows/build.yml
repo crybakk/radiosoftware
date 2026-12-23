@@ -70,6 +70,14 @@ jobs:
           curl -fs -X POST -H 'Content-Type: application/json' -d '{"name":"admin","password":"password-admin"}' http://127.0.0.1:9080/api/login
           docker logs ctl
 
+      # server standalone: il pacchetto si prepara e il motore musicale parte e suona davvero (senza PC né scheda audio)
+      - name: Prova del motore musicale standalone
+        run: |
+          npx electron-vite build
+          scripts/prepara-standalone.sh 0.0.0 /tmp/standalone
+          docker build -t radio-motore /tmp/standalone/radio-standalone-0.0.0/ponte/motore
+          bash standalone/prove/prova-motore.sh radio-motore
+
   windows:
     needs: test
     runs-on: windows-latest
