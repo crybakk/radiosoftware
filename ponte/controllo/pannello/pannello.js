@@ -1341,7 +1341,9 @@ function renderEsterna(st) {
     ? '🔴 In onda da fuori'
     : st.inOnda
       ? '🟠 Chi è fuori ha premuto IN ONDA, ma la sua voce non arriva: va ancora lo studio'
-      : st.audio
+      : st.attesa
+        ? '⏳ Chi è fuori va in onda da solo alla fine di questo brano'
+        : st.audio
         ? '📡 Collegato da fuori e pronto: non è ancora in onda'
         : '📡 Si sta collegando da fuori…'
   $('esterna-chi').textContent = st.user ? `· ${st.user}` : ''

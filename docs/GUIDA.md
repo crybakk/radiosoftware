@@ -316,6 +316,14 @@ acceso** o **spento**. Se internet cade, una striscia gialla dice cosa succede e
    finché dura; una canzone fatta sentire in altro modo, la radio prova a riconoscerla.
 3. Premi il tasto verde **▶ IN ONDA** e conferma due volte (**Sì**, poi **Sì, VAI IN ONDA**): la radio ti sente al
    posto dello studio. Non serve che lo studio accetti. Se lasci le domande a metà, dopo 20 secondi torna il tasto.
+   Se la radio sta suonando un brano, alla seconda conferma scegli **quando** entrare:
+   - **Sì, ALLA FINE DEL BRANO**: il brano finisce per intero e poi vai in onda da solo. L'app fa il conto alla
+     rovescia (**VAI IN ONDA TRA 2:14**); comincia a parlare quando il riquadro diventa rosso con **🔴 IN ONDA**.
+     Se cambi idea premi **✕ Annulla** oppure **Vai in onda subito**. Lo studio vede che stai per entrare e non deve
+     fare niente. Se internet cade proprio in quel momento, entri alla fine del brano successivo.
+   - **Sì, SUBITO**: il brano si interrompe con una breve dissolvenza.
+
+   Se non c'è un brano, o non si sa quando finisce (per esempio la replica di un programma), c'è solo **Sì, VAI IN ONDA**.
 4. Quando hai finito premi **⏹ FUORI ONDA** e poi **Sì, FUORI ONDA** (con **No, resto in onda** torni indietro):
    la radio torna allo studio. L'app resta collegata, così puoi rientrare quando vuoi.
 
@@ -1835,4 +1843,5 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 16/12/2026 | Categorie della musica: 18 categorie grandi al posto di oltre mille generi sparsi (le etichette tue restano) |
 | 18/12/2026 | Stereo Tool si regola dal pannello: pulsante **Apri Stereo Tool**; i preset salvati lì vanno in uso da soli |
 | 23/12/2026 | Ospiti in diretta: fino a 5 insieme (prima 3) e un volume per ogni ospite nel pannello |
+| 23/12/2026 | Radio Esterna: si può andare in onda **alla fine del brano** che la radio sta suonando, con conto alla rovescia |
 | 23/12/2026 | Aggiornamento della regia: barra di avanzamento, scelta **Alla fine del brano** o **Subito**, avviso su Telegram |

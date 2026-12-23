@@ -20,6 +20,7 @@ const api: EsternaApi = {
   programmi: call('programmi'),
   meta: call('meta'),
   onda: call('onda'),
+  ondaFine: call('ondaFine'),
   audio: (pezzo, inizio) => ipcRenderer.send('audio', pezzo, inizio),
   onRiavviaInvio: (cb) => ascolta<void>('riavvia-invio', () => cb()),
   rtcOfferta: (sdp) => ipcRenderer.send('rtc-offerta', sdp),

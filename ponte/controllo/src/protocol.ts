@@ -22,6 +22,8 @@ export interface RemoteState {
   carts: { n: number; name: string | null; playing: boolean }[]
   uplink: string
   lastError: string | null
+  /** Secondi tra quello che suona la regia e quando l'audio arriva al server (manca nelle regie vecchie). */
+  ritardoAudio?: number
   /** Ora della regia (ISO), per mostrare i tempi giusti anche con orologi diversi. */
   at: string
 }
@@ -305,6 +307,11 @@ export interface EsternaStatus {
   inOnda: boolean
   /** In onda e con l'audio che arriva: si sente alla radio. */
   inOndaDavvero: boolean
+  /**
+   * Aspetta la fine del brano per andare in onda (23/12/2026): la regia intanto non fa entrare il brano dopo.
+   * `tra` = secondi che mancano (null = non si sa). Manca nei server vecchi.
+   */
+  attesa?: { titolo: string; tra: number | null } | null
   /** Titolo in onda: "Programma – riga libera". */
   titolo: string
   programId: string | null

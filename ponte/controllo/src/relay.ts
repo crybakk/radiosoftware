@@ -59,6 +59,8 @@ export class Relay {
   private alarms: ToPanel & { t: 'alarms' } = { t: 'alarms', alarms: [] }
   private mic: ToPanel & { t: 'mic' } = { t: 'mic', mic: { user: null, onAir: false } }
   onStudioChange: (connected: boolean) => void = () => {}
+  /** Stato arrivato dalla regia (almeno uno al secondo). */
+  onState: (s: RemoteState) => void = () => {}
   /** Microfono remoto (WebRTC); null se non attivo sul ponte. */
   voice: VoiceHub | null = null
   /** Diretta autonoma dal server; null se non attiva sul ponte. */
@@ -123,6 +125,7 @@ export class Relay {
         if (msg.t === 'state') {
           this.state = msg.state
           this.broadcast({ t: 'state', state: msg.state })
+          if (msg.state && typeof msg.state === 'object') this.onState(msg.state)
         } else if (msg.t === 'reply') {
           if (typeof msg.id !== 'string') return
           const p = this.pending.get(msg.id)

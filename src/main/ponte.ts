@@ -231,7 +231,7 @@ export class PonteService {
 
   /** Stato della regia per il pannello remoto. */
   sendRemoteState(state: RemoteState): void {
-    this.remote.sendState({ ...state, uplink: this.uplink.getStatus().state })
+    this.remote.sendState({ ...state, uplink: this.uplink.getStatus().state, ritardoAudio: (this.settings?.latencyMs ?? 0) / 1000 })
   }
 
   /** Un brano è andato in onda: titolo agli Icecast (non per jingle e spot). */

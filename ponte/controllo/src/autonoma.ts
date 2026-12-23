@@ -6,6 +6,7 @@
  * In Liquidsoap c'è sempre al massimo un brano "preparato" oltre a quello in onda:
  * il successivo si decide 20 secondi prima della fine, così la coda resta modificabile.
  */
+import { titoloBrano, type InCorso } from './fineBrano.ts'
 import { netDuration, type Library, type ServerTrack } from './libreria.ts'
 import type { AutoCommand, AutoState, AutoTrack } from './protocol.ts'
 
@@ -66,6 +67,9 @@ export class AutonomousPlayer {
   private reserveQueued: { path: string; seconds: number }[] = []
   /** Quando finisce il brano della riserva in onda adesso (null = la riserva non suona). */
   private reserveEndsAt: number | null = null
+  /** Titolo del brano della riserva in onda e quanti ne sono partiti. */
+  private reserveTitle = ''
+  private reserveCount = 0
   private readonly lib: Library
   private readonly lq: LiquidsoapAuto
   private readonly now: () => number
@@ -84,6 +88,20 @@ export class AutonomousPlayer {
       queue: this.queue.map((t) => ({ ...pub(t), uid: t.uid })),
       libraryCount: this.lib.count()
     }
+  }
+
+  /** Brano in onda della diretta autonoma e quando finisce (per l'esterna che entra a fine brano). */
+  inCorso(): InCorso | null {
+    const t = this.onAir
+    if (!this.active || !t) return null
+    const len = netDuration(t)
+    return { chiave: `autonoma:${t.startedAt}:${t.id}`, titolo: titoloBrano(t.artist, t.title), finisce: len > 0 ? t.startedAt + len * 1000 : null, ritardo: 0 }
+  }
+
+  /** Come inCorso, per la musica di riserva. */
+  riservaInCorso(): InCorso | null {
+    if (this.reserveEndsAt === null) return null
+    return { chiave: `riserva:${this.reserveCount}`, titolo: this.reserveTitle, finisce: this.reserveEndsAt, ritardo: 0 }
   }
 
   async run(cmd: AutoCommand, by = ''): Promise<unknown> {
@@ -303,10 +321,10 @@ export class AutonomousPlayer {
   /** Liquidsoap avvisa che è partito un brano della riserva (il file, come l'ha avuto). */
   onReserveStart(file: string): void {
     const i = this.reserveQueued.findIndex((q) => q.path === file)
-    const seconds = i >= 0 ? this.reserveQueued[i].seconds : (() => {
-          const x = this.lib.all().find((y) => this.lib.path(y) === file)
-          return x ? netDuration(x) : 0
-        })()
+    const x = this.lib.all().find((y) => this.lib.path(y) === file)
+    const seconds = i >= 0 ? this.reserveQueued[i].seconds : x ? netDuration(x) : 0
+    this.reserveTitle = x ? titoloBrano(x.artist, x.title) : 'Annuncio'
+    this.reserveCount++
     if (i >= 0) this.reserveQueued.splice(0, i + 1)
     this.reserveEndsAt = seconds > 0 ? this.now() + seconds * 1000 : null
   }

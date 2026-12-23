@@ -97,6 +97,10 @@ export function useRadio() {
     return api.onPonteStatus(setPonte)
   }, [])
 
+  // chi è fuori va in onda alla fine del brano: il brano finisce per intero, senza il successivo sopra
+  const esternaAttende = !!ponte?.esterna?.attesa
+  useEffect(() => engine.setEsternaAttende(esternaAttende), [engine, esternaAttende])
+
   // stato della regia per il ponte (segnale di vita)
   const main = snapshotMain(snapshot)
   useEffect(() => {
