@@ -196,7 +196,8 @@ label.check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .action-summary { margin: 0; padding-left: 18px; font-size: 13px; }
 .upcoming { margin-bottom: 10px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .inline-banner { border-radius: 8px; margin-bottom: 10px; display: flex; gap: 10px; align-items: center; }
-.inline-banner button { margin-left: auto; }
+.inline-banner button { margin-left: auto; white-space: nowrap; }
+.inline-banner button + button { margin-left: 0; }
 label.block { display: flex; flex-direction: column; gap: 4px; }
 .queue-list .tag.event { white-space: nowrap; }
 .form-grid > * { min-width: 0; }
