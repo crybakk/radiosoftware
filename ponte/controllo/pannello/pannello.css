@@ -143,7 +143,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding:
 .guest label.check { flex-direction: row; }
 .guest-state { font-size: 22px; font-weight: 800; text-align: center; padding: 18px 10px; border-radius: 12px; background: var(--panel2); }
 .guest-state.live { background: var(--red); color: white; box-shadow: 0 0 18px rgba(239, 68, 68, 0.7); }
-.guests .g-row { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.guests .g-row { padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.guests .g-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.guests .g-vol { margin-top: 8px; color: var(--muted); font-size: 14px; }
+.guests .g-vol input { flex: 1; min-width: 0; }
+.guests .g-vol output { width: 44px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 .guests .g-name { flex: 1; min-width: 140px; font-weight: 600; }
 .guests .g-name small { display: block; color: var(--muted); font-weight: 400; }
 .guests .g-row button.live { background: var(--red); border-color: var(--red); color: white; }

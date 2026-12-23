@@ -35,7 +35,9 @@ export interface VoiceOptions {
   /** Inoltra la voce a Liquidsoap. */
   sendVoice(pkt: Buffer): void
   /** Mette in onda o toglie la voce in Liquidsoap. */
-  setOnAir(on: boolean): Promise<boolean>
+  setOnAir(on: boolean, volume: number): Promise<boolean>
+  /** Cambia solo il volume della voce in Liquidsoap (non la mette in onda). */
+  setVolume?(volume: number): Promise<boolean>
   /** Attese (ms) tra un tentativo e l'altro quando il mixer non conferma il "fuori onda". */
   offRetryMs?: number[]
   /**
@@ -47,10 +49,14 @@ export interface VoiceOptions {
   timer?: boolean
 }
 
+/** Volume massimo di una voce: il doppio di com'è arrivata. */
+export const VOLUME_MAX = 2
+
 export class VoiceHub {
   private owner: object | null = null
   private user: string | null = null
   private onAir = false
+  private volume = 1
   private session: (RtcSession & { sendReturn(pkt: Buffer): void }) | null = null
   /** Apertura in corso (diverso a ogni apertura): se cambia, l'apertura è stata superata o chiusa. */
   private opening: object | null = null
@@ -141,6 +147,29 @@ export class VoiceHub {
     this.emit()
   }
 
+  /** Volume della voce (1 = com'è arrivata). */
+  livello(): number {
+    return this.volume
+  }
+
+  /**
+   * Regola il volume della voce, anche in onda. Il valore va al mixer anche ogni volta che la voce va in onda,
+   * quindi non si perde se il mixer si riavvia. Fuori onda non importa se il mixer non risponde.
+   */
+  async regolaVolume(volume: number): Promise<void> {
+    if (typeof volume !== 'number' || !Number.isFinite(volume)) throw new Error('volume non valido')
+    this.volume = Math.min(VOLUME_MAX, Math.max(0, volume))
+    this.emit()
+    // al momento dell'invio si legge il valore più recente: muovendo il cursore in fretta vince l'ultimo
+    const ok = await this.comando(() => this.opts.setVolume?.(this.volume) ?? Promise.resolve(true))
+    if (!ok && this.onAir) throw new Error('il mixer del ponte non risponde')
+  }
+
+  /** Volume di partenza per chi prende il posto adesso (si manda al mixer quando va in onda). */
+  azzeraVolume(): void {
+    this.volume = 1
+  }
+
   /** In onda secondo il controllo (per il confronto con lo stato del mixer). */
   inOnda(): boolean {
     return this.onAir
@@ -161,9 +190,13 @@ export class VoiceHub {
 
   /** Comandi al mixer uno dopo l'altro: con due comandi insieme vince l'ultimo dato, non il più lento. */
   private mixer(on: boolean): Promise<boolean> {
+    return this.comando(() => this.opts.setOnAir(on, this.volume))
+  }
+
+  private comando(manda: () => Promise<boolean>): Promise<boolean> {
     const run = async (): Promise<boolean> => {
       try {
-        return await this.opts.setOnAir(on)
+        return await manda()
       } catch {
         return false
       }

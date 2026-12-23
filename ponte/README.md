@@ -242,11 +242,12 @@ processore audio. Liquidsoap rimanda al conduttore il programma senza la sua voc
 Dal pannello (sezione Ospiti) un conduttore crea un **link** valido 24 ore (revocabile) e lo manda all'ospite.
 L'ospite apre `https://<dominio>/ospite.html?t=...`, scrive il nome, prova il microfono ed entra in
 **sala d'attesa**, dove sente la radio (`ASCOLTO_URL`, di base l'Icecast principale). Il conduttore lo fa entrare,
-lo mette in onda, lo toglie, lo chiude. Al massimo **3 ospiti** insieme, più il microfono del conduttore.
+lo mette in onda, ne regola il volume (0-200%, anche in onda), lo toglie, lo chiude. Al massimo **5 ospiti** insieme,
+più il microfono del conduttore.
 
 Ognuno sente in cuffia il programma e le altre voci in onda, ma non la propria (mix-minus fatto in Liquidsoap).
-Porte interne (rete Docker): voci 41030/41032/41034/41036, ritorni 41040/41042/41044/41046 (pari, perché RTP usa
-la successiva per RTCP). All'esterno servono solo la 443 e le UDP `WEBRTC_PORTE`.
+Porte interne (rete Docker): voci 41030/41032/41034/41036/41038/41070, ritorni 41040/41042/41044/41046/41048/41072
+(pari, perché RTP usa la successiva per RTCP; 41050 e 41060 sono dell'app Radio Esterna). All'esterno servono solo la 443 e le UDP `WEBRTC_PORTE`.
 
 **Ricevitore automatico (26/11/2026).** Le voci in WebRTC passano dal ricevitore del controllo (`ricevitore.ts`,
 libopus della libreria di sistema): buffer anti-scatti che si regola da solo (40 ms – 1 s, in base a quanto balla

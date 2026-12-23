@@ -590,7 +590,7 @@ Da sapere:
 
 ## 6. Ospiti in diretta
 
-Fino a **3 ospiti** possono parlare in diretta da casa, con il telefono o il computer, senza installare nulla.
+Fino a **5 ospiti** possono parlare in diretta da casa, con il telefono o il computer, senza installare nulla.
 
 ![Ospiti nel pannello](immagini/pannello-ospiti.png)
 
@@ -605,6 +605,10 @@ Fino a **3 ospiti** possono parlare in diretta da casa, con il telefono o il com
 3. Nel pannello compare l'ospite "in sala d'attesa": premi **Fai entrare** (o **Rifiuta**).
 4. Quando l'audio è collegato premi **Metti in onda**: la musica si abbassa e l'ospite è in onda (sulla sua
    pagina compare **IN ONDA** in rosso). Premi di nuovo per toglierlo dall'onda, **Chiudi** per salutarlo.
+
+5. Se un ospite si sente troppo piano o troppo forte, muovi il cursore **Volume** sotto il suo nome, anche mentre è
+   in onda: **100%** è la sua voce com'è arrivata, si sale fino a **200%**, tutto a sinistra è **muto**. Ogni
+   ospite ha il suo cursore e gli altri non cambiano.
 
 Ognuno sente in cuffia la radio e le altre voci in onda, ma non la propria. Consiglia all'ospite le **cuffie**:
 senza, deve togliere la spunta "Uso le cuffie" prima di entrare. Se l'ospite chiude la pagina o perde la
@@ -1826,3 +1830,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 14/12/2026 | Ogni diretta esterna si registra da sola sul server, anche fuori dagli orari dei programmi (programma **Dirette esterne** nel pannello) |
 | 16/12/2026 | Categorie della musica: 18 categorie grandi al posto di oltre mille generi sparsi (le etichette tue restano) |
 | 18/12/2026 | Stereo Tool si regola dal pannello: pulsante **Apri Stereo Tool**; i preset salvati lì vanno in uso da soli |
+| 23/12/2026 | Ospiti in diretta: fino a 5 insieme (prima 3) e un volume per ogni ospite nel pannello |
