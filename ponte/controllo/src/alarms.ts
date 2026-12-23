@@ -46,6 +46,11 @@ const MESSAGES: Record<AlarmKey, [string, string]> = {
   icecast_esterno: ["❌ Il ponte non riesce a mandare il segnale all'Icecast secondario (esterno).", "✅ Il ponte trasmette di nuovo all'Icecast secondario (esterno)."]
 }
 
+/** Un aggiornamento della regia dura un minuto o due: se dopo questo tempo non si è riaperta, si dà l'allarme. */
+export const AGGIORNAMENTO_REGIA_MS = 10 * 60_000
+
+export type Avviso = AlarmKey | 'esterna' | 'mixer' | 'aggiornamento_regia'
+
 export class Alarms {
   private active = new Map<AlarmKey, ActiveAlarm>()
   private studioConnected = false
@@ -55,13 +60,17 @@ export class Alarms {
   private lastHeartbeat: number | null = null
   private reconnects: number[] = []
   private lastIcecastError: string | null = null
+  /** La regia si è chiusa per aggiornarsi: niente allarmi finché non si riapre (o scade il tempo). */
+  private aggiornamento: { versione: string; avvio: string; dal: number } | null = null
+  /** L'aggiornamento non è finito in tempo: lo dice l'allarme "regia muta". */
+  private aggiornamentoFermo = false
   private config: AlarmConfig
-  private notify: (text: string, alarm: AlarmKey | 'esterna' | 'mixer', open: boolean) => void
+  private notify: (text: string, alarm: Avviso, open: boolean) => void
   private now: () => number
 
   constructor(
     config: AlarmConfig,
-    notify: (text: string, alarm: AlarmKey | 'esterna' | 'mixer', open: boolean) => void,
+    notify: (text: string, alarm: Avviso, open: boolean) => void,
     now: () => number = () => Date.now()
   ) {
     this.config = config
@@ -76,6 +85,8 @@ export class Alarms {
     let message = MESSAGES[key][0] + (detail ? ` (${detail})` : '')
     if (key === 'studio_scollegato' && this.externalConnected) message = '📡 La regia è scollegata dal ponte (in onda c\'è la diretta esterna).'
     else if (key === 'studio_scollegato' && this.autonomousActive) message = '📡 La regia è scollegata dal ponte (in onda c\'è la diretta autonoma).'
+    if (key === 'regia_muta' && this.aggiornamentoFermo)
+      message = '💻 La regia si è chiusa per un aggiornamento e non si è più riaperta: controlla il PC dello studio.'
     this.active.set(key, { key, since: new Date(this.now()).toISOString(), message })
     this.notify(message, key, true)
   }
@@ -185,20 +196,45 @@ export class Alarms {
     else this.close('disco_pieno')
   }
 
-  onHeartbeat(): void {
+  /**
+   * La regia si sta chiudendo per aggiornarsi (lo dice lei, subito prima). `avvio` = quando era partita: i segnali
+   * di vita con lo stesso avvio arrivano ancora da quella che si chiude.
+   */
+  regiaSiAggiorna(versione: string, avvio: string): void {
+    // richiesta ripetuta: un avviso solo
+    if (this.aggiornamento?.avvio === avvio) return
+    this.aggiornamento = { versione, avvio, dal: this.now() }
+    const inOnda = this.externalConnected ? "c'è la diretta esterna" : this.autonomousActive ? "c'è la diretta autonoma" : 'va la musica di riserva del ponte'
+    this.notify(`🔄 La regia si è chiusa per un aggiornamento${versione ? ` (versione ${versione})` : ''}: si riapre da sola tra un minuto o due. Intanto in onda ${inOnda}.`, 'aggiornamento_regia', true)
+  }
+
+  onHeartbeat(avvio = ''): void {
     this.lastHeartbeat = this.now()
+    const agg = this.aggiornamento
+    if (agg && agg.avvio !== avvio) {
+      this.aggiornamento = null
+      // l'audio si ricollega poco dopo l'apertura: il tempo per l'allarme "scollegata" riparte da adesso
+      if (this.disconnectedAt != null) this.disconnectedAt = this.now()
+      this.notify('✅ Aggiornamento finito: la regia si è riaperta.', 'aggiornamento_regia', false)
+    }
+    this.aggiornamentoFermo = false
     this.close('regia_muta')
   }
 
   /** Da chiamare periodicamente (ogni pochi secondi). */
   tick(): void {
     const t = this.now()
-    if (!this.studioConnected && this.disconnectedAt != null && t - this.disconnectedAt >= this.config.disconnectedSeconds * 1000) {
+    if (this.aggiornamento && t - this.aggiornamento.dal >= AGGIORNAMENTO_REGIA_MS) {
+      this.aggiornamento = null
+      this.aggiornamentoFermo = true
+    }
+    const siAggiorna = this.aggiornamento !== null
+    if (!siAggiorna && !this.studioConnected && this.disconnectedAt != null && t - this.disconnectedAt >= this.config.disconnectedSeconds * 1000) {
       this.open('studio_scollegato')
       // a regia scollegata il silenzio non ha senso come allarme separato
       this.close('silenzio')
     }
-    if (this.lastHeartbeat != null && t - this.lastHeartbeat >= this.config.heartbeatSeconds * 1000) {
+    if (!siAggiorna && this.lastHeartbeat != null && t - this.lastHeartbeat >= this.config.heartbeatSeconds * 1000) {
       this.open('regia_muta')
     }
     this.reconnects = this.reconnects.filter((r) => t - r < 10 * 60_000)

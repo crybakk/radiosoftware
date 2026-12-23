@@ -238,19 +238,23 @@ programma =
     [app_esterna, esterna, autonoma, programma]
   )
 
-# --- voci dal pannello: microfono del conduttore e fino a 3 ospiti (via il controllo) ---
+# --- voci dal pannello: microfono del conduttore e fino a 5 ospiti (via il controllo) ---
 # Ogni voce arriva in RTP (Opus) dal servizio di controllo, su una porta sua (41030, 41032, ...:
-# porte pari, perché RTP usa anche la porta successiva per RTCP). Quando almeno
+# porte pari, perché RTP usa anche la porta successiva per RTCP). Le porte sono in ospiteN.sdp e devono essere
+# le stesse di POSTI_VOCE nel controllo (server.ts); 41050 e 41060 sono dell'app Radio Esterna. Quando almeno
 # una è "in onda" la musica si abbassa di ABBASSAMENTO_MUSICA_DB, con transizioni morbide.
+# Ogni voce ha il suo volume (1 = com'è arrivata, richiesta di cristian del 23/12/2026), anche nei ritorni.
 # Ognuno riceve in cuffia il programma e le altre voci in onda, ma non la propria (mix-minus).
 def voce_slot(nome, porta_ritorno) =
-  {nome=nome, porta_ritorno=porta_ritorno, in_onda=ref(false), g=ref(0.)}
+  {nome=nome, porta_ritorno=porta_ritorno, in_onda=ref(false), volume=ref(1.), g=ref(0.)}
 end
 voci = [
   voce_slot("voce", 41040),
   voce_slot("ospite1", 41042),
   voce_slot("ospite2", 41044),
-  voce_slot("ospite3", 41046)
+  voce_slot("ospite3", 41046),
+  voce_slot("ospite4", 41048),
+  voce_slot("ospite5", 41072)
 ]
 g_musica = ref(1.)
 abbassata = lin_of_dB(ducking_db)
@@ -262,7 +266,7 @@ thread.run(
       list.iter(
         fun (v) ->
           begin
-            obiettivo = if v.in_onda() then 1. else 0. end
+            obiettivo = if v.in_onda() then v.volume() else 0. end
             v.g := v.g() + (obiettivo - v.g()) * 0.15
           end,
         voci
@@ -660,17 +664,29 @@ def set_metadata_esterna(req) =
 end
 harbor.http.register.simple(port=8092, method="POST", "/metadata_esterna", set_metadata_esterna)
 
+# "on" mette in onda o toglie la voce, "volume" (0-2) la regola: si possono mandare insieme o da soli
 def set_voce(req) =
   try
-    let json.parse (m : {on: bool, slot: string?}) = req.body()
+    let json.parse (m : {on: bool?, slot: string?, volume: float?}) = req.body()
     nome = m.slot ?? "voce"
     trovate = list.filter(fun (v) -> v.nome == nome, voci)
     if list.is_empty(trovate) then
       http.response(status_code=404, content_type="application/json", data="{\"ok\":false}")
     else
-      list.iter(fun (v) -> v.in_onda := m.on, trovate)
-      stato_voce = if m.on then "IN ONDA" else "fuori onda" end
-      log.important("Voce #{nome}: #{stato_voce}")
+      if
+        null.defined(m.volume)
+      then
+        volume = max(0., min(2., null.get(m.volume)))
+        list.iter(fun (v) -> v.volume := volume, trovate)
+      end
+      if
+        null.defined(m.on)
+      then
+        on = null.get(m.on)
+        list.iter(fun (v) -> v.in_onda := on, trovate)
+        stato_voce = if on then "IN ONDA" else "fuori onda" end
+        log.important("Voce #{nome}: #{stato_voce}")
+      end
       http.response(content_type="application/json", data="{\"ok\":true}")
     end
   catch _ do

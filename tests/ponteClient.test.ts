@@ -35,6 +35,11 @@ describe('client del ponte', () => {
     expect(st.notifiche).toEqual([])
   })
 
+  it('la regia che si aggiorna lo dice al ponte', async () => {
+    await expect(client.updating('0.1.99', '2026-12-23T20:00:00.000Z')).resolves.toBeUndefined()
+    await expect(new PonteClient('127.0.0.1', port, 'sbagliato').updating('0.1.99', 'x')).rejects.toThrow('token')
+  })
+
   it('token errato: messaggio chiaro', async () => {
     await expect(new PonteClient('127.0.0.1', port, 'sbagliato').state()).rejects.toThrow('token del ponte errato')
   })

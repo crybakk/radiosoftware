@@ -3,7 +3,8 @@
  *
  * Controlla all'avvio e poi ogni 6 ore se c'è una versione nuova e lo dice alla finestra; non scarica
  * e non installa niente da solo. Quando si preme "Aggiorna" scarica l'installer (solo le parti cambiate,
- * quando si può) e riavvia la regia con la versione nuova.
+ * quando si può) e riavvia la regia con la versione nuova. Mentre installa si vede la finestra con la barra di
+ * avanzamento (vedi installer/aggiornamento.nsh), che poi riapre la regia.
  *
  * Dalle note delle release (vedi ponte/controllo/src/novita.ts) legge cosa cambia nella regia: lo mostra prima di
  * aggiornare e alla prima apertura dopo l'aggiornamento. Se le versioni nuove cambiano solo il server, la regia
@@ -23,6 +24,8 @@ const RELEASE_URL = 'https://api.github.com/repos/crybakk/radiosoftware/releases
 /** Se lo scaricamento non va avanti per 2 minuti (4G debole) si interrompe e si mostra "Riprova". */
 export const FERMO_MS = 2 * 60_000
 export const MSG_FERMO = 'Lo scaricamento si è fermato (rete lenta?). Premi Riprova.'
+/** Se dopo questo tempo la regia è ancora aperta, l'installazione non è partita. */
+const NON_PARTITO_MS = 60_000
 // lo stesso modulo che usa electron-updater, per poter interrompere lo scaricamento
 const { CancellationToken } = createRequire(import.meta.url)('builder-util-runtime') as typeof import('builder-util-runtime')
 
@@ -83,8 +86,14 @@ export class Aggiornamenti {
   /** scaricamento in corso: gli si passa la percentuale a ogni pezzo arrivato */
   private sorveglia: ((percentuale: number) => void) | null = null
 
-  constructor(avvisa: (s: AggiornamentoStato) => void) {
+  /** Da fare subito prima di chiudere la regia (avviso al server). */
+  private readonly primaDiChiudere: (versione: string) => Promise<void>
+  /** scaricamento in corso (un secondo clic aspetta lo stesso) */
+  private scaricamento: Promise<void> | null = null
+
+  constructor(avvisa: (s: AggiornamentoStato) => void, primaDiChiudere: (versione: string) => Promise<void> = async () => {}) {
     this.avvisa = avvisa
+    this.primaDiChiudere = primaDiChiudere
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = false
     // le release automatiche sono segnate come anteprima
@@ -93,7 +102,7 @@ export class Aggiornamenti {
       this.valutazione = this.valuta(i.version)
     })
     autoUpdater.on('update-not-available', () => {
-      if (this.stato.stato !== 'scarico') this.cambia({ stato: 'nessuno', novita: undefined, soloServer: undefined })
+      if (!['scarico', 'pronto', 'installo'].includes(this.stato.stato)) this.cambia({ stato: 'nessuno', novita: undefined, soloServer: undefined })
     })
     autoUpdater.on('download-progress', (p) => {
       // dopo un'interruzione arrivano a volte gli ultimi pezzi: non rimettono "Scarico…"
@@ -104,7 +113,7 @@ export class Aggiornamenti {
     autoUpdater.on('update-downloaded', (i) => this.cambia({ stato: 'pronto', versione: i.version }))
     autoUpdater.on('error', (e) => {
       // senza rete o senza release: si riprova al prossimo controllo, senza disturbare
-      if (this.stato.stato === 'scarico') this.cambia({ stato: 'errore', errore: e instanceof Error ? e.message : String(e) })
+      if (this.stato.stato === 'scarico' || this.stato.stato === 'installo') this.cambia({ stato: 'errore', errore: e instanceof Error ? e.message : String(e) })
     })
     autoUpdater.on('checking-for-update', () => this.cambia({ controllo: 'in corso' }))
   }
@@ -136,7 +145,7 @@ export class Aggiornamenti {
   /** C'è la versione `versione`: la propone solo se cambia la regia, con le sue novità. */
   private async valuta(versione: string): Promise<void> {
     // mentre scarica o è già pronta non si cambia niente
-    if (this.stato.stato === 'scarico' || this.stato.stato === 'pronto') return
+    if (['scarico', 'pronto', 'installo'].includes(this.stato.stato)) return
     try {
       const v = valuta(await scaricaRelease(), app.getVersion(), 'regia')
       if (!v.daAggiornare) {
@@ -178,13 +187,23 @@ export class Aggiornamenti {
     return this.stato
   }
 
-  /** Scarica la versione nuova e riavvia la regia per installarla. */
-  async installa(): Promise<void> {
+  /** Scarica la versione nuova, se non è già pronta, senza installarla. */
+  async prepara(): Promise<void> {
     if (!app.isPackaged) throw new Error('Il programma non è installato: aggiornalo dal codice')
-    if (this.stato.stato !== 'pronto') {
+    if (this.stato.stato === 'pronto') return
+    if (!this.scaricamento) {
       this.cambia({ stato: 'scarico', percentuale: 0 })
-      await this.scarica()
+      this.scaricamento = this.scarica().finally(() => (this.scaricamento = null))
     }
+    await this.scaricamento
+  }
+
+  /** Scarica la versione nuova (se serve) e riavvia la regia per installarla. */
+  async installa(): Promise<void> {
+    if (this.stato.stato === 'installo') return
+    await this.prepara()
+    this.cambia({ stato: 'installo' })
+    await this.primaDiChiudere(this.stato.versione ?? '').catch(() => undefined)
     // le novità si mostrano alla prima apertura con la versione nuova
     try {
       const n: NovitaInstallate = { da: app.getVersion(), a: this.stato.versione ?? '', novita: this.stato.novita ?? [] }
@@ -192,7 +211,12 @@ export class Aggiornamenti {
     } catch {
       // senza le novità si aggiorna lo stesso
     }
-    // installazione silenziosa e riapertura della regia
+    // Ancora aperta dopo un minuto: l'installer non è partito, si può riprovare
+    setTimeout(() => {
+      if (this.stato.stato === 'installo') this.cambia({ stato: 'errore', errore: "l'installazione non è partita." })
+    }, NON_PARTITO_MS).unref()
+    // Installazione senza domande e riapertura della regia. "Silenziosa" solo di nome: l'installer della regia, quando
+    // aggiorna, mostra comunque la finestra con la barra (installer/aggiornamento.nsh)
     autoUpdater.quitAndInstall(true, true)
   }
 

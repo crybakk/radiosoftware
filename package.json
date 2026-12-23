@@ -48,7 +48,8 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "RadioRegia-Setup-${version}.${ext}"
+      "artifactName": "RadioRegia-Setup-${version}.${ext}",
+      "include": "installer/aggiornamento.nsh"
     },
     "extraResources": [
       {

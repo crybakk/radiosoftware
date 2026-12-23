@@ -3,9 +3,9 @@
  *
  * - Un conduttore crea un link (valido 24 ore, revocabile) e lo manda all'ospite.
  * - L'ospite apre il link, scrive il nome e aspetta: nel pannello compare "in attesa".
- * - Il conduttore lo fa entrare: l'ospite riceve un posto audio (massimo 3 insieme), si collega
+ * - Il conduttore lo fa entrare: l'ospite riceve un posto audio (massimo 5 insieme), si collega
  *   in WebRTC e sente il programma con le altre voci, senza la propria.
- * - Il conduttore lo mette in onda, lo toglie, lo chiude. Se lo caccia, il link usato si revoca
+ * - Il conduttore lo mette in onda, ne regola il volume, lo toglie, lo chiude. Se lo caccia, il link usato si revoca
  *   (un link vale per più ospiti, ma chi è stato cacciato non rientra con quello).
  */
 import { randomBytes } from 'node:crypto'
@@ -108,6 +108,7 @@ export class Guests {
       state: g.state,
       onAir: g.slot?.status().onAir ?? false,
       connected: !!g.slot && g.slot.status().user !== null,
+      volume: g.slot?.livello() ?? 1,
       linea: g.slot?.status().linea ?? null,
       since: new Date(g.since).toISOString()
     }))
@@ -144,6 +145,8 @@ export class Guests {
         if (g.state === 'dentro') return null
         const slot = this.o.slots.find((s) => s.status().user === null && ![...this.guests.values()].some((x) => x.slot === s))
         if (!slot) throw new Error(`ci sono già ${this.o.slots.length} ospiti collegati: chiudine uno prima`)
+        // il volume regolato per l'ospite di prima non vale per questo
+        slot.azzeraVolume()
         g.slot = slot
         g.state = 'dentro'
         this.send(g, { t: 'state', state: 'dentro', onAir: false })
@@ -167,6 +170,12 @@ export class Guests {
         if (g.slot.status().user === null) throw new Error("l'audio dell'ospite non è ancora collegato")
         await g.slot.setMic(g.peer, cmd.on === true)
         this.send(g, { t: 'state', state: 'dentro', onAir: cmd.on === true })
+        return null
+      }
+      case 'volume': {
+        const g = this.get(cmd.id)
+        if (!g.slot) throw new Error("l'ospite è ancora in sala d'attesa")
+        await g.slot.regolaVolume(cmd.volume)
         return null
       }
       default:

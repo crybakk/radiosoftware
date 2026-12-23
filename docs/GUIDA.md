@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 14/12/2026, pagina In onda tutta in uno schermo e doppio clic sui brani.
+**Ultimo aggiornamento:** 23/12/2026, aggiornamento della regia con la barra di avanzamento.
 
 ## Indice
 
@@ -590,7 +590,7 @@ Da sapere:
 
 ## 6. Ospiti in diretta
 
-Fino a **3 ospiti** possono parlare in diretta da casa, con il telefono o il computer, senza installare nulla.
+Fino a **5 ospiti** possono parlare in diretta da casa, con il telefono o il computer, senza installare nulla.
 
 ![Ospiti nel pannello](immagini/pannello-ospiti.png)
 
@@ -605,6 +605,10 @@ Fino a **3 ospiti** possono parlare in diretta da casa, con il telefono o il com
 3. Nel pannello compare l'ospite "in sala d'attesa": premi **Fai entrare** (o **Rifiuta**).
 4. Quando l'audio è collegato premi **Metti in onda**: la musica si abbassa e l'ospite è in onda (sulla sua
    pagina compare **IN ONDA** in rosso). Premi di nuovo per toglierlo dall'onda, **Chiudi** per salutarlo.
+
+5. Se un ospite si sente troppo piano o troppo forte, muovi il cursore **Volume** sotto il suo nome, anche mentre è
+   in onda: **100%** è la sua voce com'è arrivata, si sale fino a **200%**, tutto a sinistra è **muto**. Ogni
+   ospite ha il suo cursore e gli altri non cambiano.
 
 Ognuno sente in cuffia la radio e le altre voci in onda, ma non la propria. Consiglia all'ospite le **cuffie**:
 senza, deve togliere la spunta "Uso le cuffie" prima di entrare. Se l'ospite chiude la pagina o perde la
@@ -1352,8 +1356,12 @@ eventi, registro e impostazioni. Il server tiene gli ultimi 14.
 3. Al primo avvio la regia chiede la **chiave di attivazione** (inizia con `RADIO1.`): incollala e premi
    **Attiva**. Si inserisce una volta sola; è la stessa del server. Senza chiave la regia non parte.
 4. **Aggiornamenti:** quando esce una versione nuova, in alto compare "È disponibile Radio Regia …". Premi
-   **Aggiorna** e conferma: la regia si chiude, si aggiorna e riparte da sola (circa un minuto; se sei in onda, intanto
-   il server manda la musica di emergenza). Con **Più tardi** l'avviso sparisce fino al prossimo avvio. Non si
+   **Aggiorna** e scegli **Alla fine del brano** (il brano in onda finisce intero, poi la regia si chiude) o
+   **Subito**. Una barra mostra lo scaricamento, con la musica che continua. Poi la regia si chiude, dopo qualche
+   secondo compare la finestra **Aggiornamento di Radio Regia** con la barra di avanzamento, e alla fine la regia **si
+   riapre da sola**: non serve riaprirla a mano (un minuto o due; se sei in onda, intanto il server manda la musica di
+   emergenza). Su Telegram arriva "La regia si è chiusa per un aggiornamento" e poi "la regia si è riaperta".
+   Con **Più tardi** l'avviso sparisce fino al prossimo avvio. Non si
    aggiorna mai da sola. Per controllare subito: scheda **Impostazioni** → **Aggiornamenti** → **Controlla
    aggiornamenti** (lì vedi anche la versione installata). **Cosa cambia?** mostra l'elenco delle novità prima di
    aggiornare; dopo l'aggiornamento, alla prima apertura, la regia mostra cosa è cambiato finché non premi **Ho
@@ -1826,3 +1834,5 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 14/12/2026 | Ogni diretta esterna si registra da sola sul server, anche fuori dagli orari dei programmi (programma **Dirette esterne** nel pannello) |
 | 16/12/2026 | Categorie della musica: 18 categorie grandi al posto di oltre mille generi sparsi (le etichette tue restano) |
 | 18/12/2026 | Stereo Tool si regola dal pannello: pulsante **Apri Stereo Tool**; i preset salvati lì vanno in uso da soli |
+| 23/12/2026 | Ospiti in diretta: fino a 5 insieme (prima 3) e un volume per ogni ospite nel pannello |
+| 23/12/2026 | Aggiornamento della regia: barra di avanzamento, scelta **Alla fine del brano** o **Subito**, avviso su Telegram |
