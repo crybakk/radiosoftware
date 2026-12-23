@@ -231,12 +231,19 @@ function portRange(v: string): [number, number] {
   return a > 0 && b >= a && b < 65536 ? [a, b] : [40000, 40049]
 }
 
-// Posti audio in Liquidsoap: 0 = microfono del conduttore, 1-3 = ospiti.
-// Voce verso Liquidsoap sulla porta 41030+2n, ritorno da Liquidsoap sulla 41040+2n (rete interna;
-// porte pari perché RTP usa la successiva per RTCP).
-const SLOT_NAMES = ['voce', 'ospite1', 'ospite2', 'ospite3']
+// Posti audio in Liquidsoap: il primo è il microfono del conduttore, gli altri gli ospiti.
+// voce = porta verso Liquidsoap, ritorno = porta da Liquidsoap (rete interna; pari perché RTP usa la successiva
+// per RTCP). Devono essere le stesse di ponte.liq e dei file .sdp; 41050 e 41060 sono dell'app Radio Esterna.
+const POSTI_VOCE = [
+  { name: 'voce', voce: 41030, ritorno: 41040 },
+  { name: 'ospite1', voce: 41032, ritorno: 41042 },
+  { name: 'ospite2', voce: 41034, ritorno: 41044 },
+  { name: 'ospite3', voce: 41036, ritorno: 41046 },
+  { name: 'ospite4', voce: 41038, ritorno: 41048 },
+  { name: 'ospite5', voce: 41070, ritorno: 41072 }
+]
 const VOICE_HOST = env('VOCE_LIQUIDSOAP_HOST', 'liquidsoap')
-const setVoiceOnAir = (slot: string, on: boolean): Promise<boolean> => lqPost('/voce', { slot, on })
+const setVoiceOnAir = (slot: string, on: boolean, volume = 1): Promise<boolean> => lqPost('/voce', { slot, on, volume })
 
 // WebRTC (microfono, ospiti, app Radio Esterna) e libopus per il ricevitore automatico: buffer che si regola
 // da solo, correzione degli errori (FEC), ricostruzione dei pezzi persi
@@ -253,17 +260,18 @@ console.log(codec ? '[microfono] ricevitore automatico attivo (libopus)' : '[mic
 
 if (env('MICROFONO_REMOTO', 'si') !== 'no') {
   const factory = weriftFactory(rtcOptions)
-  const slots = SLOT_NAMES.map((name, n) => {
-    const sockets = voiceSockets({ host: VOICE_HOST, port: 41030 + 2 * n }, 41040 + 2 * n, (pkt) => hub.sendReturn(pkt))
+  const slots = POSTI_VOCE.map(({ name, voce, ritorno }) => {
+    const sockets = voiceSockets({ host: VOICE_HOST, port: voce }, ritorno, (pkt) => hub.sendReturn(pkt))
     const hub: VoiceHub = new VoiceHub({
       factory,
       sendVoice: (pkt) => sockets.sendVoice(pkt),
-      setOnAir: (on) => setVoiceOnAir(name, on),
+      setOnAir: (on, volume) => setVoiceOnAir(name, on, volume),
+      setVolume: (volume) => lqPost('/voce', { slot: name, volume }),
       codec
     })
     return hub
   })
-  voiceSlots = slots.map((hub, n) => ({ name: SLOT_NAMES[n], hub }))
+  voiceSlots = slots.map((hub, n) => ({ name: POSTI_VOCE[n].name, hub }))
   const voice = slots[0]
   voice.onChange = (m) => {
     console.log(`[microfono] ${m.user ? `${m.user}, ${m.onAir ? 'IN ONDA' : 'fuori onda'}` : 'chiuso'}`)
@@ -276,13 +284,17 @@ if (env('MICROFONO_REMOTO', 'si') !== 'no') {
     station: env('NOME_RADIO', 'Radio'),
     listenUrl: LISTEN_URL
   })
+  // nel registro solo quando cambia chi c'è o chi è in onda (non a ogni ritocco del volume)
+  let ultimiOspiti = ''
   guests.onChange = (list) => {
-    console.log(`[ospiti] ${list.map((g) => `${g.name} (${g.state}${g.onAir ? ', IN ONDA' : ''})`).join(', ') || 'nessuno'}`)
+    const testo = list.map((g) => `${g.name} (${g.state}${g.onAir ? ', IN ONDA' : ''})`).join(', ') || 'nessuno'
+    if (testo !== ultimiOspiti) console.log(`[ospiti] ${testo}`)
+    ultimiOspiti = testo
     relay.setGuests(list)
   }
   relay.guests = guests
   // all'avvio tutte le voci sono chiuse: se Liquidsoap era rimasto con una voce aperta la togliamo
-  setTimeout(() => SLOT_NAMES.forEach((n) => void setVoiceOnAir(n, false)), 3000)
+  setTimeout(() => POSTI_VOCE.forEach((p) => void setVoiceOnAir(p.name, false)), 3000)
 }
 
 const users = new Users(join(DATA_DIR, 'utenti.json'), join(DATA_DIR, 'sessioni.json'))
