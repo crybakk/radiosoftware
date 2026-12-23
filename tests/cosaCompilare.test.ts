@@ -26,6 +26,8 @@ describe('cosa compilare', () => {
     expect(cosa('ponte/controllo/src/server.ts', 'docs/GUIDA.md', 'novita/x.md')).toEqual({ regia: false, esterna: false })
     expect(cosa('src/renderer/src/App.tsx')).toEqual({ regia: true, esterna: false })
     expect(cosa('modelli/voce.onnx')).toEqual({ regia: true, esterna: false })
+    expect(cosa('installer/aggiornamento.nsh')).toEqual({ regia: true, esterna: false })
+    expect(cosa('installer/prova/prova.ps1')).toEqual({ regia: false, esterna: false })
     expect(cosa('esterna/package-lock.json')).toEqual({ regia: false, esterna: true })
   })
 
@@ -35,6 +37,8 @@ describe('cosa compilare', () => {
     expect(cosa('src/core/registrazioneProgrammi.ts')).toEqual({ regia: true, esterna: true })
     // tutto quando cambia il modo di compilare
     expect(cosa('.github/workflows/build.yml')).toEqual({ regia: true, esterna: true })
+    // e per una cartella nuova che lo script non conosce ancora
+    expect(cosa('cartella-nuova/x.txt')).toEqual({ regia: true, esterna: true })
   })
 
   it('i file usati solo per i tipi non contano', () => {

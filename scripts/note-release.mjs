@@ -47,6 +47,8 @@ export function programmiCambiati(file, usatiDallaRegia, usatiDallEsterna = null
     if (
       f.startsWith('src/') ||
       f.startsWith('build-resources/') ||
+      // finestra e comportamento dell'installer della regia (installer/prova/ serve solo a provarlo)
+      (f.startsWith('installer/') && !f.startsWith('installer/prova/')) ||
       // i modelli delle AI vanno dentro l'installer della regia
       f.startsWith('modelli/') ||
       ['package.json', 'package-lock.json', 'electron.vite.config.ts'].includes(f) ||

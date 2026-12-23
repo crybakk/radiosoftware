@@ -17,9 +17,17 @@ import { fileUsatiDallEsterna, fileUsatiDallaRegia, programmiCambiati, tagPreced
 /** File che cambiano il modo di compilare: si rifà tutto. */
 const COMPILAZIONE = new Set(['.github/workflows/build.yml', 'scripts/cosa-compilare.mjs'])
 
+/**
+ * File di cui si sa a chi servono (programmiCambiati) o che non finiscono in nessuna app. Una cartella o un file nuovo,
+ * non elencato qui, fa compilare tutto finché qualcuno non lo aggiunge: meglio una compilazione in più che
+ * un'app rimasta indietro.
+ */
+const CONOSCIUTI =
+  /^(src|ponte|esterna|modelli|build-resources|installer|docs|novita|tests|tools|scripts|\.github)\/|^[^/]+\.md$|^(LICENSE|\.gitignore|vitest\.config\.ts|package\.json|package-lock\.json|electron\.vite\.config\.ts|tsconfig\.json)$/
+
 /** Programmi da compilare per i file cambiati. */
 export function daiFile(file, usatiDallaRegia, usatiDallEsterna) {
-  const tutto = file.some((f) => COMPILAZIONE.has(f))
+  const tutto = file.some((f) => COMPILAZIONE.has(f) || !CONOSCIUTI.test(f))
   const c = programmiCambiati(file, usatiDallaRegia, usatiDallEsterna)
   return { regia: tutto || c.regia || file.includes('tsconfig.json'), esterna: tutto || c.esterna }
 }
