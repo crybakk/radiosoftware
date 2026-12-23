@@ -206,6 +206,7 @@ const api: RadioApi = {
     return () => ipcRenderer.removeListener('ponteStatus', listener)
   },
   aggiornamentoStato: call('aggiornamentoStato'),
+  aggiornamentoScarica: call('aggiornamentoScarica'),
   aggiornamentoInstalla: call('aggiornamentoInstalla'),
   aggiornamentoControlla: call('aggiornamentoControlla'),
   novitaInstallate: call('novitaInstallate'),

@@ -1356,8 +1356,12 @@ eventi, registro e impostazioni. Il server tiene gli ultimi 14.
 3. Al primo avvio la regia chiede la **chiave di attivazione** (inizia con `RADIO1.`): incollala e premi
    **Attiva**. Si inserisce una volta sola; è la stessa del server. Senza chiave la regia non parte.
 4. **Aggiornamenti:** quando esce una versione nuova, in alto compare "È disponibile Radio Regia …". Premi
-   **Aggiorna** e conferma: la regia si chiude, si aggiorna e riparte da sola (circa un minuto; se sei in onda, intanto
-   il server manda la musica di emergenza). Con **Più tardi** l'avviso sparisce fino al prossimo avvio. Non si
+   **Aggiorna** e scegli **Alla fine del brano** (il brano in onda finisce intero, poi la regia si chiude) o
+   **Subito**. Una barra mostra lo scaricamento, con la musica che continua. Poi la regia si chiude, dopo qualche
+   secondo compare la finestra **Aggiornamento di Radio Regia** con la barra di avanzamento, e alla fine la regia **si
+   riapre da sola**: non serve riaprirla a mano (un minuto o due; se sei in onda, intanto il server manda la musica di
+   emergenza). Su Telegram arriva "La regia si è chiusa per un aggiornamento" e poi "la regia si è riaperta".
+   Con **Più tardi** l'avviso sparisce fino al prossimo avvio. Non si
    aggiorna mai da sola. Per controllare subito: scheda **Impostazioni** → **Aggiornamenti** → **Controlla
    aggiornamenti** (lì vedi anche la versione installata). **Cosa cambia?** mostra l'elenco delle novità prima di
    aggiornare; dopo l'aggiornamento, alla prima apertura, la regia mostra cosa è cambiato finché non premi **Ho
@@ -1858,4 +1862,5 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 16/12/2026 | Categorie della musica: 18 categorie grandi al posto di oltre mille generi sparsi (le etichette tue restano) |
 | 18/12/2026 | Stereo Tool si regola dal pannello: pulsante **Apri Stereo Tool**; i preset salvati lì vanno in uso da soli |
 | 23/12/2026 | Ospiti in diretta: fino a 5 insieme (prima 3) e un volume per ogni ospite nel pannello |
+| 23/12/2026 | Aggiornamento della regia: barra di avanzamento, scelta **Alla fine del brano** o **Subito**, avviso su Telegram |
 | 23/12/2026 | Server standalone: un programma a parte che manda la musica 24 ore su 24 senza PC, con le dirette esterne |

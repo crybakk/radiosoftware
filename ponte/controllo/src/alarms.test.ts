@@ -68,6 +68,43 @@ describe('allarmi del ponte', () => {
     expect(sent[1].open).toBe(false)
   })
 
+  it('regia chiusa per un aggiornamento: un avviso al posto degli allarmi, e uno quando si riapre', () => {
+    const { a, sent, advance } = setup()
+    a.onEvent('studio_connesso')
+    a.onHeartbeat('prima')
+    a.regiaSiAggiorna('0.1.99', 'prima')
+    a.regiaSiAggiorna('0.1.99', 'prima')
+    expect(sent).toHaveLength(1)
+    expect(sent[0].text).toContain('aggiornamento (versione 0.1.99)')
+    // un segnale di vita partito prima della chiusura non vale come riapertura
+    a.onHeartbeat('prima')
+    a.onEvent('studio_scollegato')
+    advance(200)
+    expect(sent).toHaveLength(1)
+    a.onHeartbeat('dopo')
+    expect(sent[1].text).toContain('si è riaperta')
+    // l'audio ha i suoi 30 secondi per ricollegarsi
+    advance(10)
+    a.onEvent('studio_connesso')
+    advance(60)
+    expect(sent).toHaveLength(2)
+    expect(a.status().alarms).toEqual([])
+  })
+
+  it('aggiornamento della regia mai finito: dopo 10 minuti si dà l\'allarme', () => {
+    const { a, sent, advance } = setup()
+    a.onEvent('studio_connesso')
+    a.onHeartbeat('prima')
+    a.regiaSiAggiorna('0.1.99', 'prima')
+    a.onEvent('studio_scollegato')
+    advance(599)
+    expect(sent).toHaveLength(1)
+    advance(2)
+    expect(sent.some((s) => s.text.includes('non si è più riaperta') && s.open)).toBe(true)
+    a.onHeartbeat('dopo')
+    expect(sent.at(-1)).toMatchObject({ open: false })
+  })
+
   it('collegamento instabile con molte riconnessioni', () => {
     const { a, sent, advance } = setup()
     for (let i = 0; i < 3; i++) {
