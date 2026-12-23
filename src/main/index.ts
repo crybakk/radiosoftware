@@ -821,9 +821,13 @@ if (primary) app.whenReady().then(async () => {
   handle('mbRetry', () => mb.retry())
 
   // aggiornamento della regia (solo quando si preme "Aggiorna")
-  const aggiornamenti = new Aggiornamenti((st) => win?.webContents.send('aggiornamento', st))
+  const aggiornamenti = new Aggiornamenti(
+    (st) => win?.webContents.send('aggiornamento', st),
+    (versione) => ponte.annunciaAggiornamento(versione)
+  )
   aggiornamenti.avvia()
   handle('aggiornamentoStato', () => aggiornamenti.get())
+  handle('aggiornamentoScarica', () => aggiornamenti.prepara())
   handle('aggiornamentoInstalla', () => aggiornamenti.installa())
   handle('aggiornamentoControlla', () => aggiornamenti.controlla())
   handle('novitaInstallate', () => aggiornamenti.novitaInstallate())
