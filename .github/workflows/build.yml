@@ -16,62 +16,64 @@ on:
         description: "Tag della release in bozza in cui caricare l'installer (lo passa release.yml)"
         type: string
         default: ''
+      regia:
+        description: 'Compila la regia (si/no), solo per le release'
+        type: string
+        default: 'si'
+      esterna:
+        description: 'Compila Radio Esterna (si/no), solo per le release'
+        type: string
+        default: 'si'
+
+# un push nuovo sullo stesso ramo ferma le prove di quello vecchio (mai le release, che girano su main)
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # onnxruntime-node (AI dei battiti del Mix DJ): niente librerie CUDA, bastano quelle per il processore
 env:
   ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
-  test:
+  # si compilano solo i programmi toccati dal ramo (scripts/cosa-compilare.mjs); nelle release lo decide release.yml
+  cosa:
     runs-on: ubuntu-latest
+    outputs:
+      regia: ${{ steps.c.outputs.regia }}
+      esterna: ${{ steps.c.outputs.esterna }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+        if: inputs.release_bozza == '' && github.event_name == 'push'
         with:
-          node-version: 22
-          cache: npm
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: npm ci
-      - run: npm ci --prefix ponte/controllo
-      # app Radio Esterna: solo i pacchetti (senza scaricare Electron), per controlli e prove
-      - run: npm ci --prefix esterna --ignore-scripts
-      - run: npm run typecheck
-      - run: npm run typecheck --prefix esterna
-      - run: npm test
-      # lo script del mixer del ponte (Liquidsoap) deve essere valido: si controlla con la stessa versione del server
-      - name: Controllo dello script di Liquidsoap
-        run: docker run --rm -v "$PWD/ponte/liquidsoap:/cfg:ro" savonet/liquidsoap:v2.3.3 liquidsoap --check /cfg/ponte.liq
-      # anche la configurazione di Caddy (HTTPS e ascolto) deve essere valida, con la stessa versione del server
-      - name: Controllo della configurazione di Caddy
-        run: docker run --rm -e DOMINIO=radio.esempio.it -e ICECAST_MOUNT=/listen/radio/radio.mp3 -v "$PWD/ponte/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      - name: Controllo della configurazione di Caddy con altri nomi
-        run: docker run --rm -e DOMINIO=radio.esempio.it -e "ALTRI_DOMINI=vecchio.esempio.it altro.esempio.it" -e ICECAST_MOUNT=/listen/radio/radio.mp3 -v "$PWD/ponte/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      # il servizio di controllo del ponte deve compilarsi come immagine Docker
-      - run: docker build -t radio-ponte-controllo ponte/controllo
-      # prova rapida dell'immagine: parte, scrive nel volume dati e serve il pannello
-      - name: Prova del contenitore di controllo
+          # tutta la storia (senza i contenuti vecchi): serve per il confronto con main
+          fetch-depth: 0
+          filter: blob:none
+      - id: c
+        env:
+          RELEASE: ${{ inputs.release_bozza }}
+          REGIA: ${{ inputs.regia }}
+          ESTERNA: ${{ inputs.esterna }}
+        # bash con pipefail: se lo script sbaglia il lavoro si ferma, invece di saltare le compilazioni
+        shell: bash
         run: |
-          # prima senza chiave di attivazione: solo la pagina per incollarla
-          docker run -d --name senzachiave -p 9081:9080 -e CONTROLLO_TOKEN=token-di-prova-abbastanza-lungo radio-ponte-controllo
-          for i in $(seq 1 20); do curl -fs http://127.0.0.1:9081/health && break; sleep 1; done
-          curl -fs http://127.0.0.1:9081/dashboard | grep -q "Attiva il server"
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9081/api/nowplaying)" = 403
-          docker rm -f senzachiave
-          # poi con una chiave di prova (coppia di chiavi creata al momento da prove/chiave-prove.mjs)
-          docker run -d --name ctl -p 9080:9080 -e CONTROLLO_TOKEN=token-di-prova-abbastanza-lungo \
-            -e PANNELLO_ADMIN_PASSWORD=password-admin -v ctldati:/data \
-            -v "$PWD/ponte/controllo/prove/chiave-prove.mjs:/prove/chiave-prove.mjs:ro" -e NODE_OPTIONS=--import=/prove/chiave-prove.mjs \
-            radio-ponte-controllo
-          for i in $(seq 1 20); do curl -fs http://127.0.0.1:9080/health && break; sleep 1; done
-          head -c 4096 /dev/urandom > b.db
-          curl -fs -X PUT -H "Authorization: Bearer token-di-prova-abbastanza-lungo" --data-binary @b.db http://127.0.0.1:9080/api/backup
-          curl -fs http://127.0.0.1:9080/dashboard | grep -q "Regia remota"
-          curl -fs http://127.0.0.1:9080/ | grep -q "player.js"
-          curl -fs -X POST -H 'Content-Type: application/json' -d '{"name":"admin","password":"password-admin"}' http://127.0.0.1:9080/api/login
-          docker logs ctl
+          if [ -n "$RELEASE" ]; then
+            printf 'regia=%s\nesterna=%s\n' "$REGIA" "$ESTERNA" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" != push ]; then
+            # avvio a mano: si vogliono gli installer di tutto
+            printf 'regia=si\nesterna=si\n' >> "$GITHUB_OUTPUT"
+          else
+            node scripts/cosa-compilare.mjs ramo origin/main | tee -a "$GITHUB_OUTPUT"
+          fi
 
+  # nelle release le prove le lancia release.yml
+  prove:
+    if: inputs.release_bozza == ''
+    uses: ./.github/workflows/prove.yml
+
+  # Le compilazioni non aspettano le prove: vanno insieme, e il ramo è a posto solo se riesce tutto.
   windows:
-    needs: test
+    needs: cosa
+    if: needs.cosa.outputs.regia != 'no'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -151,7 +153,8 @@ jobs:
 
   # ---------- app Radio Esterna (Windows e Mac) ----------
   esterna-windows:
-    needs: test
+    needs: cosa
+    if: needs.cosa.outputs.esterna != 'no'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -197,7 +200,8 @@ jobs:
           compression-level: 0
 
   esterna-mac:
-    needs: test
+    needs: cosa
+    if: needs.cosa.outputs.esterna != 'no'
     # Mac con Apple Silicon e Mac Intel: un file per ognuno (ffmpeg è diverso). Tutti e due si fanno su un Mac
     # con Apple Silicon: per Intel si scaricano Electron e ffmpeg per x64.
     strategy:

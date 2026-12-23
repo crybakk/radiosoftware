@@ -69,6 +69,8 @@ Per provare una modifica non ancora pubblicata: scheda **Actions** → "Test e b
 
 Le release si pubblicano da sole a ogni merge su `main`: l'ultima cifra della versione aumenta (0.1.1, 0.1.2, ...) e le note elencano le PR unite. Per un salto di versione (es. 0.2.0) scrivilo in `version` di `package.json` e, se vuoi note scritte a mano, aggiungi la sezione `## v<versione>` in `CHANGELOG.md`. Si può ancora pubblicare a mano: **Actions** → **Pubblica release** → **Run workflow** con il numero di `package.json`.
 
+GitHub compila solo i programmi toccati (`scripts/cosa-compilare.mjs`). In una release che, per esempio, cambia solo il server, gli installer della regia e di Radio Esterna sono quelli della release precedente, con il loro numero di versione.
+
 ## Chiave di attivazione
 
 Regia e server partono solo con una chiave di attivazione (la stessa per entrambi). Le chiavi si creano con la
