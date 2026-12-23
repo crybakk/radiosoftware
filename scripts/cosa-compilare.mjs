@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { fileUsatiDallEsterna, fileUsatiDallaRegia, programmiCambiati, tagPrecedente } from './note-release.mjs'
 
 /** File che cambiano il modo di compilare: si rifà tutto. */
-const COMPILAZIONE = new Set(['.github/workflows/build.yml', 'scripts/cosa-compilare.mjs'])
+const COMPILAZIONE = new Set(['.github/workflows/build.yml', '.github/workflows/mac.yml', 'scripts/cosa-compilare.mjs'])
 
 /**
  * File di cui si sa a chi servono (programmiCambiati) o che non finiscono in nessuna app. Una cartella o un file nuovo,
