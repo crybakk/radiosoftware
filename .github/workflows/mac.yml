@@ -1,0 +1,81 @@
+name: Radio Esterna per Mac
+
+# Crea l'app Radio Esterna per i Mac con Apple Silicon (arm64) e per i Mac Intel (x64): un file per ognuno, perché
+# ffmpeg è diverso. Si fanno tutti e due nello stesso lavoro, su un Mac con Apple Silicon: GitHub ha pochi Mac liberi
+# e aspettarne due invece di uno raddoppiava le attese. La usano build.yml (rami) e release.yml.
+on:
+  workflow_call:
+    inputs:
+      versione:
+        description: 'Numero di versione da scrivere nel programma (vuoto = quello di package.json)'
+        type: string
+        default: ''
+      release:
+        description: 'Tag della release (in bozza o già pubblicata) in cui caricare i file'
+        type: string
+        default: ''
+
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: esterna
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: esterna/package-lock.json
+      - run: npm ci
+      - name: Versione della release
+        if: inputs.versione != ''
+        env:
+          VERSIONE: ${{ inputs.versione }}
+        run: npm version "$VERSIONE" --no-git-tag-version --allow-same-version
+      - run: npx electron-vite build
+      # Senza un account Apple Developer l'app non si può firmare: la si firma "ad hoc" (serve sui Mac con Apple
+      # Silicon perché parta) e al primo avvio il Mac chiede conferma (Impostazioni di Sistema → Privacy e sicurezza → Apri comunque)
+      - name: Crea le app
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          versione=$(node -p "require('./package.json').version")
+          mkdir pronti
+          for tipo in arm64:arm64 x64:x86_64; do
+            arch=${tipo%%:*} nome=${tipo##*:}
+            rm -rf dist dmg-cartella node_modules/ffmpeg-static/ffmpeg
+            npm_config_arch=$arch node node_modules/ffmpeg-static/install.js
+            npx electron-builder --mac dir --$arch -c.mac.identity=null --publish never
+            app=$(ls -d dist/mac*/"Radio Esterna.app" | head -1)
+            test -d "$app" || { echo "::error::app $arch non trovata"; ls -R dist | head -50; exit 1; }
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict "$app"
+            # il programma e ffmpeg (registrazione sul computer) devono essere per questo tipo di Mac
+            for f in "$app/Contents/MacOS/Radio Esterna" "$app/Contents/Resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg"; do
+              file "$f"
+              file "$f" | grep -q "$nome" || { echo "::error::$f non è per $arch"; exit 1; }
+            done
+            mkdir dmg-cartella
+            cp -R "$app" dmg-cartella/
+            ln -s /Applications dmg-cartella/Applicazioni
+            hdiutil create -volname "Radio Esterna" -srcfolder dmg-cartella -ov -format UDZO "pronti/RadioEsterna-$versione-mac-$arch.dmg"
+          done
+          ls -l pronti
+      # tutti e due insieme: con uno solo, chi ha l'altro tipo di Mac scaricherebbe quello sbagliato
+      - name: Carica nella release
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: gh release upload "$TAG" pronti/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.release == ''
+        with:
+          name: RadioEsterna-Mac
+          path: esterna/pronti/*.dmg
+          retention-days: 1
+          compression-level: 0

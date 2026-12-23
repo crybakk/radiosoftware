@@ -135,8 +135,17 @@ jobs:
       regia: ${{ needs.bozza.outputs.regia }}
       esterna: ${{ needs.bozza.outputs.esterna }}
 
-  # Si pubblica anche se manca l'app Radio Esterna per Mac: a volte GitHub non ha Mac liberi e quel lavoro viene
-  # annullato dopo 15 minuti ("not acquired by Runner"), e senza questo la release di regia e server restava ferma.
+  # L'app per Mac si carica quando è pronta, anche a release già pubblicata: GitHub a volte non ha Mac liberi per
+  # molti minuti (o annulla il lavoro dopo 15) e regia e server non devono aspettarla. Se manca, la release
+  # successiva ricompila Radio Esterna.
+  mac:
+    needs: [controllo, bozza]
+    if: needs.bozza.outputs.esterna != 'no'
+    uses: ./.github/workflows/mac.yml
+    with:
+      versione: ${{ needs.controllo.outputs.versione }}
+      release: v${{ needs.controllo.outputs.versione }}
+
   # Senza l'installer della regia (compilato o riportato) invece non si pubblica: il primo passo fallisce.
   # Le prove vanno insieme alle compilazioni, quindi qui si controlla che siano riuscite.
   pubblica:
@@ -173,8 +182,8 @@ jobs:
         run: |
           file=$(gh release view "v$VERSIONE" --json assets -q '.assets[].name')
           echo "$file"
-          for parte in esterna.yml RadioEsterna-Setup- mac-arm64.dmg mac-x64.dmg; do
-            echo "$file" | grep -q -- "$parte" || echo "::warning::Manca un file di Radio Esterna: $parte (per i Mac: GitHub a volte non ne ha di liberi). La release esce lo stesso, la prossima ci riprova"
+          for parte in esterna.yml RadioEsterna-Setup-; do
+            echo "$file" | grep -q -- "$parte" || echo "::warning::Manca un file di Radio Esterna: $parte. La release esce lo stesso, la prossima ci riprova"
           done
       - name: Pubblica la release
         env:
