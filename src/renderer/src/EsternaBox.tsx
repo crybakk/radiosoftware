@@ -18,7 +18,9 @@ export function EsternaBox({ radio }: { radio: Radio }) {
     ? '🔴 In onda da fuori: la radio sente chi è fuori, non lo studio'
     : e.inOnda
       ? '🟠 Chi è fuori ha premuto IN ONDA, ma la sua voce non arriva: la radio manda ancora lo studio'
-      : e.audio
+      : e.attesa
+        ? '⏳ Chi è fuori va in onda da solo alla fine di questo brano: non devi fare niente'
+        : e.audio
         ? '📡 Collegato da fuori e pronto: non è ancora in onda'
         : '📡 Si sta collegando da fuori…'
   return (
