@@ -239,6 +239,8 @@ export class PlayoutEngine {
   private filling = false
   /** Annunci a orario che si stanno preparando (voce sintetica). */
   private punctualPreparing = 0
+  /** Chi è fuori (Radio Esterna) va in onda alla fine del brano: il successivo non entra prima. */
+  private esternaAttende = false
   /** Cresce a ogni cambio di rotazione: un riempimento partito prima non mette in coda brani della fascia vecchia. */
   private fillGeneration = 0
   /** Prossimo annuncio a orario (undefined = da ricalcolare) e quando è stato cercato. */
@@ -270,6 +272,11 @@ export class PlayoutEngine {
   }
 
   // ---------- configurazione ----------
+
+  /** Radio Esterna aspetta la fine del brano (vero) o non più (falso): vedi esternaAttende. */
+  setEsternaAttende(on: boolean): void {
+    this.esternaAttende = on
+  }
 
   setOptions(o: Partial<PlayoutOptions>): void {
     this.options = { ...this.options, ...o }
@@ -477,8 +484,9 @@ export class PlayoutEngine {
     const cur = this.current()
     // Un brano di durata sconosciuta (non analizzato) passa al successivo solo quando finisce davvero.
     // Mentre si prepara un annuncio a orario il brano in onda non lascia il posto al successivo (né con il Mix DJ):
-    // l'annuncio entra appena pronto, alla fine del brano, invece che dopo la canzone seguente.
-    if (cur && !cur.mixTriggered && !cur.fading && this.knownLength(cur.item.track) && !this.punctualPreparing) {
+    // l'annuncio entra appena pronto, alla fine del brano, invece che dopo la canzone seguente. Lo stesso se chi è
+    // fuori aspetta la fine del brano per andare in onda: se poi non entra, a brano finito parte il successivo (punto 3).
+    if (cur && !cur.mixTriggered && !cur.fading && this.knownLength(cur.item.track) && !this.punctualPreparing && !this.esternaAttende) {
       const pos = cur.player.position()
       const dj = this.djPlan(cur)
       if (dj?.ok && pos >= dj.plan.aStart - djLeadSeconds(dj.plan)) {

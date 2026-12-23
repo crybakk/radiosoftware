@@ -9,6 +9,8 @@
  *     le altre esterne); FUORI ONDA torna la regia (o la riserva). La regia non deve accettare.
  *   - titolo in onda: "Programma – riga libera" scritto nell'app; un brano riconosciuto lo sostituisce per la
  *     durata del brano, poi torna il titolo del programma.
+ *   - IN ONDA si può chiedere anche "alla fine del brano" (23/12/2026): il server aspetta la fine di quello che
+ *     suona (vedi fineBrano.ts) e mette in onda l'app da solo; intanto la regia non fa entrare il brano dopo.
  *   - una sola app alla volta. Se la rete cade mentre è in onda l'app si ricollega e resta in onda; se non torna
  *     entro un minuto si passa fuori onda, così alla prossima apertura non si va in onda senza volerlo.
  *   - ascolto: la regia e il pannello sentono l'app anche fuori onda; l'app sente il ritorno dello studio.
@@ -21,6 +23,7 @@
  */
 import { spawn as nodeSpawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import type { InCorso } from './fineBrano.ts'
 import type { OpusCodec } from './opus.ts'
 import type { EsternaStatus, LineaStato } from './protocol.ts'
 import { LineaArrivi, Ricevitore } from './ricevitore.ts'
@@ -41,8 +44,10 @@ type Spawn = (cmd: string, args: string[], opts: { stdio: ('ignore' | 'pipe')[] 
 
 /** Messaggi dall'app (testo JSON). L'audio arriva a parte, in binario. */
 export type FromApp =
-  | { t: 'hello'; versione?: string; inOnda?: boolean; programId?: string | null; testo?: string; micAperto?: boolean }
+  | { t: 'hello'; versione?: string; inOnda?: boolean; programId?: string | null; testo?: string; micAperto?: boolean; attesa?: boolean }
   | { t: 'onda'; on: boolean }
+  /** In onda alla fine del brano (true) o attesa annullata (false). */
+  | { t: 'onda-fine'; on: boolean }
   | { t: 'meta'; programId?: string | null; testo?: string }
   /** Player dell'app (19/12/2026): brano partito (titolo vuoto = musica fermata). */
   | { t: 'brano'; artista?: string; titolo?: string; durata?: number }
@@ -57,6 +62,11 @@ export type FromApp =
 export type ToApp =
   | { t: 'benvenuto'; user: string; ritorno: string; stazione: string }
   | { t: 'stato'; stato: EsternaStatus; regia: boolean }
+  /**
+   * Cosa suona la radio e tra quanti secondi l'app entrerebbe "alla fine del brano"; null = non si può chiedere.
+   * I server vecchi non lo mandano: l'app propone solo IN ONDA subito.
+   */
+  | { t: 'in-corso'; brano: { titolo: string; tra: number } | null }
   | { t: 'errore'; messaggio: string }
   | { t: 'rtc-risposta'; sdp: string }
   | { t: 'rtc-errore'; messaggio: string }
@@ -103,6 +113,8 @@ export interface AppEsternaDeps {
    * dei brani e da lì nel report SIAE.
    */
   onBranoSuonato?: (b: { artist: string; title: string; duration: number; at: string }) => void
+  /** Cosa si sente adesso alla radio: null = niente, undefined = non si sa (vedi fineBrano.ts). */
+  inCorso?: () => InCorso | null | undefined
   /** Avviso a chi gestisce la radio (bot Telegram/email). */
   avvisa?: (testo: string) => void
 }
@@ -122,6 +134,13 @@ export const BRANO_JINGLE_S = 60
 export const SILENZIO_LQ_S = 10
 export const SILENZIO_MIC_APERTO_MS = 30_000
 export const SILENZIO_MIC_CHIUSO_MS = 90_000
+
+/** L'app entra con una dissolvenza di 1 secondo (ponte.liq): si comincia sull'ultimo secondo del brano. */
+export const DISSOLVENZA_MS = 1000
+/** "Alla fine del brano" si propone solo se manca al massimo questo (non per una replica di un'ora). */
+export const ATTESA_MAX_MS = 15 * 60_000
+/** Linea caduta proprio a fine brano: se torna entro questo tempo si entra lo stesso, se no a fine del prossimo. */
+export const ATTESA_LINEA_MS = 5000
 
 /** Byte al massimo in attesa verso ffmpeg: oltre si scartano (ffmpeg bloccato). */
 const MAX_PENDING_BYTES = 2 * 1024 * 1024
@@ -207,6 +226,11 @@ export class AppEsterna {
   private silenzioDa: number | null = null
   private silenzioTimer: ReturnType<typeof setInterval> | null = null
   private silenzioAvvisato = false
+  /** Aspetta la fine del brano per andare in onda (null = no). */
+  private attesa: { chiave: string; titolo: string; finisce: number; ritardo: number; cambiato: boolean; scatta: boolean } | null = null
+  private branoTimer: ReturnType<typeof setInterval> | null = null
+  /** Ultimo "in-corso" mandato all'app. */
+  private branoDetto: { chiave: string; entra: number } | null = null
 
   constructor(d: AppEsternaDeps) {
     this.d = d
@@ -239,6 +263,7 @@ export class AppEsterna {
       user: this.conn?.user ?? (this.inOnda ? this.user : null),
       inOnda: this.inOnda,
       inOndaDavvero: this.effective,
+      attesa: this.attesa ? { titolo: this.attesa.titolo, tra: this.traSecondi(this.attesa.finisce) } : null,
       titolo: this.titolo(),
       programId: this.programId,
       since: this.since ? new Date(this.since).toISOString() : null,
@@ -280,6 +305,7 @@ export class AppEsterna {
     }
     // un altro utente prende il posto di chi era in onda ed è sparito
     if (this.inOnda && this.user && this.user.toLowerCase() !== user.toLowerCase()) void this.setOnda(false)
+    if (this.user && this.user.toLowerCase() !== user.toLowerCase()) this.attesa = null
     if (this.offTimer) clearTimeout(this.offTimer)
     this.offTimer = null
     if (!this.inOnda) this.ascolto = randomBytes(18).toString('base64url')
@@ -295,6 +321,11 @@ export class AppEsterna {
     this.log(`${user} si è collegato`)
     this.sendTo(peer, { t: 'benvenuto', user, ritorno: c.ritorno, stazione: this.d.stationName })
     this.emit()
+    this.branoDetto = null
+    if (this.d.inCorso && !this.branoTimer) {
+      this.branoTimer = setInterval(() => this.controllaBrano(), 200)
+      this.branoTimer.unref?.()
+    }
     return {
       message: (data, binary) => {
         if (this.conn !== c) return
@@ -310,10 +341,21 @@ export class AppEsterna {
           if (typeof msg.micAperto === 'boolean') this.micAperto = msg.micAperto
           if (msg.programId !== undefined || msg.testo !== undefined) this.setMeta(msg.programId, msg.testo)
           // dopo una caduta: l'app dice se chi è fuori vuole ancora essere in onda
+          // o se stava aspettando la fine del brano (se intanto è entrato in onda da solo, ci resta)
+          if (msg.attesa === true) {
+            if (this.inOnda || this.attesa) this.emit()
+            else this.aspettaFineBrano()
+            return
+          }
+          if (msg.attesa === false) this.attesa = null
           if (typeof msg.inOnda === 'boolean' && msg.inOnda !== this.inOnda) void this.setOnda(msg.inOnda)
           else this.emit()
         } else if (msg.t === 'onda') {
           void this.setOnda(msg.on === true)
+        } else if (msg.t === 'onda-fine') {
+          if (msg.on === true) this.aspettaFineBrano()
+          // annullata proprio mentre entrava: vale l'ultima cosa premuta, fuori onda
+          else void this.setOnda(false)
         } else if (msg.t === 'meta') {
           this.setMeta(msg.programId, msg.testo)
         } else if (msg.t === 'brano') {
@@ -336,10 +378,22 @@ export class AppEsterna {
         if (this.lineaTimer) clearInterval(this.lineaTimer)
         this.lineaTimer = null
         this.log(`${c.user} si è scollegato${this.inOnda ? ': resta in onda per un minuto, se torna' : ''}`)
-        if (this.inOnda) {
+        if (!this.attesa && this.branoTimer) {
+          clearInterval(this.branoTimer)
+          this.branoTimer = null
+        }
+        if (this.inOnda || this.attesa) {
           this.offTimer = setTimeout(() => {
             this.offTimer = null
-            if (!this.conn && this.inOnda) {
+            if (this.conn) return
+            if (this.branoTimer) clearInterval(this.branoTimer)
+            this.branoTimer = null
+            if (this.attesa) {
+              this.log('l\'app non è tornata: non aspetta più la fine del brano')
+              this.attesa = null
+              this.emit()
+            }
+            if (this.inOnda) {
               this.log('l\'app non è tornata: fuori onda')
               void this.setOnda(false)
             }
@@ -469,12 +523,76 @@ export class AppEsterna {
     }, BRANO_MIN_S * 1000)
   }
 
+  // ---------- in onda alla fine del brano (23/12/2026) ----------
+
+  /** Secondi all'entrata in onda, se il brano finisce in quel momento (null = non si sa). */
+  private traSecondi(finisce: number): number | null {
+    return Number.isFinite(finisce) ? Math.max(0, Math.round((finisce - DISSOLVENZA_MS - this.now()) / 100) / 10) : null
+  }
+
+  private aspettaFineBrano(): void {
+    if (!this.conn || this.inOnda) return this.emit()
+    const c = this.d.inCorso?.()
+    // il brano è appena finito e non suona più niente: si entra
+    if (c === null) return void this.setOnda(true)
+    if (!c || c.finisce === null || c.finisce - this.now() > ATTESA_MAX_MS) {
+      this.attesa = null
+      this.sendTo(this.conn.peer, { t: 'fuori-onda', messaggio: 'Adesso non si sa quando finisce il brano: premi IN ONDA e scegli "Subito".' })
+      return this.emit()
+    }
+    this.attesa = { chiave: c.chiave, titolo: c.titolo, finisce: c.finisce, ritardo: c.ritardo, cambiato: false, scatta: false }
+    this.log(`${this.user ?? '?'}: in onda alla fine di "${c.titolo}", tra ${Math.round(this.traSecondi(c.finisce) ?? 0)} secondi`)
+    this.emit()
+  }
+
+  /** Più volte al secondo: dice all'app cosa suona e, se sta aspettando, la mette in onda a fine brano. */
+  controllaBrano(): void {
+    const c = this.d.inCorso?.()
+    this.dilloBrano(c)
+    const a = this.attesa
+    if (!a || a.scatta) return
+    const now = this.now()
+    const prima = a.finisce
+    if (c === null || (c && c.chiave !== a.chiave)) {
+      // brano finito o cambiato prima del previsto ("Avanti", STOP, regia vecchia che mixa il brano dopo)
+      if (!a.cambiato) a.finisce = Math.min(a.finisce, now + a.ritardo)
+      a.cambiato = true
+    } else if (c && c.finisce !== null && !a.cambiato) a.finisce = c.finisce
+    if (now < a.finisce - DISSOLVENZA_MS) {
+      if (Math.abs(a.finisce - prima) > 500) this.emit()
+      return
+    }
+    if (this.conn && this.audio) {
+      a.scatta = true
+      void this.setOnda(true)
+      return
+    }
+    // la linea di chi è fuori è caduta proprio adesso: entrare vorrebbe dire coprire il brano dopo a metà
+    if (now > a.finisce + ATTESA_LINEA_MS && c && c.chiave !== a.chiave) {
+      this.log('a fine brano l\'audio dell\'app non arriva: si aspetta la fine del prossimo')
+      this.attesa = { chiave: c.chiave, titolo: c.titolo, finisce: c.finisce ?? Infinity, ritardo: c.ritardo, cambiato: false, scatta: false }
+      this.emit()
+    }
+  }
+
+  private dilloBrano(c: InCorso | null | undefined): void {
+    if (!this.conn) return
+    const entra = c && c.finisce !== null ? c.finisce - DISSOLVENZA_MS : null
+    const nuovo = c && entra !== null && entra > this.now() && entra - this.now() < ATTESA_MAX_MS ? { chiave: c.chiave, entra } : null
+    const v = this.branoDetto
+    if (nuovo ? v?.chiave === nuovo.chiave && Math.abs(v.entra - nuovo.entra) < 700 : !v) return
+    this.branoDetto = nuovo
+    this.sendTo(this.conn.peer, { t: 'in-corso', brano: nuovo ? { titolo: c!.titolo, tra: (nuovo.entra - this.now()) / 1000 } : null })
+  }
+
   /** IN ONDA / FUORI ONDA. */
   async setOnda(on: boolean, ritenta = false): Promise<void> {
+    if (!on) this.attesa = null
     if (on && !this.conn) return
     const richiesta = ++this.ondaRichieste
     this.ultimaOnda = on
     const ok = await this.d.lq('/app/onda', { on })
+    if (on) this.attesa = null
     if (!ok) {
       if (!ritenta) this.log(`il mixer non ha confermato ${on ? 'IN ONDA' : 'FUORI ONDA'}`)
       if (this.conn && !ritenta) this.sendTo(this.conn.peer, { t: 'errore', messaggio: `Il server non ha confermato ${on ? 'IN ONDA' : 'FUORI ONDA'}: riprova.` })

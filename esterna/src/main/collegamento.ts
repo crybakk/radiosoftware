@@ -67,6 +67,8 @@ export type MessaggioRtc = { t: 'nuova' } | { t: 'risposta'; sdp: string } | { t
 export interface CollegamentoDeps {
   /** Il flusso audio va ricominciato (nuova connessione): l'app rimanda l'intestazione WebM. */
   riavviaInvio: () => void
+  /** Il server ha messo in onda l'app da solo, alla fine del brano. */
+  onEntrato?: () => void
   /** WebRTC: connessione nuova o risposta del server. */
   onRtc?: (m: MessaggioRtc) => void
   onStato: (s: StatoServer) => void
@@ -100,6 +102,8 @@ export class Collegamento {
   private apertura: ReturnType<typeof setTimeout> | null = null
   /** In onda secondo chi è fuori (ultimo IN ONDA / FUORI ONDA premuto). */
   private inOndaVoluto = false
+  /** Chiesto IN ONDA alla fine del brano; `vista` = il server ha confermato che sta aspettando. */
+  private attende: { vista: boolean } | null = null
   private cadutoAlle: number | null = null
   private inviati = 0
   private inviatiDa = 0
@@ -119,6 +123,8 @@ export class Collegamento {
     ritornoUrl: null,
     pannelloUrl: null,
     kbps: 0,
+    brano: null,
+    attesa: null,
     caduto: false
   }
 
@@ -161,8 +167,22 @@ export class Collegamento {
   onda(on: boolean): void {
     if (on && this.s.collegamento !== 'collegato') throw new Error('Non sei collegato alla radio: aspetta che torni il collegamento (riprovo da solo).')
     this.inOndaVoluto = on
+    this.attende = null
     if (!on) this.cadutoAlle = null
+    // via l'eventuale messaggio di prima ("Sei fuori onda: …")
+    if (this.s.collegamento === 'collegato') this.cambia({ messaggio: 'Collegato alla radio' })
     this.manda({ t: 'onda', on })
+  }
+
+  /** IN ONDA alla fine del brano (false = annulla): è il server che aspetta e mette in onda. */
+  ondaFine(on: boolean): void {
+    if (on && this.s.collegamento !== 'collegato') throw new Error('Non sei collegato alla radio: aspetta che torni il collegamento (riprovo da solo).')
+    this.attende = on ? { vista: false } : null
+    this.inOndaVoluto = false
+    this.cadutoAlle = null
+    if (this.s.collegamento === 'collegato') this.cambia({ messaggio: 'Collegato alla radio' })
+    else this.cambia({ attesa: null })
+    this.manda({ t: 'onda-fine', on })
   }
 
   avvia(base: string, token: string): void {
@@ -191,8 +211,9 @@ export class Collegamento {
       // già chiuso
     }
     this.inOndaVoluto = false
+    this.attende = null
     this.cadutoAlle = null
-    this.cambia({ collegamento: 'scollegato', messaggio: 'Non collegato alla radio', esterna: null, ritornoUrl: null, caduto: false, kbps: 0 })
+    this.cambia({ collegamento: 'scollegato', messaggio: 'Non collegato alla radio', esterna: null, ritornoUrl: null, caduto: false, kbps: 0, brano: null, attesa: null })
   }
 
   private apri(): void {
@@ -222,8 +243,10 @@ export class Collegamento {
       // dopo una caduta si resta in onda solo se non è passato troppo tempo
       const rientra = this.inOndaVoluto && (this.cadutoAlle === null || this.now() - this.cadutoAlle < RIENTRO_MAX_MS)
       if (!rientra) this.inOndaVoluto = false
+      if (this.cadutoAlle !== null && this.now() - this.cadutoAlle >= RIENTRO_MAX_MS) this.attende = null
+      if (this.attende) this.attende.vista = false
       this.cadutoAlle = null
-      this.manda({ t: 'hello', versione: this.d.versione, inOnda: rientra, programId: this.meta.programId, testo: this.meta.testo, micAperto: this.micAperto })
+      this.manda({ t: 'hello', versione: this.d.versione, inOnda: rientra, programId: this.meta.programId, testo: this.meta.testo, micAperto: this.micAperto, attesa: this.attende !== null })
       this.cambia({ collegamento: 'collegato', messaggio: 'Collegato alla radio', caduto: false })
       this.d.riavviaInvio()
       this.d.onRtc?.({ t: 'nuova' })
@@ -258,12 +281,25 @@ export class Collegamento {
         this.cambia({ utente: String(m.user ?? ''), stazione: String(m.stazione ?? ''), ritornoUrl: rit })
       } else if (m.t === 'stato') {
         const e = m.stato as EsternaStatus
-        this.cambia({ esterna: e, regia: m.regia === true })
+        const entrato = !!e?.inOnda && this.attende !== null
+        if (entrato) {
+          // entrato da solo a fine brano: da qui è come aver premuto IN ONDA (se la rete cade si rientra)
+          this.attende = null
+          this.inOndaVoluto = true
+        } else if (this.attende && e?.attesa) this.attende.vista = true
+        else if (this.attende?.vista) this.attende = null
+        const a = e?.attesa
+        this.cambia({ esterna: e, regia: m.regia === true, attesa: a ? { titolo: String(a.titolo), alle: a.tra === null ? null : this.now() + a.tra * 1000 } : null })
+        if (entrato) this.d.onEntrato?.()
+      } else if (m.t === 'in-corso') {
+        const b = m.brano as { titolo: string; tra: number } | null
+        this.cambia({ brano: b ? { titolo: String(b.titolo), alle: this.now() + Number(b.tra) * 1000 } : null })
       } else if (m.t === 'errore') {
         this.cambia({ messaggio: String(m.messaggio ?? 'errore del server') })
       } else if (m.t === 'fuori-onda') {
         // il server ci ha tolto dall'onda (silenzio): se la rete cade non si rientra da soli
         this.inOndaVoluto = false
+        this.attende = null
         this.cadutoAlle = null
         this.cambia({ messaggio: String(m.messaggio ?? 'Sei fuori onda.') })
       } else if (m.t === 'rtc-risposta' && typeof m.sdp === 'string') {
@@ -290,10 +326,11 @@ export class Collegamento {
               : this.s.messaggio || 'La radio non è ancora pronta per Radio Esterna: chi gestisce la radio deve aggiornare il server dal pannello.'
         this.voluto = false
         this.inOndaVoluto = false
-        this.cambia({ collegamento: 'errore', messaggio: msg, esterna: null, ritornoUrl: null, caduto: false })
+        this.attende = null
+        this.cambia({ collegamento: 'errore', messaggio: msg, esterna: null, ritornoUrl: null, caduto: false, brano: null, attesa: null })
         return
       }
-      if (this.inOndaVoluto && this.cadutoAlle === null) this.cadutoAlle = this.now()
+      if ((this.inOndaVoluto || this.attende) && this.cadutoAlle === null) this.cadutoAlle = this.now()
       this.riprova(testo || 'Collegamento alla radio interrotto')
     })
     ws.on('error', (e) => {
@@ -312,7 +349,7 @@ export class Collegamento {
     if (!this.voluto) return
     this.tentativo++
     const s = attesa(this.tentativo)
-    this.cambia({ collegamento: 'errore', messaggio: `${motivo}. Riprovo da solo tra ${s} secondi: controlla che internet funzioni.`, caduto: this.inOndaVoluto, kbps: 0 })
+    this.cambia({ collegamento: 'errore', messaggio: `${motivo}. Riprovo da solo tra ${s} secondi: controlla che internet funzioni.`, caduto: this.inOndaVoluto, kbps: 0, brano: null })
     this.timer = setTimeout(() => {
       this.timer = null
       this.apri()

@@ -294,4 +294,32 @@ describe('doppio clic su un brano in coda (14/12/2026)', () => {
     expect(engine.snapshot().onAir).toHaveLength(0)
     expect(engine.snapshot().queue).toHaveLength(1)
   })
+
+  it('Radio Esterna aspetta la fine del brano: il successivo non entra prima, ma se nessuno entra la musica riparte', async () => {
+    const { engine, backend, clock, run } = setup(pool)
+    engine.setMode('auto')
+    await run(1)
+    engine.setEsternaAttende(true)
+    await run(21)
+    // il punto di mix (19 s dall'inizio) è passato: ancora solo il primo brano
+    expect(backend.players).toHaveLength(1)
+    expect(backend.players[0].fadingFor).toBeNull()
+    clock.advance(2)
+    backend.players[0].end()
+    await run(0.5)
+    expect(backend.players).toHaveLength(2)
+  })
+
+  it('Radio Esterna annulla l\'attesa dopo il punto di mix: si passa subito al successivo con la sfumatura', async () => {
+    const { engine, backend, run } = setup(pool)
+    engine.setMode('auto')
+    await run(1)
+    engine.setEsternaAttende(true)
+    await run(20)
+    expect(backend.players).toHaveLength(1)
+    engine.setEsternaAttende(false)
+    await run(0.5)
+    expect(backend.players).toHaveLength(2)
+    expect(backend.players[0].fadingFor).toBeGreaterThan(0)
+  })
 })

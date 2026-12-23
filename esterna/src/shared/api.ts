@@ -108,6 +108,10 @@ export interface StatoServer {
   pannelloUrl: string | null
   /** Byte d'audio mandati negli ultimi secondi (kbit/s). */
   kbps: number
+  /** Cosa suona la radio e quando finisce (ms, ora di questo computer); null = si può entrare solo subito. */
+  brano: { titolo: string; alle: number } | null
+  /** Si va in onda da soli alla fine di questo brano (`alle` null = momento non ancora noto); null = nessuna attesa. */
+  attesa: { titolo: string; alle: number | null } | null
   /** Collegamento caduto mentre si era in onda: l'app riprova da sola. */
   caduto: boolean
 }
@@ -159,6 +163,8 @@ export interface EsternaApi {
   programmi(): Promise<Programma[]>
   meta(programId: string | null, testo: string): Promise<void>
   onda(on: boolean): Promise<void>
+  /** In onda da soli alla fine del brano che sta suonando (false = annulla l'attesa). */
+  ondaFine(on: boolean): Promise<void>
   /** Pezzo d'audio per il server (WebM/Opus). `inizio` = primo pezzo di un flusso nuovo. */
   audio(pezzo: ArrayBuffer, inizio: boolean): void
   /** Il processo principale chiede di ricominciare il flusso (nuova connessione): si riparte con l'intestazione. */

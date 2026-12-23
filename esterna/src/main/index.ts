@@ -155,7 +155,10 @@ app.whenReady().then(async () => {
   let eraCollegato = false
   // "Aggiorna" spento in onda e mentre si registra (si crea più sotto: qui solo il segnale che qualcosa è cambiato)
   let aggiornamentiPronti: Aggiornamenti | null = null
+  /** Il server ha messo in onda l'app a fine brano (si collega più sotto alla copia e alla puntata). */
+  let allEntrata = (): void => {}
   const collegamento = new Collegamento({
+    onEntrato: () => allEntrata(),
     riavviaInvio: () => manda('riavvia-invio'),
     onRtc: (m) => manda('rtc', m),
     onStato: (s) => {
@@ -259,13 +262,21 @@ app.whenReady().then(async () => {
     if (copiaAuto && Date.now() - copiaDa > 15_000 && st.collegamento === 'collegato' && st.esterna && !st.esterna.inOnda) void fermaCopia()
   }, 2000)
 
+  /** Si va in onda (tasto, o da soli a fine brano): copia di sicurezza e inizio della puntata. */
+  const entrato = (): void => {
+    avviaCopia()
+    const reg = registrazioni.status().corrente
+    if (reg && reg.startMark === null) registrazioni.registra()
+  }
+  allEntrata = entrato
+
   // segni automatici della puntata: il primo IN ONDA è l'inizio, l'ultimo FUORI ONDA la fine
   let ultimoFuoriOnda: number | null = null
 
   // ---------- aggiornamenti ----------
   const aggiornamenti = new Aggiornamenti(
     (s) => manda('aggiornamento', s),
-    () => (collegamento.stato().esterna?.inOnda ? 'onda' : registratore.attivo() ? 'registrazione' : null)
+    () => (collegamento.stato().esterna?.inOnda || collegamento.stato().attesa ? 'onda' : registratore.attivo() ? 'registrazione' : null)
   )
   aggiornamentiPronti = aggiornamenti
   // per sicurezza (es. registrazione interrotta da sola) si ricontrolla anche ogni tanto
@@ -441,12 +452,12 @@ app.whenReady().then(async () => {
   })
   handle('onda', async (on: boolean) => {
     collegamento.onda(on === true)
-    if (on === true) avviaCopia()
-    else await fermaCopia()
-    const reg = registrazioni.status().corrente
-    if (on && reg && reg.startMark === null) registrazioni.registra()
-    if (!on) ultimoFuoriOnda = Date.now()
+    if (on === true) return entrato()
+    await fermaCopia()
+    ultimoFuoriOnda = Date.now()
   })
+  // in onda alla fine del brano: copia e inizio della puntata partono quando il server mette davvero in onda
+  handle('ondaFine', (on: boolean) => collegamento.ondaFine(on === true))
   ipcMain.on('rtc-offerta', (e, sdp: string) => {
     if (!dallApp(e) || typeof sdp !== 'string' || sdp.length > 20_000) return
     collegamento.rtcOfferta(sdp)

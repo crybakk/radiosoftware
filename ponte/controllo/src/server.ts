@@ -82,6 +82,7 @@ import { LabelBot, type BotExtension, type Section } from './telegram.ts'
 import { CollegamentoStudio } from './collegamentoStudio.ts'
 import { PuntateRegia } from './puntateRegia.ts'
 import { AppEsterna } from './appEsterna.ts'
+import { BranoRegia, inCorsoAdesso } from './fineBrano.ts'
 import { RevisioneTelegram } from './revisioneTelegram.ts'
 import { elaboraConStereoTool, stereoToolMancante } from './stereotoolFile.ts'
 import { ElaboraPuntate } from './elaboraPuntate.ts'
@@ -396,7 +397,20 @@ let esternaTitolo: string | null = null
 
 // ---------- app Radio Esterna (dirette da fuori in HTTPS, vedi appEsterna.ts) ----------
 const APP_PASSWORD = env('APP_ESTERNA_PASSWORD_INTERNA')
+// cosa suona adesso e quando finisce: chi è fuori può andare in onda alla fine del brano (vedi fineBrano.ts)
+const branoRegia = new BranoRegia()
+relay.onState = (s) => branoRegia.stato(s, Date.now())
 const appEsterna = new AppEsterna({
+  inCorso: () =>
+    inCorsoAdesso({
+      altraEsterna: esterneInOnda.inOnda() === 'butt',
+      autonomaAttiva: auto.state().active,
+      autonoma: auto.inCorso(),
+      studio: alarms.status().studioConnected,
+      regia: branoRegia.adesso(Date.now()),
+      riserva: auto.riservaInCorso(),
+      now: Date.now()
+    }),
   lq: (path, body) => lqPost(path, body),
   icecastUrl: APP_PASSWORD
     ? `icecast://source:${encodeURIComponent(APP_PASSWORD)}@${env('APP_ESTERNA_HOST_INTERNO', 'liquidsoap')}:${num('APP_ESTERNA_PORTA_INTERNA', 9011)}/app`

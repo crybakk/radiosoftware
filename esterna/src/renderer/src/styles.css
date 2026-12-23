@@ -53,6 +53,12 @@ main.regia { padding: 0; overflow: hidden; display: flex; }
 .onda.attesa { border-color: var(--ambra); }
 button.enorme { font-size: 24px; font-weight: 800; padding: 18px 34px; border-radius: 14px; }
 button.enorme.dentro { background: #14532d; border-color: var(--verde); color: #dcfce7; }
+/* in onda alla fine del brano (23/12/2026) */
+.onda .quando { display: flex; gap: 10px; flex-wrap: wrap; }
+.onda .quando button { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 420px; }
+.onda .quando small { font-size: 14px; font-weight: 400; }
+.onda .conto { font-variant-numeric: tabular-nums; }
+.onda .conto.fine { color: var(--rosso); animation: lampeggia 1s infinite; }
 button.enorme.fuori { background: var(--rosso); border-color: var(--rosso); color: white; }
 
 .titolo-onda .riga select { flex: 0 0 220px; }

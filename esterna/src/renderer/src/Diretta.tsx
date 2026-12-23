@@ -417,19 +417,26 @@ export function Diretta({
   const e = stato?.esterna
   const inOnda = !!e?.inOnda
   const davvero = !!e?.inOndaDavvero
+  const attesa = !inOnda ? (stato?.attesa ?? null) : null
+  const manca = attesa?.alle != null ? Math.max(0, attesa.alle - now) : null
+  // brano che sta suonando la radio: con meno di 3 secondi non si fa in tempo a sceglierlo
+  const brano = stato?.brano && stato.brano.alle - now > 3000 ? stato.brano : null
+  const microfoniSpenti = imp.mixer.modo !== 'mixer' && imp.mixer.canali.every((c) => c.muto)
   const meta = (programId: string | null, t: string): void => {
     setImp({ ...imp, programId, testo: t })
     void api.meta(programId, t)
   }
-  const onda = (on: boolean): void => {
+  const comando = (p: () => Promise<void>): void => {
     setErrore(null)
     setConferma(false)
     setEntra(0)
-    api.onda(on).catch((x: unknown) => setErrore(testoErrore(x)))
+    p().catch((x: unknown) => setErrore(testoErrore(x)))
   }
+  const onda = (on: boolean): void => comando(() => api.onda(on))
+  const ondaFine = (on: boolean): void => comando(() => api.ondaFine(on))
   return (
     <div className="diretta">
-      <section className={`riquadro onda ${davvero ? 'live' : inOnda ? 'attesa' : ''}`}>
+      <section className={`riquadro onda ${davvero ? 'live' : inOnda || attesa ? 'attesa' : ''}`}>
         <div className="stato-onda">
           {davvero ? (
             <>
@@ -440,6 +447,18 @@ export function Diretta({
             <>
               <div className="grande">🟠 IN ONDA, ma il tuo audio non arriva</div>
               <div>La radio manda lo studio finché la tua voce non torna. Controlla internet.</div>
+            </>
+          ) : attesa ? (
+            <>
+              <div className="grande">
+                {manca === null ? '⏳ VAI IN ONDA A FINE BRANO' : manca > 0 ? <>⏳ VAI IN ONDA TRA <span className={`conto ${manca <= 10_000 ? 'fine' : ''}`}>{durata(manca)}</span></> : '⏳ STAI PER ANDARE IN ONDA…'}
+              </div>
+              <div>
+                {collegato
+                  ? <>Da solo, quando finisce <b>{attesa.titolo || 'il brano'}</b>. La radio non ti sente ancora: parla quando qui diventa rosso.</>
+                  : 'Internet è caduto. Se torna, continuo ad aspettare la fine del brano.'}
+              </div>
+              {microfoniSpenti && <div className="errore">Il tuo microfono è spento: accendilo qui sotto prima di andare in onda.</div>}
             </>
           ) : (
             <>
@@ -462,6 +481,13 @@ export function Diretta({
               ⏹ FUORI ONDA
             </button>
           )
+        ) : attesa ? (
+          <div className="riga">
+            <button className="enorme fuori" onClick={() => ondaFine(false)}>
+              ✕ Annulla
+            </button>
+            {collegato && <button onClick={() => onda(true)}>Vai in onda subito</button>}
+          </div>
         ) : (
           entra === 1 && collegato ? (
             <div className="riga">
@@ -473,10 +499,25 @@ export function Diretta({
             </div>
           ) : entra === 2 && collegato ? (
             <div className="riga">
-              <span className="domanda">Sei sicuro? Da adesso ti sentono tutti gli ascoltatori.</span>
-              <button className="enorme dentro" onClick={() => onda(true)}>
-                Sì, VAI IN ONDA
-              </button>
+              <span className="domanda">{brano ? 'Sei sicuro? Quando vuoi che ti sentano tutti gli ascoltatori?' : 'Sei sicuro? Da adesso ti sentono tutti gli ascoltatori.'}</span>
+              {brano ? (
+                <div className="quando">
+                  <button className="enorme dentro" onClick={() => ondaFine(true)}>
+                    Sì, ALLA FINE DEL BRANO
+                    <small>
+                      tra {durata(brano.alle - now)}, quando finisce {brano.titolo || 'quello che suona'}
+                    </small>
+                  </button>
+                  <button className="enorme dentro" onClick={() => onda(true)}>
+                    Sì, SUBITO
+                    <small>il brano si interrompe</small>
+                  </button>
+                </div>
+              ) : (
+                <button className="enorme dentro" onClick={() => onda(true)}>
+                  Sì, VAI IN ONDA
+                </button>
+              )}
               <button onClick={() => setEntra(0)}>No, aspetta</button>
             </div>
           ) : (
@@ -488,6 +529,7 @@ export function Diretta({
         {copia && <div className="nota">💾 Una copia di sicurezza si sta salvando anche su questo computer.</div>}
         {collegato && e && !e.audio && <div className="nota">La radio non riceve ancora la tua voce: aspetta qualche secondo.</div>}
         {collegato && e?.linea && <Linea linea={e.linea} via={e.via ?? null} avanzate={imp.mostraAvanzate} />}
+        {collegato && !inOnda && stato && stato.messaggio !== 'Collegato alla radio' && <div className="errore">{stato.messaggio}</div>}
         {errore && <div className="errore">{errore}</div>}
       </section>
 
