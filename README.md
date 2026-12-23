@@ -33,7 +33,7 @@ L'architettura completa è in [docs/ARCHITETTURA.md](docs/ARCHITETTURA.md).
 
 **Fasi 4 e 5 – microfono, diretta autonoma, ospiti** (in prova):
 
-- Microfono dal pannello (WebRTC) con ritorno in cuffia; diretta autonoma con la libreria del server; fino a 3 ospiti collegati con un link.
+- Microfono dal pannello (WebRTC) con ritorno in cuffia; diretta autonoma con la libreria del server; fino a 5 ospiti collegati con un link.
 
 **Fase 6 – uscite e server senza AzuraCast** (in prova):
 

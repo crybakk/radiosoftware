@@ -626,6 +626,41 @@ $('mic-return').addEventListener('input', () => ($('mic-ret').volume = Number($(
 let guestList = null
 const guestCmd = (cmd) => request({ t: 'guest', cmd })
 const guestAct = (cmd) => guestCmd(cmd).catch((e) => notice(e.message))
+/** Righe già sullo schermo, per ospite: il cursore del volume resta lo stesso mentre lo si muove. */
+const guestRows = new Map()
+
+/** Cursore del volume di un ospite: 100% = com'è arrivato, 0 = muto, fino a 200%. */
+function guestVolume(id) {
+  const box = el('label', 'vol g-vol', 'Volume ')
+  const input = el('input')
+  Object.assign(input, { type: 'range', min: '0', max: '200', step: '5', value: '100' })
+  const val = el('output', null, '100%')
+  box.append(input, val)
+  const v = { box, input, toccato: 0 }
+  const scrivi = () => (val.textContent = input.value === '0' ? 'muto' : `${input.value}%`)
+  let timer = null
+  const manda = () => {
+    timer = null
+    guestCmd({ type: 'volume', id, volume: Number(input.value) / 100 }).catch((e) => {
+      notice(e.message)
+      v.toccato = 0
+      renderGuests()
+    })
+  }
+  input.addEventListener('input', () => {
+    v.toccato = Date.now()
+    scrivi()
+    // muovendo il cursore si manda al massimo un valore ogni decimo di secondo, sempre compreso l'ultimo
+    timer ??= setTimeout(manda, 100)
+  })
+  v.mostra = (volume) => {
+    // appena mosso da qui: vale quello sullo schermo, non la risposta a un valore di prima
+    if (Date.now() - v.toccato < 1000) return
+    input.value = String(Math.round((volume ?? 1) * 100))
+    scrivi()
+  }
+  return v
+}
 
 function renderGuests() {
   const card = $('guests-card')
@@ -637,10 +672,26 @@ function renderGuests() {
   $('guests-count').textContent = guestList.length ? `${guestList.length} ${guestList.length === 1 ? 'collegato' : 'collegati'}${live ? ` · ${live} in onda` : ''}` : ''
   $('guests-count').className = `mic-who ${live ? 'onair' : ''}`
   const box = $('guests-list')
-  box.replaceChildren()
+  for (const [id, r] of guestRows) {
+    if (guestList.some((g) => g.id === id)) continue
+    r.row.remove()
+    guestRows.delete(id)
+  }
+  box.querySelector('.hint')?.remove()
   if (!guestList.length) box.append(el('p', 'hint', 'Nessun ospite collegato. Crea un link e mandalo all\'ospite.'))
   for (const g of guestList) {
-    const row = el('div', 'g-row')
+    let r = guestRows.get(g.id)
+    if (!r) {
+      r = { row: el('div', 'g-row'), info: el('div', 'g-info'), vol: guestVolume(g.id) }
+      r.vol.input.setAttribute('aria-label', `Volume di ${g.name}`)
+      r.row.append(r.info, r.vol.box)
+      guestRows.set(g.id, r)
+      box.append(r.row)
+    }
+    r.vol.box.hidden = !ctl || g.state === 'attesa'
+    r.vol.mostra(g.volume)
+    const row = r.info
+    row.replaceChildren()
     const name = el('div', 'g-name', g.name)
     name.append(el('small', null, g.state === 'attesa' ? `in sala d'attesa da ${hhmm(g.since)}` : g.connected ? (g.onAir ? 'IN ONDA' : 'collegato, fuori onda') : 'si sta collegando…'))
     const linea = g.connected ? lineaEl(g.linea) : null
@@ -655,7 +706,6 @@ function renderGuests() {
         row.append(air, button('Chiudi', "Chiude l'ospite e revoca il link con cui è entrato", () => guestAct({ type: 'kick', id: g.id }).then(() => $('invites-list').hidden || loadInvites()), 'small ghost'))
       }
     }
-    box.append(row)
   }
 }
 

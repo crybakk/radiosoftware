@@ -251,6 +251,8 @@ export interface GuestInfo {
   onAir: boolean
   /** Audio collegato (WebRTC). */
   connected: boolean
+  /** Volume della voce: 1 = com'è arrivata, da 0 a 2. */
+  volume: number
   since: string
   /** Qualità della linea dell'ospite (null = audio non collegato). */
   linea?: LineaStato | null
@@ -264,6 +266,7 @@ export type GuestCommand =
   | { type: 'reject'; id: string }
   | { type: 'kick'; id: string }
   | { type: 'air'; id: string; on: boolean }
+  | { type: 'volume'; id: string; volume: number }
 
 /** Dirette video verso YouTube e Facebook. */
 export type VideoSource = 'logo' | 'obs'
