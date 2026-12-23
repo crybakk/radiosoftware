@@ -158,6 +158,11 @@ export class PonteClient {
     return { alarms: j.alarms ?? [], maxTrackMinutes: num(j.maxTrackMinutes), minTrackSeconds: num(j.minTrackSeconds), ritardoAscolto: num(j.ritardoAscolto) }
   }
 
+  /** La regia si sta chiudendo per aggiornarsi: il ponte lo scrive su Telegram invece di dare l'allarme. */
+  async updating(versione: string, avvio: string): Promise<void> {
+    await this.request('POST', '/api/regia/aggiornamento', JSON.stringify({ versione, avvio }), 'application/json', 3000)
+  }
+
   async metadata(artist: string, title: string, duration = 0): Promise<void> {
     await this.request('POST', '/api/metadata', JSON.stringify({ artist, title, duration }), 'application/json', 5000)
   }

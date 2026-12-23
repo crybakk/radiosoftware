@@ -73,6 +73,8 @@ export class PonteService {
     throw new Error('regia non pronta')
   }
   private esterna: EsternaStatus | null = null
+  /** Quando è partita questa regia: il ponte capisce così se dopo un aggiornamento si è riaperta davvero. */
+  private readonly avvio = new Date().toISOString()
   private status: Omit<PonteStatus, 'uplink' | 'remote' | 'esterna'> = {
     controlOk: null,
     controlError: null,
@@ -257,6 +259,7 @@ export class PonteService {
       const up = this.uplink.getStatus()
       const { alarms, maxTrackMinutes, minTrackSeconds, ritardoAscolto } = await c.heartbeat({
         ...this.report,
+        avvio: this.avvio,
         uplink: up.state,
         uplinkMessage: up.message,
         reconnects: up.reconnects
@@ -281,6 +284,14 @@ export class PonteService {
         this.backupRetryAt = Date.now() + BACKUP_RETRY_MS
       })
     }
+  }
+
+  /**
+   * La regia si chiude per aggiornarsi: lo dice al ponte (avviso su Telegram al posto dell'allarme).
+   * Un ponte irraggiungibile, o vecchio che non conosce l'avviso, non ferma l'aggiornamento.
+   */
+  async annunciaAggiornamento(versione: string): Promise<void> {
+    await this.client()?.updating(versione, this.avvio).catch(() => undefined)
   }
 
   async backupNow(): Promise<string> {

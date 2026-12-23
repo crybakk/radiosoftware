@@ -3,6 +3,7 @@
  *
  * Porta pubblica (CONTROLLO_PORTA, predefinita 9080), protetta da token:
  *   POST /api/heartbeat   segnali di vita e stato dalla regia
+ *   POST /api/regia/aggiornamento   la regia si chiude per aggiornarsi
  *   POST /api/metadata    titolo/artista in onda → Liquidsoap → Icecast
  *   PUT  /api/backup      copia del database della regia
  *   GET  /api/backup      elenco copie;  GET /api/backup/<nome> scarica una copia
@@ -62,7 +63,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
 import { createHash, randomBytes } from 'node:crypto'
-import { Alarms, DEFAULT_ALARM_CONFIG, type AlarmKey } from './alarms.ts'
+import { Alarms, DEFAULT_ALARM_CONFIG, type Avviso } from './alarms.ts'
 import { ControlloMixer, type StatoMixer } from './controlloMixer.ts'
 import { Notifier } from './notifier.ts'
 import { Relay } from './relay.ts'
@@ -200,7 +201,7 @@ const alarms = new Alarms(
     heartbeatSeconds: num('ALLARME_REGIA_MUTA_SECONDI', DEFAULT_ALARM_CONFIG.heartbeatSeconds),
     flapCount: num('ALLARME_RICONNESSIONI', DEFAULT_ALARM_CONFIG.flapCount)
   },
-  (text: string, key: AlarmKey | 'esterna' | 'mixer', open: boolean) => {
+  (text: string, key: Avviso, open: boolean) => {
     console.log(`[allarme] ${open ? 'APERTO' : 'chiuso'} ${key}: ${text}`)
     void notifier.send(text)
     // il pannello vede gli allarmi aggiornati (dopo che la classe ha aggiornato il suo stato)
@@ -2214,10 +2215,16 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
 
     if (req.method === 'POST' && url.pathname === '/api/heartbeat') {
       lastStudio = { ...(await readJson(req)), receivedAt: new Date().toISOString() }
-      alarms.onHeartbeat()
+      alarms.onHeartbeat(String(lastStudio?.avvio ?? ''))
       relay.setAlarms(alarms.status().alarms)
       // ritardoAscolto: la regia lo aggiunge all'ora detta dai suoi annunci (chi ascolta in HLS sente dopo)
       return json(res, 200, { ok: true, alarms: alarms.status().alarms, maxTrackMinutes: MAX_TRACK_MINUTES, minTrackSeconds: MIN_TRACK_SECONDS, ritardoAscolto: ritardoAdesso() })
+    }
+    // la regia si chiude per aggiornarsi: un avviso su Telegram invece dell'allarme "non risponde"
+    if (req.method === 'POST' && url.pathname === '/api/regia/aggiornamento') {
+      const body = await readJson(req)
+      alarms.regiaSiAggiorna(String(body.versione ?? '').slice(0, 30), String(body.avvio ?? '').slice(0, 40))
+      return json(res, 200, { ok: true })
     }
     if (req.method === 'POST' && url.pathname === '/api/metadata') {
       const body = await readJson(req)

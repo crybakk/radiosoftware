@@ -261,6 +261,10 @@ export class PlayoutEngine {
   /** Ultimo passaggio fatto e cambi DJ da quello vistoso più recente (per variare). */
   private djLast: MixStyle | null = null
   private djSinceShowy = Infinity
+  /** Da chiamare quando finisce il brano in onda, senza farne partire altri (aggiornamento della regia). */
+  private closing: (() => void) | null = null
+  /** closing è già stato chiamato. */
+  private closed = false
 
   constructor(
     private backend: AudioBackend,
@@ -343,6 +347,21 @@ export class PlayoutEngine {
     this.eventDeadlines.clear()
     for (const s of this.slots) this.fade(s, 1)
     this.emit()
+  }
+
+  /**
+   * Il brano in onda è l'ultimo: suona fino alla fine, non ne parte un altro e si chiama `then` (una volta sola).
+   * La modalità non cambia, così alla riapertura la regia riprende com'era. Chi manda in onda qualcosa a mano
+   * (Avanti, "suona adesso") o un evento che taglia il brano sposta la fine a quello nuovo.
+   */
+  closeAfterCurrent(then: () => void): void {
+    this.closing = then
+    this.closed = false
+  }
+
+  /** Annulla closeAfterCurrent: la messa in onda continua (o riparte) come sempre. */
+  cancelClose(): void {
+    this.closing = null
   }
 
   enqueue(track: Track, index?: number, origin: QueueItem['origin'] = 'manual'): QueueItem {
@@ -486,7 +505,7 @@ export class PlayoutEngine {
     // Mentre si prepara un annuncio a orario il brano in onda non lascia il posto al successivo (né con il Mix DJ):
     // l'annuncio entra appena pronto, alla fine del brano, invece che dopo la canzone seguente. Lo stesso se chi è
     // fuori aspetta la fine del brano per andare in onda: se poi non entra, a brano finito parte il successivo (punto 3).
-    if (cur && !cur.mixTriggered && !cur.fading && this.knownLength(cur.item.track) && !this.punctualPreparing && !this.esternaAttende) {
+    if (cur && !this.closing && !cur.mixTriggered && !cur.fading && this.knownLength(cur.item.track) && !this.punctualPreparing && !this.esternaAttende) {
       const pos = cur.player.position()
       const dj = this.djPlan(cur)
       if (dj?.ok && pos >= dj.plan.aStart - djLeadSeconds(dj.plan)) {
@@ -526,8 +545,14 @@ export class PlayoutEngine {
       }
     }
 
+    // 2c. ultimo brano prima di chiudere: finito quello, si avvisa e non parte altro
+    if (this.closing && !this.closed && !this.starting && !this.slots.length) {
+      this.closed = true
+      this.closing()
+    }
+
     // 3. in automatico non si resta mai muti
-    if (this.mode === 'auto' && !this.current() && !this.starting) await this.startNext()
+    if (this.mode === 'auto' && !this.closing && !this.current() && !this.starting) await this.startNext()
 
     // 4. riempimento della coda in automatico
     if (this.mode === 'auto' && this.queue.length < this.options.autoQueueLength && !this.filling) {
@@ -1124,6 +1149,7 @@ export class PlayoutEngine {
     if (
       list === this.slots &&
       !this.stopped &&
+      !this.closing &&
       !this.current() &&
       this.mode === 'manual' &&
       this.queue[0]?.origin === 'event'

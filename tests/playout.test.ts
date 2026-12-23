@@ -72,6 +72,39 @@ describe('motore di messa in onda', () => {
     expect(log[0].seconds).toBeGreaterThan(22)
   })
 
+  it('aggiornamento a fine brano: il brano in onda finisce intero, non ne parte un altro e si avvisa una volta', async () => {
+    const { engine, backend, run, log } = setup(pool)
+    engine.setMode('auto')
+    await run(5)
+    let finito = 0
+    engine.closeAfterCurrent(() => finito++)
+    await run(17)
+    // oltre il punto di mix (20 s): il successivo non è entrato
+    expect(backend.players).toHaveLength(1)
+    expect(finito).toBe(0)
+    await run(10)
+    expect(finito).toBe(1)
+    expect(backend.players).toHaveLength(1)
+    expect(log[0].seconds).toBeGreaterThan(22)
+    // alla riapertura la regia riprende in automatico
+    expect(engine.getMode()).toBe('auto')
+    // aggiornamento non riuscito: la musica riparte da sola
+    engine.cancelClose()
+    await run(2)
+    expect(backend.players).toHaveLength(2)
+  })
+
+  it('aggiornamento a fine brano annullato: il cambio avviene come sempre', async () => {
+    const { engine, backend, run } = setup(pool)
+    engine.setMode('auto')
+    await run(5)
+    engine.closeAfterCurrent(() => expect.unreachable())
+    await run(5)
+    engine.cancelClose()
+    await run(13)
+    expect(backend.players).toHaveLength(2)
+  })
+
   it('in automatico riempie la coda e incrocia i brani al punto di mix', async () => {
     const { engine, backend, run, log } = setup(pool)
     engine.setMode('auto')

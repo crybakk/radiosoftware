@@ -4,7 +4,7 @@ import { ConnectionView } from './ConnectionView'
 import { EventsView } from './EventsView'
 import { ProgramsView } from './ProgramsView'
 import { GuideView } from './GuideView'
-import { hhmmss } from './format'
+import { hhmmss, mmss } from './format'
 import { LibraryView } from './LibraryView'
 import { LogView } from './LogView'
 import { OnAirView } from './OnAirView'
@@ -178,7 +178,7 @@ function Regia() {
       {radio.audioError && <div className="banner error">{radio.audioError}</div>}
       <RestoredBanner />
       <NovitaBanner />
-      <UpdateBanner />
+      <UpdateBanner radio={radio} />
       {radio.snapshot.lastError && <div className="banner warn">{radio.snapshot.lastError}</div>}
       <AvvisoMuta radio={radio} />
       <Benvenuto radio={radio} />
@@ -272,27 +272,102 @@ function NovitaBanner() {
   )
 }
 
-/** Versione nuova disponibile: si installa solo premendo "Aggiorna" (la regia si chiude e riparte). */
-function UpdateBanner() {
+/**
+ * Versione nuova disponibile: si installa solo premendo "Aggiorna", subito o alla fine del brano in onda (la regia si
+ * chiude e riparte). Prima si scarica con la musica che continua; il brano diventa l'ultimo solo a file pronto.
+ */
+function UpdateBanner({ radio }: { radio: Radio }) {
   const [st, setSt] = useState<AggiornamentoStato | null>(null)
   const [nascosto, setNascosto] = useState<string | null>(null)
   const [conferma, setConferma] = useState(false)
   const [cosa, setCosa] = useState(false)
+  /** "Alla fine del brano" premuto: si aspetta (prima il file, poi il brano) */
+  const [aFineBrano, setAFineBrano] = useState(false)
+  const { engine } = radio
   useEffect(() => {
     void window.radio.aggiornamentoStato().then(setSt)
     return window.radio.onAggiornamento(setSt)
   }, [])
-  if (!st || st.stato === 'nessuno' || (st.stato !== 'scarico' && nascosto === st.versione)) return null
-  if (st.stato === 'scarico') return <div className="banner ok inline-banner">Scarico la versione nuova… {st.percentuale ?? 0}%</div>
+  const stato = st?.stato
+  // file pronto: il brano in onda è l'ultimo, alla sua fine la regia si chiude e si aggiorna
+  useEffect(() => {
+    if (!aFineBrano || stato !== 'pronto') return
+    engine.closeAfterCurrent(() => void window.radio.aggiornamentoInstalla().catch(() => undefined))
+  }, [aFineBrano, stato, engine])
+  // non riuscito: la musica riparte come prima
+  useEffect(() => {
+    if (stato !== 'errore') return
+    setAFineBrano(false)
+    engine.cancelClose()
+  }, [stato, engine])
+
+  const subito = (): void => void window.radio.aggiornamentoInstalla().catch(() => undefined)
+  const allaFine = (): void => {
+    setAFineBrano(true)
+    void window.radio.aggiornamentoScarica().catch(() => undefined)
+  }
+  // riscarica soltanto: quando partire (subito o a fine brano) si sceglie di nuovo, la musica non si taglia di sorpresa
+  const riprova = (): void => {
+    setConferma(true)
+    void window.radio.aggiornamentoScarica().catch(() => undefined)
+  }
+  const annulla = (): void => {
+    setAFineBrano(false)
+    setConferma(false)
+    engine.cancelClose()
+  }
+
+  if (!st || st.stato === 'nessuno') return null
+  if (st.stato === 'installo')
+    return (
+      <div className="aggiorno-velo" role="alert">
+        <div className="aggiorno-riquadro">
+          <h2>Aggiorno Radio Regia…</h2>
+          <p>
+            La regia si chiude e tra pochi secondi compare una finestra con la barra di avanzamento. <b>Non serve riaprirla:</b> si
+            riapre da sola quando ha finito.
+          </p>
+        </div>
+      </div>
+    )
+  if (st.stato === 'scarico')
+    return (
+      <div className="banner ok aggiorno-scarico">
+        <div>
+          Scarico la versione nuova… <b>{st.percentuale ?? 0}%</b>. La musica continua
+          {aFineBrano ? ', poi la regia si aggiorna alla fine del brano.' : '.'}
+        </div>
+        <div className="progress">
+          <div className="progress-fill" style={{ width: `${st.percentuale ?? 0}%` }} />
+        </div>
+      </div>
+    )
   if (st.stato === 'errore')
     return (
       <div className="banner error inline-banner">
         Aggiornamento non riuscito: {st.errore}{' '}
-        <button className="small" onClick={() => void window.radio.aggiornamentoInstalla().catch(() => undefined)}>
+        <button className="small" onClick={riprova}>
           Riprova
         </button>
       </div>
     )
+  const inOnda = radio.snapshot.onAir.at(-1)
+  if (aFineBrano)
+    return (
+      <div className="banner ok inline-banner">
+        <span>
+          Aggiornamento pronto: parte alla fine del brano in onda
+          {inOnda && inOnda.remaining > 0 ? <b> (tra {mmss(inOnda.remaining)})</b> : null}. La regia si chiude e si riapre da sola.
+        </span>
+        <button className="small" onClick={subito}>
+          Aggiorna subito
+        </button>
+        <button className="small" onClick={annulla}>
+          Annulla
+        </button>
+      </div>
+    )
+  if (nascosto === st.versione) return null
   return (
     <>
       <div className="banner ok inline-banner">
@@ -304,9 +379,15 @@ function UpdateBanner() {
         )}{' '}
         {conferma ? (
           <>
-            La regia si chiude e riparte da sola (circa un minuto): se sei in onda, intanto il server manda la musica di emergenza.{' '}
-            <button className="small" onClick={() => void window.radio.aggiornamentoInstalla().catch(() => undefined)}>
-              Aggiorna adesso
+            La regia si chiude e si riapre da sola (un minuto o due, vedi la barra di avanzamento). Se sei in onda, intanto il server
+            manda la musica di emergenza.{' '}
+            {inOnda && (
+              <button className="small" onClick={allaFine}>
+                Alla fine del brano
+              </button>
+            )}{' '}
+            <button className="small" onClick={subito}>
+              Subito
             </button>{' '}
             <button className="small" onClick={() => setConferma(false)}>
               Annulla
