@@ -2,6 +2,7 @@
  * Chiave di attivazione della regia: senza una chiave valida il programma installato non parte.
  * La chiave (la stessa del server) si incolla una volta in una piccola finestra e si salva
  * nella cartella dati. Chi avvia il programma dal codice sorgente (non installato) non la deve inserire.
+ * Prima di modificare questo controllo leggi l'AVVISO in ponte/controllo/src/licenza.ts.
  */
 import { app, BrowserWindow } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
