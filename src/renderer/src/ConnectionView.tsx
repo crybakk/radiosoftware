@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ponteControlBase, ponteHostProblem, type PonteBackup, type PonteState } from '../../core/ponteClient'
+import { ponteControlBase, ponteHostProblem, type PonteState } from '../../core/ponteClient'
 import type { PonteSettings } from '../../core/types'
 import { hhmm } from './format'
 import { listInputDevices } from './uplinkCapture'
@@ -7,14 +7,10 @@ import { ServerLibrarySection } from './ServerLibrarySection'
 import type { Radio } from './useRadio'
 import { Riquadri } from './Riquadri'
 import { collegaConCodice } from './Benvenuto'
+import { BackupSection } from './BackupSection'
+import { cleanError } from './errori'
 
 const api = window.radio
-
-/** Toglie il prefisso tecnico che Electron aggiunge agli errori. */
-export function cleanError(e: unknown): string {
-  const m = e instanceof Error ? e.message : String(e)
-  return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-}
 
 const STATE_LABEL = { spento: 'Spento', connessione: 'Collegamento…', collegato: 'Collegato', riconnessione: 'Riconnessione' } as const
 
@@ -42,18 +38,12 @@ function secondsTo(iso: string | null | undefined): number | null {
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 1000))
 }
 
-function sizeMb(bytes: number): string {
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
 export function ConnectionView({ radio }: { radio: Radio }) {
   const [draft, setDraft] = useState<PonteSettings>(radio.settings.ponte)
   const [inputs, setInputs] = useState<{ deviceId: string; label: string }[]>([])
   const [remote, setRemote] = useState<PonteState | null>(null)
-  const [backups, setBackups] = useState<PonteBackup[] | null>(null)
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [confirm, setConfirm] = useState<string | null>(null)
   const [, setTick] = useState(0)
   const [codice, setCodice] = useState('')
   const [codiceMsg, setCodiceMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
@@ -226,66 +216,7 @@ export function ConnectionView({ radio }: { radio: Radio }) {
         {msg && <div className={`banner ${msg.kind === 'ok' ? 'ok' : 'error'} inline-banner`}>{msg.text}</div>}
       </section>
 
-      {configured && (
-        <section className="panel" data-sezione="backup" data-titolo="Backup del database">
-          <div className="section-title">Backup del database</div>
-          <p className="hint">
-            Ogni giorno la regia salva sul server una copia di libreria, eventi, registro e impostazioni. Il ripristino
-            riavvia la regia (la messa in onda si ferma per qualche secondo) e conserva a parte il database attuale.
-            {st?.lastBackup ? ` Ultimo backup: ${new Date(st.lastBackup).toLocaleString('it-IT')}.` : ' Nessun backup ancora.'}
-          </p>
-          {st?.backupError && <div className="banner error inline-banner">Ultimo backup non riuscito: {st.backupError}</div>}
-          <div className="row">
-            <button className="small" disabled={busy || st?.backupRunning} onClick={() => void run(async () => `Backup salvato sul server: ${await api.ponteBackupNow()}`)}>
-              {st?.backupRunning ? 'Backup in corso…' : 'Fai un backup adesso'}
-            </button>
-            <button className="small" disabled={busy} onClick={() => void run(async () => setBackups(await api.ponteListBackups()))}>
-              Mostra i backup sul server
-            </button>
-          </div>
-          {backups && (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Dimensione</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {backups.length === 0 && (
-                  <tr>
-                    <td colSpan={3}>Nessun backup sul server.</td>
-                  </tr>
-                )}
-                {backups.map((b) => (
-                  <tr key={b.name}>
-                    <td>{new Date(b.date).toLocaleString('it-IT')}</td>
-                    <td>{sizeMb(b.size)}</td>
-                    <td>
-                      {confirm === b.name ? (
-                        <span className="row tight">
-                          <span className="info-line">La regia si riavvia. Sicuro?</span>
-                          <button className="small danger" disabled={busy} onClick={() => void run(() => api.ponteRestore(b.name))}>
-                            Sì, ripristina
-                          </button>
-                          <button className="small" onClick={() => setConfirm(null)}>
-                            Annulla
-                          </button>
-                        </span>
-                      ) : (
-                        <button className="small danger" disabled={busy} onClick={() => setConfirm(b.name)}>
-                          Ripristina
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
-      )}
+      {configured && <BackupSection st={st} />}
 
       <section className="panel" data-sezione="impostazioni-collegamento" data-titolo="Impostazioni del collegamento">
         <details className="tecniche">

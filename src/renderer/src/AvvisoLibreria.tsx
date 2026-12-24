@@ -31,8 +31,8 @@ export function AvvisoLibreria({ lib }: { lib: { nuovi: LibraryStatus['nuovi']; 
     <div className="avviso-libreria">
       {n && n.brani > 0 && (
         <div>
-          📥 {n.brani === 1 ? '1 brano nuovo' : `${n.brani} brani nuovi`}: li trovi già nella selezione brani di In onda e puoi metterli in onda. La regia li
-          sta preparando per primi ({n.analizzati} di {n.brani} pronti
+          📥 {n.brani === 1 ? '1 brano nuovo' : `${n.brani} brani nuovi`}: {window.radio.web ? 'sono già in libreria e possono andare in onda.' : 'li trovi già nella selezione brani di In onda e puoi metterli in onda.'} Li sto
+          preparando per primi ({n.analizzati} di {n.brani} pronti
           {n.musica > 0 ? `, Mix DJ ${n.mixDj} di ${n.musica}` : ''}).
         </div>
       )}

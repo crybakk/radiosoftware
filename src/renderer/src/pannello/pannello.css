@@ -1,0 +1,27 @@
+/* Pagina Musica del pannello: aggiunte per il browser, anche dal telefono (il resto è styles.css della regia) */
+.torna { color: var(--text); text-decoration: none; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); white-space: nowrap; }
+.testo-grande { zoom: 1.25; }
+.testo-grande .app { height: 80vh; }
+.scheda { height: 100%; }
+.scheda[hidden] { display: none; }
+.attesa { padding: 14px; }
+.carica-zona { border: 2px dashed var(--line); border-radius: 12px; padding: 16px; text-align: center; margin: 8px 0; }
+.carica-zona.sopra { border-color: var(--accent); background: var(--panel2); }
+.due-colonne { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.due-colonne > .panel { min-width: 0; }
+.due-colonne .search, .due-colonne .playlist-box { background: none; border: none; padding: 0; }
+.tasti-jingle { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.tasti-jingle li { display: flex; gap: 6px; align-items: center; }
+.tasti-jingle li > button:first-child { flex: 1; min-width: 0; text-align: left; padding: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tasti-jingle .vuoto { color: var(--muted); border-style: dashed; }
+
+@media (max-width: 800px) {
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .tabs { flex-wrap: wrap; flex-basis: 100%; }
+  .due-colonne, .form-grid, .form-grid.three { grid-template-columns: minmax(0, 1fr); }
+  .library-view > *, .settings-view > *, .log-view > * { flex-shrink: 0; min-width: 0; }
+  .log-view .panel, .siae-table { overflow-x: auto; }
+  .track-list li { flex-wrap: wrap; }
+  .t-main { flex-basis: 60%; }
+  input, select { max-width: 100%; }
+}

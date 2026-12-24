@@ -4,7 +4,7 @@ import { introLeft, introSeconds } from './intro'
 import type { PlayoutEngine, PlayoutSnapshot } from './playout'
 import { ponteControlBase } from './ponteClient'
 import { executeEventCommand, isEventCommand, type RemoteEventsDeps } from './remoteEvents'
-import type { Track } from './types'
+import type { Settings, Track } from './types'
 
 export type { RemoteCommand, RemoteState }
 
@@ -83,6 +83,12 @@ export async function executeRemote(engine: PlayoutEngine, cmd: RemoteCommand, d
     }
     case 'stopCarts':
       return engine.stopCarts()
+    case 'salvaImpostazioni':
+      if (!deps.events) throw new Error('impostazioni non disponibili')
+      await deps.events.saveSettings(cmd.patch as Partial<Settings>)
+      return null
+    case 'rifaiCoda':
+      return engine.clearAutoQueue()
     case 'enqueue': {
       const t = await deps.getTrack(cmd.trackId)
       if (!t) throw new Error('brano non trovato')

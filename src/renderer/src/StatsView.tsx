@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ListenerStats } from '../../core/ponteClient'
-import { cleanError } from './ConnectionView'
+import { cleanError } from './errori'
 import { Riquadri } from './Riquadri'
 
 /**

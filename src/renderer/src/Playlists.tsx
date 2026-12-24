@@ -82,7 +82,7 @@ export function PlaylistBox({
   pl,
   preview
 }: {
-  radio: Radio
+  radio: { engine: { enqueue: (t: Track, posto?: number) => unknown }; snapshot: Pick<Radio['snapshot'], 'queue'> }
   pl: StatoPlaylist
   preview: (t: Track) => React.ReactNode
 }) {
@@ -180,9 +180,11 @@ export function PlaylistBox({
               <button className="small" disabled={!current} onClick={() => setNome({ modo: 'rinomina', testo: current?.name ?? '' })}>
                 Cambia nome
               </button>
-              <button className="small" disabled={!snapshot.queue.length} onClick={() => void mettiLaCoda()} title="Aggiunge alla playlist i brani che sono ora in coda">
-                Metti qui i brani in coda
-              </button>
+              {!window.radio.web && (
+                <button className="small" disabled={!snapshot.queue.length} onClick={() => void mettiLaCoda()} title="Aggiunge alla playlist i brani che sono ora in coda">
+                  Metti qui i brani in coda
+                </button>
+              )}
               <button className="small danger" disabled={!current} onClick={() => void cancella()}>
                 Cancella playlist
               </button>

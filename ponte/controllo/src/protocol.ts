@@ -73,6 +73,10 @@ export type RemoteCommand =
   | { type: 'importaRegia' }
   /** Server standalone: com'è andata (risponde con stato ed eventuale errore). */
   | { type: 'importaStato' }
+  /** Server standalone: impostazioni della musica cambiate dalla pagina Musica (non passa mai dai pannelli). */
+  | { type: 'salvaImpostazioni'; patch: Record<string, unknown> }
+  /** Server standalone: la coda automatica si rifà con le canzoni appena caricate. */
+  | { type: 'rifaiCoda' }
 
 /** Profilo di rotazione (uguale a quello della regia). */
 export interface RemoteRotationProfile {

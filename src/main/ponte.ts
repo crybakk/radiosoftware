@@ -125,6 +125,8 @@ export class PonteService {
           if (!this.importa) throw new Error('si può fare solo nel server standalone')
           return cmd.type === 'importaRegia' ? this.importa.avvia() : this.importa.stato()
         }
+        // le impostazioni si cambiano solo dalla pagina Musica, che le controlla prima (serverMotore.ts)
+        if (cmd.type === 'salvaImpostazioni' || cmd.type === 'rifaiCoda') throw new Error('comando non permesso')
         return this.runInUi(cmd, by)
       },
       () => this.emit(),

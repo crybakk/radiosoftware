@@ -86,5 +86,6 @@ jobs:
         run: |
           npx electron-vite build
           scripts/prepara-standalone.sh 0.0.0 /tmp/standalone
+          test -f /tmp/standalone/radio-standalone-0.0.0/ponte/controllo/pannello/musica/index.html
           docker build -t radio-motore /tmp/standalone/radio-standalone-0.0.0/ponte/motore
           bash standalone/prove/prova-motore.sh radio-motore

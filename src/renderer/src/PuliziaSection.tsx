@@ -6,6 +6,8 @@ import type { LibraryStatus } from '../../shared/api'
 import { mmss } from './format'
 
 const api = window.radio
+/** Server standalone: niente AI locale, solo il file per Claude. */
+const web = !!api.web
 
 type Vista = 'controllare' | 'doppioni' | 'tolti'
 
@@ -157,7 +159,7 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
       <div className="section-title">Pulizia della libreria</div>
       <p className="hint">
         Qui trovi i brani che non sembrano adatti alla messa in onda (titoli tipo "Track 01", live@, nomi di file al posto
-        del titolo, live e interviste) e i doppioni. Niente si toglie da solo: scegli tu. I file restano sul PC; se vuoi, li
+        del titolo, live e interviste) e i doppioni. Niente si toglie da solo: scegli tu. I file restano {web ? 'sul server' : 'sul PC'}; se vuoi, li
         sposto nella sottocartella "_Tolti dalla libreria" della cartella musica, così li cancelli a mano quando vuoi.
       </p>
       <div className="pulizia-auto">
@@ -177,39 +179,53 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
           )}
         </div>
         <div>
-          <b>Titoli con l'AI</b>: l'AI della regia legge artista, titolo e cartella e segnala quelli che non sembrano
-          canzoni (mix, karaoke, parlato, registrazioni...). Lavora in background, puoi fermarla e riprendere.{' '}
-          {ai && ai.total > 0 && (
-            <span className="hint">
-              Letti {ai.done} di {ai.total}
-              {ai.running ? `, segnalati ${ai.flagged} finora` : ''}.
-            </span>
-          )}
-          {ai && ai.total > 0 && (ai.running || ai.done > 0) && (
-            <div className="progress thin">
-              <div className="progress-fill" style={{ width: `${(ai.done / Math.max(1, ai.total)) * 100}%` }} />
-            </div>
-          )}
-          <div className="row">
-            {ai?.running ? (
-              <button className="small" onClick={() => void api.aiTitoliStop()}>
-                Ferma l'AI
-              </button>
-            ) : (
-              <>
-                <button className="small primary" disabled={!!ai && ai.done >= ai.total} onClick={() => void aiStart(false)}>
-                  {ai && ai.done > 0 ? "Continua l'analisi con l'AI" : "Analizza i titoli con l'AI"}
-                </button>
-                {ai && ai.done > 0 && (
-                  <button className="small ghost" onClick={() => void aiStart(true)} title="Rilegge tutti i titoli da capo">
-                    Rifai da capo
+          {web ? (
+            <>
+              <b>Titoli</b>: Claude legge artista, titolo e cartella e segnala quelli che non sembrano canzoni (mix, karaoke, parlato,
+              registrazioni...).{' '}
+              {ai && ai.total > 0 && (
+                <span className="hint">
+                  Letti {ai.done} di {ai.total}.
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              <b>Titoli con l'AI</b>: l'AI della regia legge artista, titolo e cartella e segnala quelli che non sembrano
+              canzoni (mix, karaoke, parlato, registrazioni...). Lavora in background, puoi fermarla e riprendere.{' '}
+              {ai && ai.total > 0 && (
+                <span className="hint">
+                  Letti {ai.done} di {ai.total}
+                  {ai.running ? `, segnalati ${ai.flagged} finora` : ''}.
+                </span>
+              )}
+              {ai && ai.total > 0 && (ai.running || ai.done > 0) && (
+                <div className="progress thin">
+                  <div className="progress-fill" style={{ width: `${(ai.done / Math.max(1, ai.total)) * 100}%` }} />
+                </div>
+              )}
+              <div className="row">
+                {ai?.running ? (
+                  <button className="small" onClick={() => void api.aiTitoliStop()}>
+                    Ferma l'AI
                   </button>
+                ) : (
+                  <>
+                    <button className="small primary" disabled={!!ai && ai.done >= ai.total} onClick={() => void aiStart(false)}>
+                      {ai && ai.done > 0 ? "Continua l'analisi con l'AI" : "Analizza i titoli con l'AI"}
+                    </button>
+                    {ai && ai.done > 0 && (
+                      <button className="small ghost" onClick={() => void aiStart(true)} title="Rilegge tutti i titoli da capo">
+                        Rifai da capo
+                      </button>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </div>
+              </div>
+            </>
+          )}
           <div className="row">
-            <span className="hint">Oppure falli controllare a Claude in chat:</span>
+            <span className="hint">{web ? 'Falli' : 'Oppure falli'} controllare a Claude in chat:</span>
             <button className="small" disabled={!!ai?.running} onClick={() => void titoliExport()}>
               Esporta per Claude
             </button>
