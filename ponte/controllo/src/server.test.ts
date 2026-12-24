@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { connect } from 'node:net'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import WebSocket from 'ws'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -808,4 +809,76 @@ describe('collegamento con Claude (MCP) e registro del server', () => {
     expect((await mcp(r.percorso, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(404)
     expect((await mcp(nuovo.percorso, { jsonrpc: '2.0', id: 1, method: 'ping' })).status).toBe(200)
   }, 30_000)
+})
+
+describe('dati della regia per il server standalone', () => {
+  const database = (): Buffer => {
+    const f = join(mkdtempSync(join(tmpdir(), 'dati-')), 'radio.db')
+    const db = new DatabaseSync(f)
+    db.exec(`CREATE TABLE settings (key TEXT, value TEXT); CREATE TABLE play_log (id INTEGER); CREATE TABLE tracks (id INTEGER);
+      INSERT INTO settings VALUES ('ponte', 'token-segreto'), ('voice', 'v'); INSERT INTO play_log VALUES (1); INSERT INTO tracks VALUES (7)`)
+    db.close()
+    return readFileSync(f)
+  }
+  const indirizzo = (port: number, coda = ''): string => `http://127.0.0.1:${port}/api/impostazioni/dati-regia${coda}`
+
+  it('il server di oggi prepara la copia dal backup, senza token e registro', async () => {
+    const { port } = await startServer()
+    const cookie = (await login(port, 'admin', 'adminadmin')).cookie!
+    const h = { cookie }
+    expect((await fetch(indirizzo(port))).status).toBe(401)
+    expect(await (await fetch(indirizzo(port), { headers: h })).json()).toMatchObject({ standalone: false, backup: null })
+    const senza = await fetch(indirizzo(port), { method: 'POST', headers: h })
+    expect(senza.status).toBe(400)
+    expect((await senza.json()).error).toMatch(/nessun backup/)
+    await fetch(`http://127.0.0.1:${port}/api/backup`, { method: 'PUT', headers: { Authorization: `Bearer ${TOKEN}` }, body: new Uint8Array(database()) })
+    expect((await fetch(indirizzo(port), { method: 'POST', headers: h })).status).toBe(200)
+    const r = await fetch(indirizzo(port, '/file'), { headers: h })
+    expect(r.headers.get('content-disposition')).toMatch(/dati-regia-\d{4}-\d\d-\d\d\.db/)
+    const f = join(mkdtempSync(join(tmpdir(), 'dati-')), 'copia.db')
+    writeFileSync(f, new Uint8Array(await r.arrayBuffer()))
+    expect(readFileSync(f).includes('token-segreto')).toBe(false)
+    const db = new DatabaseSync(f)
+    expect(db.prepare('SELECT key FROM settings').all().map((x) => x.key)).toEqual(['voice'])
+    expect(db.prepare('SELECT COUNT(*) AS n FROM play_log').get()!.n).toBe(0)
+    expect(db.prepare('SELECT id FROM tracks').get()!.id).toBe(7)
+    db.close()
+    // qui non si carica niente
+    expect((await fetch(indirizzo(port), { method: 'PUT', headers: h, body: 'x' })).status).toBe(405)
+  })
+
+  it('lo standalone riceve il file e lo fa prendere al motore', async () => {
+    const { port } = await startServer({ STANDALONE: 'si' })
+    const h = { cookie: (await login(port, 'admin', 'adminadmin')).cookie! }
+    const dati = database()
+    // motore non ancora collegato
+    expect((await fetch(indirizzo(port), { method: 'PUT', headers: h, body: new Uint8Array(dati) })).status).toBe(400)
+    const { ws, cmds } = await regia(port)
+    let preso: Buffer | null = null
+    ws.on('message', async (d) => {
+      const m = JSON.parse(String(d))
+      if (m.t !== 'cmd') return
+      if (m.cmd.type === 'importaRegia') {
+        const r = await fetch(`http://127.0.0.1:${port}/api/importa-regia`, { headers: { Authorization: `Bearer ${TOKEN}` } })
+        preso = Buffer.from(await r.arrayBuffer())
+      }
+      ws.send(JSON.stringify({ t: 'reply', id: m.id, ok: true, data: { stato: null, errore: null } }))
+    })
+    const sbagliato = await fetch(indirizzo(port), { method: 'PUT', headers: h, body: 'una foto' })
+    expect((await sbagliato.json()).error).toMatch(/Non è il file giusto/)
+    expect(cmds).toHaveLength(0)
+    const r = await fetch(indirizzo(port), { method: 'PUT', headers: h, body: new Uint8Array(dati) })
+    expect(r.status).toBe(200)
+    expect(preso!.equals(dati)).toBe(true)
+    expect(await (await fetch(indirizzo(port), { headers: h })).json()).toMatchObject({ standalone: true, motore: { stato: null } })
+    // il file non resta sul server
+    expect((await fetch(`http://127.0.0.1:${port}/api/importa-regia`, { headers: { Authorization: `Bearer ${TOKEN}` } })).status).toBe(404)
+    // un pannello non può mandare il comando da sé
+    const p = await openWs(`ws://127.0.0.1:${port}/ws/pannello`, h)
+    const risposta = new Promise<any>((ok) => p.on('message', (d) => { const m = JSON.parse(String(d)); if (m.t === 'reply') ok(m) }))
+    p.send(JSON.stringify({ t: 'cmd', id: '1', cmd: { type: 'importaRegia' } }))
+    expect(await risposta).toMatchObject({ ok: false, error: 'comando non permesso' })
+    p.close()
+    ws.close()
+  })
 })

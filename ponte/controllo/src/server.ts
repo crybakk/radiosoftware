@@ -7,6 +7,7 @@
  *   POST /api/metadata    titolo/artista in onda → Liquidsoap → Icecast
  *   PUT  /api/backup      copia del database della regia
  *   GET  /api/backup      elenco copie;  GET /api/backup/<nome> scarica una copia
+ *   GET  /api/importa-regia   dati della regia di oggi caricati dal pannello (li prende il motore dello standalone)
  *   GET  /api/stato       stato del ponte e allarmi attivi
  *   GET  /api/registro?da=<ISO>&a=<ISO>   brani suonati dal server (diretta autonoma, riserva, esterne riconosciute)
  *   GET/PUT/DELETE /api/impronte   impronte audio della libreria della regia (riconoscimento nelle esterne)
@@ -113,6 +114,7 @@ import { distanzaDallaDiretta, fraseRitardo, OreDeiPezzi, RitardoHls } from './r
 import { ErroriImprevisti } from './erroriImprevisti.ts'
 import { RegistroServer } from './registroServer.ts'
 import { ChiaveMcp, gestisciMcp, type StrumentoMcp } from './mcp.ts'
+import { DatiRegia } from './datiRegia.ts'
 import { EsterneInOnda, StoricoEsterne, type IngressoEsterna } from './esterneInOnda.ts'
 
 // errori sfuggiti: si scrivono nel log e si va avanti quando è sicuro (vedi erroriImprevisti.ts)
@@ -1585,6 +1587,15 @@ async function saveBackup(req: IncomingMessage): Promise<string> {
   return name
 }
 
+// dati della regia di oggi da portare nel server standalone (scaricarli qui, caricarli là)
+const datiRegia = new DatiRegia({
+  dataDir: DATA_DIR,
+  standalone: env('STANDALONE') === 'si',
+  backups: listBackups,
+  backupDir: BACKUP_DIR,
+  comando: (cmd, by, attesaMs) => relay.command(cmd, by, attesaMs)
+})
+
 // ---------- ascolto dell'app Radio Esterna e ritorno dello studio ----------
 
 // una porta per flusso: in Liquidsoap 2.3.3 un'uscita che si ferma porta via anche le altre sulla stessa porta
@@ -1979,6 +1990,35 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         } else if (req.method !== 'GET') return json(res, 405, { error: 'metodo non permesso' })
         return json(res, 200, { percorso: `/mcp/${chiaveMcp.get()}`, dominio: env('DOMINIO') })
       }
+      // dati della regia da portare nel server standalone
+      if (url.pathname === '/api/impostazioni/dati-regia') {
+        if (req.method === 'GET') return json(res, 200, await datiRegia.stato(), { 'Cache-Control': 'no-store' })
+        const standalone = env('STANDALONE') === 'si'
+        // server di oggi: prepara la copia; standalone: carica il file
+        if (req.method !== (standalone ? 'PUT' : 'POST')) return json(res, 405, { error: 'metodo non permesso' })
+        needSpace(DATA_DIR)
+        try {
+          if (!standalone) return json(res, 200, await datiRegia.prepara())
+          await datiRegia.porta((file) => receiveFile(req, file, MAX_BACKUP_BYTES, 'file troppo grande'), me.name)
+        } catch (e) {
+          if (e instanceof HttpError) throw e
+          return json(res, 400, { error: (e as Error).message })
+        }
+        console.log(`[dati regia] dati della regia portati qui da ${me.name}`)
+        return json(res, 200, { ok: true })
+      }
+      if (req.method === 'GET' && url.pathname === '/api/impostazioni/dati-regia/file') {
+        const st = await stat(datiRegia.copia).catch(() => null)
+        if (!st) return json(res, 404, { error: 'la copia non c\'è più: premi di nuovo il pulsante per prepararla' })
+        console.log(`[dati regia] copia scaricata da ${me.name}`)
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': st.size,
+          'Cache-Control': 'no-store',
+          'Content-Disposition': `attachment; filename="dati-regia-${st.mtime.toISOString().slice(0, 10)}.db"`
+        })
+        return await pipeline(createReadStream(datiRegia.copia), res)
+      }
       if (!impostazioni.disponibile()) {
         return json(res, 503, { error: 'il file delle impostazioni non è collegato: aggiorna il server rilanciando una volta installa-server.sh' })
       }
@@ -2271,6 +2311,12 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       })
       // se la lettura si interrompe la risposta viene chiusa (vedi sotto)
       return await pipeline(createReadStream(file), res)
+    }
+    if (req.method === 'GET' && url.pathname === '/api/importa-regia') {
+      const st = await stat(datiRegia.arrivato).catch(() => null)
+      if (!st) return json(res, 404, { error: 'nessun dato da portare qui' })
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size })
+      return await pipeline(createReadStream(datiRegia.arrivato), res)
     }
     if (url.pathname === '/api/libreria' || url.pathname === '/api/libreria/dati') {
       if (req.method === 'GET') {

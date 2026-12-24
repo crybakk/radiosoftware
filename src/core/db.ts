@@ -3,6 +3,7 @@ import { bigCategoriesOf, inCategory, userTagsOf } from './categories'
 import { DJ_ANALYSIS_VERSION, type DjAnalysis } from './djAnalysis'
 import type { SongPart } from './sezioni'
 import { isDjLevel } from './djMix'
+import { adotta, adottaTutti, haImport, importDaFare, preparaImport, rotazioneDiAdesso, sistemaCartelleEventi, statoImport, type FileServer, type StatoImport } from './importaRegia'
 import { CUE_ANALYSIS_VERSION } from './musicBounds'
 import { resolve } from 'node:path'
 import { chiaveDoppione, copiaDaTenere, motivoNonRadiofonico } from './pulizia'
@@ -691,6 +692,42 @@ export class RadioDb {
   /** Disabilita un brano in automatico (file sparito, non audio o illeggibile): una nuova scansione lo riabilita. */
   markMissing(id: number): void {
     this.db.prepare('UPDATE tracks SET enabled = 0, missing = 1 WHERE id = ?').run(id)
+  }
+
+  // ---------- dati portati dalla regia (server standalone, vedi importaRegia.ts) ----------
+
+  private importNelDb: boolean | null = null
+  /** Ci sono brani arrivati dalla regia (si guarda una volta sola: nella regia normale non ce ne sono mai). */
+  private conImport(): boolean {
+    return (this.importNelDb ??= haImport(this.db))
+  }
+  /** Segna che questo database arriva dalla regia ed è ancora da adattare al server. */
+  segnaImport(): void {
+    this.db.exec('CREATE TABLE IF NOT EXISTS import_da_fare (x INTEGER)')
+  }
+  importDaFare(): boolean {
+    return importDaFare(this.db)
+  }
+  preparaImport(vecchioDb: string | null, cartelle: { path: string }[], adesso = new Date()): void {
+    preparaImport(this.db, cartelle.map((c) => c.path), vecchioDb, adesso)
+    this.importNelDb = true
+    this.saveSettings({ cartellaRegistrazioni: '', ...rotazioneDiAdesso(this.listEvents(), adesso) })
+  }
+  /** File nuovo sul server: se è un brano della regia da ritrovare prende il suo posto. */
+  adottaImportato(f: FileServer): boolean {
+    return this.conImport() && adotta(this.db, f) != null
+  }
+  adottaImportati(files: FileServer[]): number {
+    if (!this.conImport()) return 0
+    const n = adottaTutti(this.db, files)
+    this.sistemaCartelleImport()
+    return n
+  }
+  sistemaCartelleImport(): void {
+    if (this.conImport()) sistemaCartelleEventi(this.db, this.listFolders().map((f) => f.path))
+  }
+  statoImport(): StatoImport | null {
+    return this.conImport() ? statoImport(this.db) : null
   }
 
   /** Nuovo percorso dello stesso file (per esempio rinominato cambiando solo le maiuscole su Windows). */

@@ -46,6 +46,8 @@ import { ServerLibrarySync } from './serverSync'
 import { controllaAttivazione } from './attivazione'
 import { Aggiornamenti } from './aggiornamenti'
 import { usaLibreriaDelServer } from '../core/serverLibrary'
+import { ritrovaBrani } from '../core/scanner'
+import { adattaDati, importFallito, mettiDaParte, rispostaImport } from './importaDati'
 import { cartelleDaAggiungere, guardiano, impostazioniMotore, motivoFermo, motoreDaAmbiente } from './motore'
 import type { RemoteCommand, RemoteState } from '../core/remote'
 
@@ -172,15 +174,22 @@ if (primary) app.whenReady().then(async () => {
     restoredFrom = applyPendingRestore(app.getPath('userData'))
   } catch (e) {
     erroreAvvio('Ripristino non riuscito', e instanceof Error ? e.message : String(e))
+    if (motore) importFallito(app.getPath('userData'))
   }
   const db = new RadioDb(join(app.getPath('userData'), 'radio.db'))
+  // server standalone: sono arrivati i dati della regia di oggi, da adattare ai percorsi di qui
+  const importa = motore !== null && db.importDaFare()
   // un backup arriva dal server: gli eventi con un comando esterno ripartono spenti
   let commandEventsOff: string[] = []
   try {
-    if (restoredFrom) commandEventsOff = db.disableCommandEvents()
+    if (restoredFrom || importa) commandEventsOff = db.disableCommandEvents()
   } catch (e) {
     // meglio non partire che lasciare accesi comandi arrivati con un backup
     erroreAvvio('Ripristino non sicuro', e instanceof Error ? e.message : String(e))
+    app.exit(1)
+    return
+  }
+  if (motore && importa && !adattaDati(db, app.getPath('userData'), motore.cartelle)) {
     app.exit(1)
     return
   }
@@ -189,6 +198,8 @@ if (primary) app.whenReady().then(async () => {
     db.saveSettings(impostazioniMotore(motore, db.getSettings()))
     for (const f of cartelleDaAggiungere(motore, db.listFolders())) db.addFolder(f.path, f.kind)
     usaLibreriaDelServer(motore.cartelle[0].path)
+    // i brani già sul server si ritrovano prima che parta la musica
+    if (importa) console.log(`[motore] dati della regia portati qui: ${await ritrovaBrani(db)} brani ritrovati`)
   }
   const voiceTuningDir = join(app.getPath('userData'), 'voce-affina')
   // analisi per il Mix DJ in un processo a parte: la piccola AI dei battiti riparte pulita a ogni riavvio
@@ -1024,6 +1035,19 @@ if (primary) app.whenReady().then(async () => {
       })
       win.webContents.send('remote:command', id, cmd, by)
     })
+  if (motore) {
+    ponte.importa = {
+      avvia: async () => {
+        mettiDaParte(app.getPath('userData'), await ponte.scaricaDatiRegia())
+        log('arrivati i dati della regia: riavvio il motore per usarli')
+        // il tempo di rispondere al pannello, poi Docker riavvia il motore
+        setTimeout(() => app.quit(), 1500)
+        setTimeout(() => app.exit(1), 10_000)
+        return { ok: true }
+      },
+      stato: () => rispostaImport(db, app.getPath('userData'))
+    }
+  }
   ponte.onStatus((s) => win?.webContents.send('ponteStatus', s))
 
   library.onStatus((s) => win?.webContents.send('libraryStatus', s))

@@ -69,6 +69,10 @@ export type RemoteCommand =
   | { type: 'aiApply'; plan: RemoteAiPlan; replace: boolean }
   /** File .md per far preparare il piano a Claude in chat (risponde con RemoteAiExport); il piano si importa con aiPreview. */
   | { type: 'aiExport'; description: string }
+  /** Server standalone: prendi i dati della regia caricati dal pannello e riavviati (li manda solo il server). */
+  | { type: 'importaRegia' }
+  /** Server standalone: com'è andata (risponde con stato ed eventuale errore). */
+  | { type: 'importaStato' }
 
 /** Profilo di rotazione (uguale a quello della regia). */
 export interface RemoteRotationProfile {
