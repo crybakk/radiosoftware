@@ -2,6 +2,7 @@
  * Attivazione del server: finché non c'è una chiave valida (CHIAVE_ATTIVAZIONE nel file .env) il pannello,
  * il player e le API rispondono solo con la pagina per incollarla. La chiave incollata si salva nel .env,
  * così vale anche dopo un riavvio.
+ * Prima di modificare questo controllo leggi l'AVVISO in licenza.ts.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { aggiornaEnv } from './impostazioni.ts'
