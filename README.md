@@ -38,7 +38,7 @@ Pensato per chi fa radio, non per chi fa informatica.
 | **Radio Regia** | Manda in onda musica, jingle ed eventi dallo studio | Windows |
 | **Radio Esterna** | Dirette da fuori: microfoni, musica e un tasto per andare in onda | Windows, macOS 13 o più nuovo |
 | **Server** (il "ponte") | Riceve l'audio e lo manda agli ascoltatori; contiene il pannello web e il player pubblico | Linux con Docker, per esempio una VM Proxmox |
-| **Server standalone** | Musica 24 ore su 24 senza un PC in studio, con le dirette esterne quando servono | Linux con Docker, in una VM sua |
+| **Server standalone** | Musica 24 ore su 24 senza un PC in studio: si fa tutto dal pannello, con le dirette esterne quando servono | Linux con Docker, in una VM sua |
 
 <table>
 <tr>
@@ -132,9 +132,8 @@ Vuoi solo musica, senza un PC in studio? Parti dal
 
 ## A che punto è
 
-Le versioni pubblicate sono **anteprime** e il progetto cambia spesso. Il server standalone è il più giovane: dal suo
-pannello non si gestiscono ancora libreria, jingle, notiziari e report SIAE. Quello che manca è in
-[In arrivo](docs/GUIDA.md#25-in-arrivo).
+Le versioni pubblicate sono **anteprime** e il progetto cambia spesso. Il server standalone è il
+più giovane. I prossimi passi sono in [In arrivo](docs/GUIDA.md#25-in-arrivo).
 
 ## Documentazione
 
