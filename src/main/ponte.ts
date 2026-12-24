@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { sanitizeRestoredFile, type RadioDb } from '../core/db'
 import { backupDue, parsePonteHost, ritardoAscoltoRegia, PonteClient, ponteControlBase, type PonteAlarm, type PonteBackup, type ListenerStats, type PonteProgram, type PonteState, type SpokenTitleState, type ManagedProgramInput, type ManagedPrograms } from '../core/ponteClient'
 import { SpokenTrigger } from '../core/titoloParlato'
@@ -34,7 +35,7 @@ export interface PonteStatus {
 const HEARTBEAT_MS = 15_000
 /** Dopo un backup automatico non riuscito si riprova tra un po', non a ogni segnale di vita (il 4G costa). */
 const BACKUP_RETRY_MS = 15 * 60_000
-const RESTORE_FILE = 'radio-ripristino.db'
+export const RESTORE_FILE = 'radio-ripristino.db'
 
 /**
  * Prima di aprire il database: se è stato scaricato un backup da ripristinare lo mette al posto
@@ -54,7 +55,15 @@ export function applyPendingRestore(dataDir: string): string | null {
     renameSync(pending, `${pending}.rifiutato`)
     throw e
   }
-  if (existsSync(current)) renameSync(current, kept)
+  if (existsSync(current)) {
+    // le ultime scritture stanno ancora nel file -wal: aprendo e chiudendo entrano nel database messo da parte
+    try {
+      new DatabaseSync(current).close()
+    } catch {
+      // database rovinato: si tiene da parte com'è
+    }
+    renameSync(current, kept)
+  }
   for (const ext of ['-wal', '-shm']) rmSync(current + ext, { force: true })
   renameSync(pending, current)
   return kept
@@ -72,6 +81,8 @@ export class PonteService {
   runInUi: (cmd: RemoteCommand, by: string) => Promise<unknown> = async () => {
     throw new Error('regia non pronta')
   }
+  /** Solo nel motore del server standalone: dati della regia da portare qui (vedi importaDati.ts). */
+  importa: { avvia: () => Promise<unknown>; stato: () => unknown } | null = null
   private esterna: EsternaStatus | null = null
   /** Quando è partita questa regia: il ponte capisce così se dopo un aggiornamento si è riaperta davvero. */
   private readonly avvio = new Date().toISOString()
@@ -110,6 +121,10 @@ export class PonteService {
       async (cmd, by) => {
         // la ricerca la fa direttamente il database, il resto lo esegue il motore di messa in onda
         if (cmd.type === 'search') return this.db.searchTracks({ text: String(cmd.q ?? '').slice(0, 200), limit: 50 }).tracks.map(remoteTrack)
+        if (cmd.type === 'importaRegia' || cmd.type === 'importaStato') {
+          if (!this.importa) throw new Error('si può fare solo nel server standalone')
+          return cmd.type === 'importaRegia' ? this.importa.avvia() : this.importa.stato()
+        }
         return this.runInUi(cmd, by)
       },
       () => this.emit(),
@@ -335,6 +350,11 @@ export class PonteService {
     // controllo minimo: dev'essere un database SQLite
     if (Buffer.from(data.subarray(0, 15)).toString('latin1') !== 'SQLite format 3') throw new Error('Il file scaricato non è un database valido')
     writeFileSync(join(this.dataDir, RESTORE_FILE), data)
+  }
+
+  /** Dati della regia di oggi caricati dal pannello (server standalone). */
+  scaricaDatiRegia(): Promise<Uint8Array> {
+    return this.need().downloadDatiRegia()
   }
 
   async remoteState(): Promise<PonteState> {

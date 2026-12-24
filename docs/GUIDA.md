@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 23/12/2026, server standalone: musica 24 ore su 24 senza PC.
+**Ultimo aggiornamento:** 24/12/2026, i dati della regia di oggi si portano nel server standalone.
 
 ## Indice
 
@@ -1484,8 +1484,23 @@ Coda, eventi, rotazioni, utenti e dirette si comandano dal **pannello**. Le **ro
 pannello **Eventi** → **Rotazioni con l'AI** premi **Esporta per Claude**, dai il file a Claude in chat e carica la
 sua risposta con **Importa piano**. Nello standalone non c'è l'AI locale.
 
+**Portare qui i dati della regia di oggi** (eventi, rotazioni, playlist, categorie e correzioni dei brani):
+
+1. Apri il pannello del **server di oggi** → **☰** → **Impostazioni server** → **Dati della regia per il server
+   standalone** e premi **Scarica i dati della regia**. I dati sono quelli dell'ultimo backup: se hai appena cambiato
+   qualcosa, nella regia fai prima **Collegamento** → **Fai un backup adesso**.
+2. Apri il pannello del **server standalone** → **☰** → **Impostazioni server** → **Porta qui i dati della regia di
+   oggi**, premi **Carica il file della regia** e conferma. La musica si ferma per meno di un minuto (intanto suona la
+   riserva) e riparte con i dati nuovi.
+3. Lo stesso riquadro dice quanti brani ha riconosciuto e cosa sistemare a mano, per esempio gli eventi con una replica.
+
+La musica non è nel file: si copia a parte, prima o dopo, nelle cartelle che vuoi. I brani si riconoscono da soli dal
+nome e dalla grandezza del file. La radio di oggi non cambia. Attenzione: gli eventi, le playlist e le impostazioni
+della musica già fatti nello standalone vengono **sostituiti**; il registro dei brani suonati invece resta il suo. Non
+dare il file ad altri: dentro ci sono anche le chiavi dei tuoi servizi, come quella della voce Google.
+
 Non si fa ancora dal pannello: schede e pulizia della libreria, caricamento di jingle e spot, report SIAE, notiziari e
-impostazioni della regia. Nemmeno i dati della regia di oggi (eventi, playlist, categorie) si possono ancora portare qui.
+impostazioni della regia.
 
 ### Provare il server mentre AzuraCast è ancora acceso
 
@@ -1796,8 +1811,7 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 
 - Radio Esterna: registrazione della puntata che parte da sola all'orario del programma.
 - Mix DJ anche sul server (diretta autonoma e musica di emergenza) e dal pannello.
-- Server standalone: libreria, jingle e spot, report SIAE, notiziari e impostazioni dal pannello; importare i dati della
-  regia di oggi.
+- Server standalone: libreria, jingle e spot, report SIAE, notiziari e impostazioni dal pannello.
 - FluidStream, se un giorno servirà.
 
 ## 26. Modifiche alla guida
@@ -1873,3 +1887,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 23/12/2026 | Radio Esterna: si può andare in onda **alla fine del brano** che la radio sta suonando, con conto alla rovescia |
 | 23/12/2026 | Aggiornamento della regia: barra di avanzamento, scelta **Alla fine del brano** o **Subito**, avviso su Telegram |
 | 23/12/2026 | Server standalone: un programma a parte che manda la musica 24 ore su 24 senza PC, con le dirette esterne |
+| 24/12/2026 | Server standalone: eventi, playlist, categorie e correzioni dei brani si portano dalla regia di oggi con un file |

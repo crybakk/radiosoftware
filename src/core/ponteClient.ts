@@ -359,6 +359,12 @@ export class PonteClient {
     await this.request('PUT', `/api/programmi/regia/registrazione?${q}`, body, 'audio/mpeg', 6 * 3600_000, signal)
   }
 
+  async downloadDatiRegia(): Promise<Uint8Array> {
+    // il pannello aspetta la risposta: sulla rete interna del server bastano pochi secondi
+    const r = await this.request('GET', '/api/importa-regia', undefined, undefined, 60_000)
+    return new Uint8Array(await r.arrayBuffer())
+  }
+
   async downloadBackup(name: string): Promise<Uint8Array> {
     const r = await this.request('GET', `/api/backup/${encodeURIComponent(name)}`, undefined, undefined, 5 * 60_000)
     return new Uint8Array(await r.arrayBuffer())

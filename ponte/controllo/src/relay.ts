@@ -44,6 +44,9 @@ export const EVENT_COMMANDS: Record<string, 'vedere' | 'comandare' | 'utenti'> =
   playlistRemove: 'comandare'
 }
 
+/** Comandi che un pannello non può mandare da sé. */
+const SOLO_SERVER = new Set<string>(['importaRegia', 'importaStato'])
+
 /** Comandi in attesa di risposta dalla regia, al massimo, per ogni pannello. */
 export const MAX_PENDING_PER_PANEL = 20
 /** Dimensione massima di un comando per la regia (JSON). */
@@ -161,7 +164,7 @@ export class Relay {
   }
 
   /** Manda un comando alla regia e chiama `done` con la risposta (o con l'errore dopo 10 secondi). */
-  private forward(cmd: RemoteCommand, by: string, panel: Peer | null, search: boolean, done: Pending['done']): void {
+  private forward(cmd: RemoteCommand, by: string, panel: Peer | null, search: boolean, done: Pending['done'], attesaMs = REPLY_TIMEOUT_MS): void {
     const id = `c${++this.seq}`
     this.pending.set(id, {
       panel,
@@ -170,19 +173,19 @@ export class Relay {
       timer: setTimeout(() => {
         this.pending.delete(id)
         done(false, undefined, 'la regia non ha risposto')
-      }, REPLY_TIMEOUT_MS)
+      }, attesaMs)
     })
     this.sendStudio({ t: 'cmd', id, cmd, by })
   }
 
   /** Comando alla regia dal server stesso (bot Telegram): niente pannello, la risposta arriva come promessa. */
-  command(cmd: RemoteCommand, by: string): Promise<unknown> {
+  command(cmd: RemoteCommand, by: string, attesaMs = REPLY_TIMEOUT_MS): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (!this.studio) return reject(new Error('regia scollegata dal ponte'))
       let mine = 0
       for (const p of this.pending.values()) if (p.panel === null) mine++
       if (mine >= MAX_PENDING_PER_PANEL) return reject(new Error('troppi comandi in attesa: riprova tra poco'))
-      this.forward(cmd, by, null, false, (ok, data, error) => (ok ? resolve(data) : reject(new Error(error || 'errore della regia'))))
+      this.forward(cmd, by, null, false, (ok, data, error) => (ok ? resolve(data) : reject(new Error(error || 'errore della regia'))), attesaMs)
     })
   }
 
@@ -266,6 +269,8 @@ export class Relay {
         }
         if (msg.t !== 'cmd' || typeof msg.cmd !== 'object' || msg.cmd === null) return
         // la ricerca e l'elenco degli eventi sono letture: le può fare anche chi non comanda
+        // questi li manda solo il server, dalle Impostazioni del server
+        if (SOLO_SERVER.has(msg.cmd.type)) return reply(false, 'comando non permesso')
         const need = msg.cmd.type === 'search' ? 'vedere' : (EVENT_COMMANDS[msg.cmd.type] ?? 'comandare')
         if (need === 'utenti' && !can(now, 'eventi')) return reply(false, 'non hai la funzione Modificare eventi e rotazioni')
         if (need === 'comandare' && !can(now, 'regia')) return reply(false, 'non hai la funzione Comandare la regia')

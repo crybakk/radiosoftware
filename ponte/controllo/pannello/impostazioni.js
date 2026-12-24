@@ -18,6 +18,7 @@ $('imp-close').addEventListener('click', () => {
 async function loadImp() {
   $('imp-msg').textContent = ''
   loadAgg()
+  loadDati()
   try {
     drawImp(await api('/api/impostazioni'))
   } catch (e) {
@@ -495,3 +496,134 @@ claudeCambia.addEventListener('click', () => {
     }, 'small primary')
   )
 })
+
+// Dati della regia di oggi da portare nel server standalone: qui si scaricano, là si caricano.
+let datiPoll = null
+
+async function loadDati() {
+  clearTimeout(datiPoll)
+  $('imp-dati-msg').textContent = ''
+  try {
+    drawDati(await api('/api/impostazioni/dati-regia'))
+  } catch {
+    $('imp-dati').hidden = true
+  }
+}
+
+function drawDati(r) {
+  $('imp-dati').hidden = false
+  $('imp-dati-titolo').textContent = r.standalone ? 'Porta qui i dati della regia di oggi' : 'Dati della regia per il server standalone'
+  if (r.standalone) drawDatiArrivo(r)
+  else drawDatiScarica(r)
+}
+
+function drawDatiScarica(r) {
+  const box = $('imp-dati-box')
+  box.replaceChildren(
+    el('p', 'hint', 'Serve solo se installi il server standalone: scarica un file con gli eventi, le playlist, le categorie e le correzioni dei brani. Qui non cambia niente. La musica non è nel file: va copiata a parte.')
+  )
+  if (!r.backup) {
+    box.append(el('p', null, 'Non c\'è ancora nessun backup della regia. Nella regia apri Collegamento, fai il backup e poi torna qui.'))
+    return
+  }
+  box.append(el('p', null, `I dati sono quelli dell'ultimo backup della regia: ${new Date(r.backup).toLocaleString('it-IT', { dateStyle: 'long', timeStyle: 'short' })}.`))
+  box.append(el('p', 'hint', 'Non dare il file ad altri: dentro ci sono anche le chiavi dei tuoi servizi, come quella della voce Google.'))
+  const scarica = button('Scarica i dati della regia', '', async () => {
+    scarica.disabled = true
+    $('imp-dati-msg').textContent = 'Preparo il file, ci vuole qualche secondo…'
+    try {
+      await api('/api/impostazioni/dati-regia', { method: 'POST' })
+      const a = el('a')
+      a.href = '/api/impostazioni/dati-regia/file'
+      a.download = ''
+      a.click()
+      $('imp-dati-msg').textContent = 'File scaricato. Ora apri il pannello del server standalone, vai in Impostazioni server e caricalo lì.'
+    } catch (e) {
+      $('imp-dati-msg').textContent = e.message
+    }
+    scarica.disabled = false
+  }, 'primary')
+  scarica.type = 'button'
+  box.append(scarica)
+}
+
+function drawDatiArrivo(r) {
+  const box = $('imp-dati-box')
+  box.replaceChildren()
+  const m = r.motore
+  if (m?.errore) box.append(el('p', 'banner error', m.errore))
+  if (m?.stato) {
+    const s = m.stato
+    box.append(el('p', 'pill ok', `✓ Dati portati qui il ${new Date(s.quando).toLocaleString('it-IT', { dateStyle: 'long', timeStyle: 'short' })}`))
+    box.append(el('p', null, `Eventi: ${s.eventi}. Playlist: ${s.playlist}. Brani riconosciuti su questo server: ${s.trovati} di ${s.brani}.`))
+    if (s.trovati < s.brani) {
+      box.append(el('p', 'hint', 'Per gli altri manca ancora il file: copia la musica nella cartella "musica" del server. Vengono riconosciuti da soli in qualche minuto, non serve rifare niente.'))
+    }
+    if (s.mancantiUsatiTotale) {
+      const d = el('details')
+      d.append(el('summary', null, `Brani usati da eventi o playlist che mancano ancora: ${s.mancantiUsatiTotale}`))
+      const ul = el('ul')
+      for (const n of s.mancantiUsati) ul.append(el('li', null, n))
+      if (s.mancantiUsatiTotale > s.mancantiUsati.length) ul.append(el('li', null, `e altri ${s.mancantiUsatiTotale - s.mancantiUsati.length}`))
+      d.append(ul)
+      box.append(d)
+    }
+    for (const a of s.avvisi) box.append(el('p', 'hint', `⚠ ${a}`))
+  }
+  if (r.motoreErrore) box.append(el('p', null, r.motoreErrore))
+  box.append(
+    el('p', 'hint', `Apri il pannello del server di oggi, vai in Impostazioni server e premi "Scarica i dati della regia". Poi carica qui quel file: arrivano eventi, playlist, categorie e correzioni dei brani.`)
+  )
+  const file = el('input')
+  file.type = 'file'
+  file.accept = '.db'
+  file.hidden = true
+  const zona = el('div', 'row')
+  const scegli = button(m?.stato ? 'Carica un altro file' : 'Carica il file della regia', '', () => file.click(), m?.stato ? 'small' : 'primary')
+  scegli.type = 'button'
+  scegli.disabled = !!r.motoreErrore
+  file.addEventListener('change', () => {
+    const f = file.files[0]
+    file.value = ''
+    if (!f) return
+    $('imp-dati-msg').textContent = ''
+    // sostituisce tutto: si conferma prima
+    const si = button('Sì, usa questi dati', '', () => caricaDati(f, zona, m?.stato?.quando), 'primary')
+    const no = button('Annulla', '', loadDati)
+    si.type = no.type = 'button'
+    zona.replaceChildren(
+      el('p', null, 'Gli eventi, le playlist e le impostazioni della musica fatti su questo server vengono sostituiti da quelli della regia. La musica si ferma per meno di un minuto e intanto suona la riserva. Continuo?'),
+      si,
+      no
+    )
+  })
+  zona.append(scegli)
+  box.append(file, zona)
+}
+
+async function caricaDati(f, zona, precedente) {
+  const msg = $('imp-dati-msg')
+  zona.replaceChildren()
+  msg.textContent = 'Carico il file: non chiudere questa pagina…'
+  try {
+    const res = await fetch('/api/impostazioni/dati-regia', { method: 'PUT', credentials: 'same-origin', body: f })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error || `errore ${res.status}`)
+  } catch (e) {
+    await loadDati()
+    msg.textContent = e.message
+    return
+  }
+  msg.textContent = 'File caricato. Il motore della musica riparte con i dati nuovi: qui sotto un minuto trovi com\'è andata.'
+  const prima = Date.now()
+  const guarda = async () => {
+    const r = await api('/api/impostazioni/dati-regia').catch(() => null)
+    const pronto = r?.motore && (r.motore.errore || (r.motore.stato && r.motore.stato.quando !== precedente))
+    if (pronto) {
+      msg.textContent = ''
+      drawDati(r)
+    } else if (Date.now() - prima < 5 * 60_000) datiPoll = setTimeout(guarda, 4000)
+    else msg.textContent = 'Il motore non è ancora ripartito: riapri questa pagina tra qualche minuto.'
+  }
+  datiPoll = setTimeout(guarda, 8000)
+}

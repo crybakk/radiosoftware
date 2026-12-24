@@ -1,6 +1,7 @@
 import { readdir, stat } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
 import { isUnder, type RadioDb, type ScannedFile } from './db'
+import type { FileServer } from './importaRegia'
 import type { LibraryFolder, TrackKind } from './types'
 import { CARTELLA_SCARTI } from './pulizia'
 
@@ -106,6 +107,8 @@ interface ScanCtx {
   ids: number[]
   caseInsensitive: boolean
   recentMs: number
+  /** Ritrovato almeno un brano arrivato con i dati della regia (server standalone). */
+  adottati?: boolean
   onProgress?: (p: ScanProgress) => void
 }
 
@@ -127,6 +130,8 @@ async function scanTree(folder: LibraryFolder, start: string, c: ScanCtx): Promi
         const old = db.findByPath(file, true)
         if (old && old.path !== file) db.renameTrackPath(old.id, file)
       }
+      // server standalone: un brano arrivato con i dati della regia ritrova qui il suo file
+      if (!db.fileState(file) && db.adottaImportato({ path: file, size: st.size, mtime: st.mtimeMs, kind: folder.kind })) c.adottati = true
       const prev = db.fileState(file)
       const unchanged = prev && prev.size === st.size && Math.abs(prev.mtime - st.mtimeMs) < 1
       const info = unchanged ? null : await readFileInfo(file, folder.kind)
@@ -149,6 +154,21 @@ async function scanTree(folder: LibraryFolder, start: string, c: ScanCtx): Promi
     }
     if (progress.seen % 50 === 0) c.onProgress?.({ ...progress })
   }
+}
+
+/**
+ * Server standalone, subito dopo aver portato i dati della regia: ritrova i brani tra i file già sul server prima che
+ * parta la musica, senza rileggerli uno per uno (quello lo fa poi il controllo della libreria).
+ */
+export async function ritrovaBrani(db: RadioDb): Promise<number> {
+  const files: FileServer[] = []
+  for (const folder of db.listFolders()) {
+    for await (const file of walk(resolve(folder.path), [])) {
+      const st = await stat(file).catch(() => null)
+      if (st) files.push({ path: file, size: st.size, mtime: st.mtimeMs, kind: folder.kind })
+    }
+  }
+  return db.adottaImportati(files)
 }
 
 /** La cartella c'è e si legge (una chiavetta USB staccata o un disco spento no). */
@@ -212,6 +232,7 @@ export async function scanLibrary(
     c.unreadable,
     lastId
   )
+  if (c.adottati) db.sistemaCartelleImport()
   progress.done = true
   onProgress?.({ ...progress })
   return { ...progress, ids: c.ids }
@@ -255,6 +276,7 @@ export async function scanFolder(
   else if (start === root) c.progress.offline = 1
   c.progress.errors += c.unreadable.length
   c.progress.disabled = db.disableMissing(c.seenPaths, [start], c.unreadable, lastId)
+  if (c.adottati) db.sistemaCartelleImport()
   c.progress.done = true
   onProgress?.({ ...c.progress })
   return { ...c.progress, ids: c.ids }
