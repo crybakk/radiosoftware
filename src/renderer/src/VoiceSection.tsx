@@ -132,12 +132,15 @@ export function VoiceSection({ draft, setDraft }: { draft: Settings; setDraft: (
             <optgroup label="Voci sul computer (senza internet)">{voices.filter((x) => !x.cloud).map(option)}</optgroup>
           </select>
         </label>
-        <label>
-          <span>
-            Nome della radio <em>· per {'{radio}'}</em>
-          </span>
-          <input value={draft.radioName} placeholder="es. Radio Attiva" onChange={(e) => setDraft({ ...draft, radioName: e.target.value })} />
-        </label>
+        {/* nel server standalone il nome è quello dato al server */}
+        {!window.radio.web && (
+          <label>
+            <span>
+              Nome della radio <em>· per {'{radio}'}</em>
+            </span>
+            <input value={draft.radioName} placeholder="es. Radio Attiva" onChange={(e) => setDraft({ ...draft, radioName: e.target.value })} />
+          </label>
+        )}
       </div>
       {cloud && (
         <>

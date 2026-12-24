@@ -45,7 +45,7 @@ export const EVENT_COMMANDS: Record<string, 'vedere' | 'comandare' | 'utenti'> =
 }
 
 /** Comandi che un pannello non può mandare da sé. */
-const SOLO_SERVER = new Set<string>(['importaRegia', 'importaStato'])
+const SOLO_SERVER = new Set<string>(['importaRegia', 'importaStato', 'salvaImpostazioni', 'rifaiCoda'])
 
 /** Comandi in attesa di risposta dalla regia, al massimo, per ogni pannello. */
 export const MAX_PENDING_PER_PANEL = 20

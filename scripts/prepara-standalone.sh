@@ -17,5 +17,8 @@ echo "$versione" > "$arrivo/ponte/VERSIONE"
 cp standalone/docker-compose.motore.yml "$arrivo/ponte/"
 cp -r standalone/motore "$arrivo/ponte/motore"
 cp -r out modelli "$arrivo/ponte/motore/"
+# pagina Musica del pannello: libreria, playlist, jingle, SIAE e backup senza regia (le schermate della regia per il browser)
+npx vite build --config src/renderer/vite.pannello.config.ts --outDir "$(realpath "$arrivo")/ponte/controllo/pannello/musica" --logLevel warn
+mv "$arrivo/ponte/controllo/pannello/musica/pannello.html" "$arrivo/ponte/controllo/pannello/musica/index.html"
 cp docs/GUIDA.md "$arrivo/docs/"
 cp -r docs/immagini "$arrivo/docs/"

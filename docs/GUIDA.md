@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 24/12/2026, i dati della regia di oggi si portano nel server standalone.
+**Ultimo aggiornamento:** 24/12/2026, il server standalone si usa tutto dal pannello, senza mai una regia.
 
 ## Indice
 
@@ -1476,21 +1476,40 @@ La radio di oggi (PC di regia + server) non cambia: lo standalone si installa in
    Dopo `unzip` la cartella è `radio-standalone-<versione>/ponte`. Installa con lo stesso comando del punto 5. La prima
    volta ci mette qualche minuto in più (circa 2 GB di spazio per il motore musicale).
 2. Apri il pannello e incolla la **chiave di attivazione**: la musica parte dopo.
-3. Copia i file audio nella VM, in tre cartelle: `/opt/radio-ponte/musica`, `/opt/radio-ponte/jingle` e
-   `/opt/radio-ponte/spot`. I brani nuovi si aggiungono da soli, senza riavviare.
+3. Nel pannello apri **☰** → **🎵 Musica** e carica le canzoni: scegli **Musica**, **Jingle** o **Spot**, premi
+   **Scegli i file da caricare** e prendine anche tanti insieme (massimo 300 MB a file). Dopo la prima canzone la musica
+   parte da sola. Se ne hai migliaia fai prima a copiarle nella VM, nelle cartelle `/opt/radio-ponte/musica`,
+   `/opt/radio-ponte/jingle` e `/opt/radio-ponte/spot`: si aggiungono da sole, senza riavviare.
 4. Sul router servono le stesse porte, tranne la UDP 9000 (non c'è la regia da collegare).
 
 Coda, eventi, rotazioni, utenti e dirette si comandano dal **pannello**. Le **rotazioni** si preparano con Claude: nel
 pannello **Eventi** → **Rotazioni con l'AI** premi **Esporta per Claude**, dai il file a Claude in chat e carica la
 sua risposta con **Importa piano**. Nello standalone non c'è l'AI locale.
 
-**Portare qui i dati della regia di oggi** (eventi, rotazioni, playlist, categorie e correzioni dei brani):
+**La pagina Musica** (**☰** → **🎵 Musica**, per chi ha la funzione Impostazioni del server) fa quello che nella radio
+con il PC si fa dalla regia:
+
+- **Libreria**: caricare i file, cercare e ascoltare i brani, correggere titolo, artista, genere e tipo con **Scheda**,
+  togliere brani;
+- **Playlist**: crearle, riordinarle, metterle in coda;
+- **Tasti jingle**: scegliere cosa suonano i 12 tasti jingle del pannello;
+- **Registro e SIAE**: i brani andati in onda e il report SIAE trimestrale da scaricare;
+- **Impostazioni**: ogni quanto tornano canzoni e cantanti, jingle, passaggi da DJ. Con **Mostra le cose avanzate**
+  compaiono anche notiziari, voce degli annunci, chiavi dei servizi e, in Libreria, dati dei brani, categorie e pulizia
+  (i titoli dubbi si fanno controllare a Claude con un file);
+- **Backup**: una copia al giorno si fa da sola; da qui se ne fa una subito o si torna a un giorno prima. Le copie non
+  contengono i file audio.
+
+Non serve mai una regia, neanche per cominciare. Solo se ne usavi già una e vuoi ritrovare quello che avevi preparato,
+puoi portare qui i suoi dati.
+
+**Portare qui i dati della regia di oggi** (facoltativo: eventi, rotazioni, playlist, categorie e correzioni dei brani):
 
 1. Apri il pannello del **server di oggi** → **☰** → **Impostazioni server** → **Dati della regia per il server
    standalone** e premi **Scarica i dati della regia**. I dati sono quelli dell'ultimo backup: se hai appena cambiato
    qualcosa, nella regia fai prima **Collegamento** → **Fai un backup adesso**.
-2. Apri il pannello del **server standalone** → **☰** → **Impostazioni server** → **Porta qui i dati della regia di
-   oggi**, premi **Carica il file della regia** e conferma. La musica si ferma per meno di un minuto (intanto suona la
+2. Apri il pannello del **server standalone** → **☰** → **Impostazioni server** → **Hai già una Radio
+   Regia? Porta qui i suoi dati**, premi **Carica il file della regia** e conferma. La musica si ferma per meno di un minuto (intanto suona la
    riserva) e riparte con i dati nuovi.
 3. Lo stesso riquadro dice quanti brani ha riconosciuto e cosa sistemare a mano, per esempio gli eventi con una replica.
 
@@ -1498,9 +1517,6 @@ La musica non è nel file: si copia a parte, prima o dopo, nelle cartelle che vu
 nome e dalla grandezza del file. La radio di oggi non cambia. Attenzione: gli eventi, le playlist e le impostazioni
 della musica già fatti nello standalone vengono **sostituiti**; il registro dei brani suonati invece resta il suo. Non
 dare il file ad altri: dentro ci sono anche le chiavi dei tuoi servizi, come quella della voce Google.
-
-Non si fa ancora dal pannello: schede e pulizia della libreria, caricamento di jingle e spot, report SIAE, notiziari e
-impostazioni della regia.
 
 ### Provare il server mentre AzuraCast è ancora acceso
 
@@ -1811,7 +1827,7 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 
 - Radio Esterna: registrazione della puntata che parte da sola all'orario del programma.
 - Mix DJ anche sul server (diretta autonoma e musica di emergenza) e dal pannello.
-- Server standalone: libreria, jingle e spot, report SIAE, notiziari e impostazioni dal pannello.
+- Server standalone: aggiungere una regia in un secondo momento, portandosi dietro tutto.
 - FluidStream, se un giorno servirà.
 
 ## 26. Modifiche alla guida
@@ -1888,3 +1904,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 23/12/2026 | Aggiornamento della regia: barra di avanzamento, scelta **Alla fine del brano** o **Subito**, avviso su Telegram |
 | 23/12/2026 | Server standalone: un programma a parte che manda la musica 24 ore su 24 senza PC, con le dirette esterne |
 | 24/12/2026 | Server standalone: eventi, playlist, categorie e correzioni dei brani si portano dalla regia di oggi con un file |
+| 24/12/2026 | Server standalone: pagina **Musica** nel pannello per caricare musica, jingle e spot e fare tutto senza una regia |

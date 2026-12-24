@@ -50,6 +50,7 @@
  * Porta interna 8091 (solo rete Docker): POST /internal/event da Liquidsoap, GET /internal/riserva
  * (brano a caso per la riserva del ponte).
  */
+import { filePagina, passaAlMotore, percorsoMotore } from './paginaMusica.ts'
 import { apiSchedule, azuracastPublic, isOldRadioPath, playlistText, sseMessage } from './paginePubblicheAzuracast.ts'
 import { creaCodice, indirizzoLocale } from './codiceCollegamento.ts'
 import { DjUsers } from './djUtenti.ts'
@@ -132,6 +133,9 @@ const num = (k: string, d: number): number => {
 }
 
 const TOKEN = env('CONTROLLO_TOKEN')
+/** Server standalone: la musica la fa il motore del server (standalone/), senza il PC della regia. */
+const STANDALONE = env('STANDALONE') === 'si'
+const MOTORE_WEB = env('MOTORE_WEB', 'http://motore:8099')
 const PUBLIC_PORT = num('CONTROLLO_PORTA', 9080)
 const INTERNAL_PORT = num('CONTROLLO_PORTA_INTERNA', 8091)
 const LIQUIDSOAP = env('LIQUIDSOAP_INTERNO', 'http://liquidsoap:8092')
@@ -166,7 +170,7 @@ setInterval(() => {
 const aggiornamento = new AggiornamentoServer({
   attuale: env('VERSIONE_SERVER'),
   // server standalone (standalone/docker-compose.motore.yml): si aggiorna con il suo pacchetto
-  standalone: env('STANDALONE') === 'si',
+  standalone: STANDALONE,
   cartellaRichieste: env('IMPOSTAZIONI_RICHIESTE', '/richieste'),
   // le novità da mostrare dopo l'aggiornamento stanno coi dati (la cartella delle richieste la usa lo script di root)
   fileNovita: join(DATA_DIR, 'novita-aggiornamento.json')
@@ -719,6 +723,12 @@ const rescan = (): void =>
     .catch((e: unknown) => console.error(`[autonoma] scansione: ${e instanceof Error ? e.message : String(e)}`))
 rescan()
 setInterval(rescan, 30 * 60_000)
+/** Canzoni caricate dalla pagina Musica: poco dopo l'ultima le conosce anche la musica di riserva. */
+let rescanPresto: ReturnType<typeof setTimeout> | null = null
+const rescanDopoCaricamento = (): void => {
+  if (rescanPresto) clearTimeout(rescanPresto)
+  rescanPresto = setTimeout(rescan, 10_000)
+}
 
 // ---------- programmi e puntate on demand ----------
 
@@ -1530,6 +1540,34 @@ async function serveStatic(res: ServerResponse, path: string): Promise<boolean> 
   return true
 }
 
+/** Pagina Musica del server standalone e le sue richieste al motore (paginaMusica.ts). */
+async function musica(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  const me = sessionUser(req)
+  const pagina = !url.pathname.startsWith('/api/')
+  if (!me && pagina && req.method === 'GET') {
+    res.writeHead(302, { Location: '/dashboard', 'Cache-Control': 'no-cache' })
+    return void res.end()
+  }
+  if (!me) return json(res, 401, { error: 'accesso richiesto' })
+  if (!can(me, 'impostazioni')) return json(res, 403, { error: 'non hai la funzione Impostazioni del server: chiedila a un amministratore' })
+  if (pagina) {
+    const f = req.method === 'GET' ? await filePagina(join(PANEL_DIR, 'musica'), url.pathname) : null
+    if (!f) return json(res, 404, { error: 'non trovato' })
+    res.writeHead(200, {
+      'Content-Type': f.tipo,
+      'Cache-Control': f.fisso ? 'private, max-age=31536000, immutable' : 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+    })
+    return void res.end(f.dati)
+  }
+  if (req.method !== 'GET' && !sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
+  const percorso = percorsoMotore(req.method ?? '', url.pathname)
+  if (!percorso) return json(res, 404, { error: 'non trovato' })
+  await passaAlMotore(req, res, { base: MOTORE_WEB, token: TOKEN, percorso: percorso + url.search })
+  if (percorso === '/carica' && res.statusCode === 200) rescanDopoCaricamento()
+}
+
 /** Guida d'uso: solo per chi è entrato nel pannello (gli altri tornano alla pagina di accesso). */
 async function serveGuide(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
   if (!sessionUser(req)) {
@@ -1590,7 +1628,7 @@ async function saveBackup(req: IncomingMessage): Promise<string> {
 // dati della regia di oggi da portare nel server standalone (scaricarli qui, caricarli là)
 const datiRegia = new DatiRegia({
   dataDir: DATA_DIR,
-  standalone: env('STANDALONE') === 'si',
+  standalone: STANDALONE,
   backups: listBackups,
   backupDir: BACKUP_DIR,
   comando: (cmd, by, attesaMs) => relay.command(cmd, by, attesaMs)
@@ -1703,6 +1741,8 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })
       return passaHttp(STEREOTOOL_WEB, req, res, (req.url ?? '/').split('#')[0])
     }
+    // server standalone: pagina Musica (libreria, playlist, jingle, SIAE, backup), stessa funzione del pannello
+    if (STANDALONE && (url.pathname.startsWith('/musica/') || url.pathname.startsWith('/api/motore/'))) return await musica(req, res, url)
     // flusso HLS (pubblico, come AzuraCast)
     if (await handleHls(req, res, url)) return
     if (req.method === 'GET' && (url.pathname === '/guida' || url.pathname.startsWith('/guida/'))) return await serveGuide(req, res, url.pathname)
@@ -1993,12 +2033,11 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       // dati della regia da portare nel server standalone
       if (url.pathname === '/api/impostazioni/dati-regia') {
         if (req.method === 'GET') return json(res, 200, await datiRegia.stato(), { 'Cache-Control': 'no-store' })
-        const standalone = env('STANDALONE') === 'si'
         // server di oggi: prepara la copia; standalone: carica il file
-        if (req.method !== (standalone ? 'PUT' : 'POST')) return json(res, 405, { error: 'metodo non permesso' })
+        if (req.method !== (STANDALONE ? 'PUT' : 'POST')) return json(res, 405, { error: 'metodo non permesso' })
         needSpace(DATA_DIR)
         try {
-          if (!standalone) return json(res, 200, await datiRegia.prepara())
+          if (!STANDALONE) return json(res, 200, await datiRegia.prepara())
           await datiRegia.porta((file) => receiveFile(req, file, MAX_BACKUP_BYTES, 'file troppo grande'), me.name)
         } catch (e) {
           if (e instanceof HttpError) throw e
@@ -2152,7 +2191,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
     if (url.pathname === '/api/io' || url.pathname === '/api/io/benvenuto' || url.pathname.startsWith('/api/utenti')) {
       const me = sessionUser(req)
       if (!me) return json(res, 401, { error: 'accesso richiesto' })
-      if (url.pathname === '/api/io') return json(res, 200, { user: me, benvenuto: users.isNew(me.name), station: env('NOME_RADIO', 'Radio') })
+      if (url.pathname === '/api/io') return json(res, 200, { user: me, benvenuto: users.isNew(me.name), station: env('NOME_RADIO', 'Radio'), standalone: STANDALONE })
       // benvenuto del primo accesso visto o saltato
       if (req.method === 'POST' && url.pathname === '/api/io/benvenuto') {
         if (!sameOrigin(req)) return json(res, 403, { error: 'origine non valida' })

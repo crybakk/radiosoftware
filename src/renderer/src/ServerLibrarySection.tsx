@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ServerSyncStatus, ServerTrackRow } from '../../main/serverSync'
 import type { PonteSettings } from '../../core/types'
-import { cleanError } from './ConnectionView'
+import { cleanError } from './errori'
 
 const api = window.radio
 /** "Conferma cancellazioni": c'è solo se la regia espone il comando (serverSyncConfirmRemove). */

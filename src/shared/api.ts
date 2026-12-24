@@ -99,6 +99,8 @@ export interface NovitaInstallate {
 }
 
 export interface RadioApi {
+  /** true nella pagina Musica del pannello (server standalone), dove non c'è il PC della regia. */
+  web?: boolean
   // libreria
   listFolders(): Promise<LibraryFolder[]>
   chooseAndAddFolder(kind: TrackKind): Promise<LibraryFolder[]>

@@ -47,6 +47,7 @@ import { controllaAttivazione } from './attivazione'
 import { Aggiornamenti } from './aggiornamenti'
 import { usaLibreriaDelServer } from '../core/serverLibrary'
 import { ritrovaBrani } from '../core/scanner'
+import { impostazioniDaPagina, impostazioniPerPagina, PORTA_MOTORE, serverMotore, voceDaPagina } from './serverMotore'
 import { adattaDati, importFallito, mettiDaParte, rispostaImport } from './importaDati'
 import { cartelleDaAggiungere, guardiano, impostazioniMotore, motivoFermo, motoreDaAmbiente } from './motore'
 import type { RemoteCommand, RemoteState } from '../core/remote'
@@ -61,6 +62,9 @@ if (process.env.RADIO_DATA_DIR) app.setPath('userData', process.env.RADIO_DATA_D
 /** Motore musicale del server standalone (null = regia normale con la sua finestra), vedi motore.ts. */
 const motore = motoreDaAmbiente(process.env)
 if (motore) app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
+/** Con quante canzoni caricate dal pannello si rifà la coda automatica (libreria che sta nascendo). */
+const RIFAI_CODA = new Set([2, 4, 8, 16, 32])
 
 /** Errore che ferma l'avvio: una finestra nella regia, una riga nel registro del contenitore nel motore. */
 function erroreAvvio(titolo: string, testo: string): void {
@@ -224,7 +228,7 @@ if (primary) app.whenReady().then(async () => {
     onChange: (text) => library.setVoiceTuning(text),
     log: (riga) => log(riga)
   })
-  library.setVoiceTuning(voiceTuning.text())
+  if (!motore) library.setVoiceTuning(voiceTuning.text())
   // nel motore del server niente affinamento notturno: è un lavoro pesante per un'AI locale
   if (!motore) voiceTuning.start()
   app.on('will-quit', () => voiceTuning.stop())
@@ -548,7 +552,10 @@ if (primary) app.whenReady().then(async () => {
   })
 
   const fromRegia = (e: Electron.IpcMainEvent): boolean => paginaRegia(e.senderFrame?.url ?? '', RENDERER_FILE, DEV_URL)
+  /** Le stesse funzioni, per la pagina Musica del server standalone (quali può usare: serverMotore.ts). */
+  const funzioni = new Map<string, (...args: never[]) => unknown>()
   const handle = <A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void => {
+    funzioni.set(channel, fn as (...args: never[]) => unknown)
     ipcMain.handle(channel, (e, ...args) => {
       // solo la pagina della regia può chiamare le funzioni del programma
       if (!paginaRegia(e.senderFrame?.url ?? '', RENDERER_FILE, DEV_URL)) throw new Error('richiesta non permessa')
@@ -622,20 +629,32 @@ if (primary) app.whenReady().then(async () => {
   })
   handle('aiTitoliStop', () => aiTitoli.stop())
   /** File con i titoli ancora da giudicare, per Claude in chat (una parte alla volta). */
-  handle('titoliExport', async () => {
+  const titoliPerClaude = (): { nome: string; testo: string; brani: number; restanti: number } => {
     if (aiTitoli.status().running) throw new Error("l'AI della regia sta già analizzando i titoli: fermala prima di esportare")
     const tracks = db.pendingAiTitoli(TITOLI_PER_FILE)
     if (!tracks.length) throw new Error('tutti i titoli sono già stati controllati')
     const st = db.aiTitoliStats()
     const restanti = Math.max(0, st.total - st.done - tracks.length)
+    return { nome: `titoli-per-claude_${localDay(new Date())}_da-${tracks[0].id}.md`, testo: exportTitoliPerClaude(tracks, restanti), brani: tracks.length, restanti }
+  }
+  const titoliDaClaude = (testo: string): { segnalati: number; parteCompleta: boolean; restanti: number } => {
+    const r = leggiRispostaClaude(testo.slice(0, 5_000_000))
+    const segnalati = db.salvaRispostaClaude(r.parte, r.segnalati)
+    const st = db.aiTitoliStats()
+    return { segnalati, parteCompleta: !!r.parte, restanti: Math.max(0, st.total - st.done) }
+  }
+  handle('titoliExportText', () => titoliPerClaude())
+  handle('titoliImportText', (testo: string) => titoliDaClaude(String(testo ?? '')))
+  handle('titoliExport', async () => {
+    const t = titoliPerClaude()
     const res = await dialog.showSaveDialog(win!, {
       title: 'Esporta i titoli per Claude',
-      defaultPath: `titoli-per-claude_${localDay(new Date())}_da-${tracks[0].id}.md`,
+      defaultPath: t.nome,
       filters: [{ name: 'Testo Markdown', extensions: ['md'] }]
     })
     if (res.canceled || !res.filePath) return null
-    writeFileSync(res.filePath, exportTitoliPerClaude(tracks, restanti), 'utf8')
-    return { file: res.filePath, brani: tracks.length, restanti }
+    writeFileSync(res.filePath, t.testo, 'utf8')
+    return { file: res.filePath, brani: t.brani, restanti: t.restanti }
   })
   /** La risposta di Claude: i brani segnalati vanno in "Da controllare", gli altri della parte sono a posto. */
   handle('titoliImport', async () => {
@@ -646,10 +665,7 @@ if (primary) app.whenReady().then(async () => {
     })
     const file = res.canceled ? null : res.filePaths[0]
     if (!file) return null
-    const r = leggiRispostaClaude(readFileSync(file, 'utf8').slice(0, 5_000_000))
-    const segnalati = db.salvaRispostaClaude(r.parte, r.segnalati)
-    const st = db.aiTitoliStats()
-    return { segnalati, parteCompleta: !!r.parte, restanti: Math.max(0, st.total - st.done) }
+    return titoliDaClaude(readFileSync(file, 'utf8'))
   })
   handle('toltiDallaLibreria', (text: string) => db.toltiDallaLibreria(String(text ?? '')))
 
@@ -778,21 +794,27 @@ if (primary) app.whenReady().then(async () => {
       }
     })
   })
+  // «to» è la mezzanotte (esclusa) del giorno dopo l'ultimo scelto
+  const logCsv = (from: string, to: string): { nome: string; testo: string } => ({
+    nome: `registro_${localDay(new Date(from))}_${localDay(new Date(new Date(to).getTime() - 1))}.csv`,
+    testo: logToCsv(db.listLog(new Date(from), new Date(to)))
+  })
+  handle('logCsvText', (from: string, to: string) => logCsv(from, to))
   handle('exportLogCsv', async (from: string, to: string) => {
-    const entries = db.listLog(new Date(from), new Date(to))
+    const csv = logCsv(from, to)
     const res = await dialog.showSaveDialog(win!, {
       title: 'Esporta registro di trasmissione',
-      // «to» è la mezzanotte (esclusa) del giorno dopo l'ultimo scelto
-      defaultPath: `registro_${localDay(new Date(from))}_${localDay(new Date(new Date(to).getTime() - 1))}.csv`,
+      defaultPath: csv.nome,
       filters: [{ name: 'CSV', extensions: ['csv'] }]
     })
     if (res.canceled || !res.filePath) return null
-    writeFileSync(res.filePath, logToCsv(entries), 'utf8')
+    writeFileSync(res.filePath, csv.testo, 'utf8')
     return res.filePath
   })
 
   // report SIAE e completamento dati
   handle('siaeReport', (year: number, q: number) => siaeReport(year, q))
+  handle('siaeCsvText', async (year: number, q: number) => ({ nome: `SIAE_${year}_T${q}.csv`, testo: siaeCsv((await siaeReport(year, q)).rows) }))
   handle('exportSiaeCsv', async (year: number, q: number) => {
     const { rows } = await siaeReport(year, q)
     const res = await dialog.showSaveDialog(win!, {
@@ -936,6 +958,8 @@ if (primary) app.whenReady().then(async () => {
   handle('ponteTestNotification', () => ponte.testNotification())
   handle('ponteRestore', async (name: string) => {
     await ponte.prepareRestore(name)
+    // nel server ci pensa Docker a riaprirlo (il tempo di rispondere al pannello)
+    if (motore) return void setTimeout(() => app.quit(), 1500)
     app.relaunch()
     app.quit()
   })
@@ -1047,6 +1071,41 @@ if (primary) app.whenReady().then(async () => {
       },
       stato: () => rispostaImport(db, app.getPath('userData'))
     }
+    // pagina Musica del pannello: qui la regia non c'è, si fa tutto da lì
+    const cartelle = motore.cartelle.map((c) => c.path)
+    const chiama = async (nome: string, args: unknown[]): Promise<unknown> => (funzioni.get(nome) as (...a: unknown[]) => unknown)(...args)
+    serverMotore({
+      token: motore.token,
+      cartelle: motore.cartelle,
+      percorsoMedia,
+      servi: serveFile,
+      arrivato: async (dir) => {
+        await library.scanFolder(dir)
+        // radio appena nata: la coda si è riempita ripetendo le prime canzoni, si rifà ora che ce ne sono di più
+        if (dir.startsWith(motore.cartelle[0].path) && RIFAI_CODA.has(library.status().byKind.music ?? 0)) await ponte.runInUi({ type: 'rifaiCoda' }, 'pannello').catch(() => undefined)
+      },
+      log,
+      esegui: async (nome, args) => {
+        switch (nome) {
+          case 'getSettings':
+            return impostazioniPerPagina(db.getSettings())
+          case 'saveSettings':
+            // passa dalla messa in onda, che usa subito i valori nuovi
+            await ponte.runInUi({ type: 'salvaImpostazioni', patch: impostazioniDaPagina(args[0], db.getSettings(), cartelle) }, 'pannello')
+            return impostazioniPerPagina(db.getSettings())
+          case 'voiceTest':
+            return chiama(nome, [args[0], args[1] ? voceDaPagina(args[1] as VoiceSettings, db.getSettings().voice) : undefined, args[2]])
+          case 'ponteStatus':
+            return { ...ponte.getStatus(), esterna: null }
+          case 'accoda':
+            return ponte.runInUi({ type: 'enqueue', trackId: Number(args[0]), where: args[1] === 'next' ? 'next' : 'end' }, 'pannello')
+          default:
+            return chiama(nome, args)
+        }
+      }
+    })
+      .on('error', (e) => log(`pagina Musica del pannello non disponibile: ${e.message}`))
+      .listen(PORTA_MOTORE)
   }
   ponte.onStatus((s) => win?.webContents.send('ponteStatus', s))
 
