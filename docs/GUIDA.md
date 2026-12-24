@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 24/12/2026, il server standalone si usa tutto dal pannello, senza mai una regia.
+**Ultimo aggiornamento:** 24/12/2026, a un server standalone si può aggiungere una regia in un secondo momento.
 
 ## Indice
 
@@ -1518,6 +1518,26 @@ nome e dalla grandezza del file. La radio di oggi non cambia. Attenzione: gli ev
 della musica già fatti nello standalone vengono **sostituiti**; il registro dei brani suonati invece resta il suo. Non
 dare il file ad altri: dentro ci sono anche le chiavi dei tuoi servizi, come quella della voce Google.
 
+**Aggiungere una regia più avanti.** Lo standalone può diventare una radio con il PC di regia, senza ricominciare:
+eventi, rotazioni, playlist, categorie, correzioni, tasti jingle, registro SIAE e musica passano alla regia.
+
+1. Installa Radio Regia sul PC, ma non collegarla ancora.
+2. Pannello → **☰** → **Impostazioni server** → **Aggiungi una regia su PC** → **Aggiungi una regia** → **Sì**. Il
+   server mette al sicuro i dati e passa in pochi secondi. Da questo momento, e ogni volta che il PC è spento, suona la
+   musica di riserva: canzoni a caso, senza eventi né annunci.
+3. Sul router apri anche la porta **UDP 9000** verso il server.
+4. Nella stessa pagina premi **Mostra il codice per la regia** e incollalo nella regia.
+5. La regia chiede se prendere i dati del server: premi **Porta tutto qui**. Gli eventi e le playlist fatti su quel PC
+   vengono **sostituiti**; il collegamento, le schede audio e le cartelle della musica del PC restano. La regia si riavvia.
+6. Jingle e spot arrivano subito. La musica scende di notte, entro il limite di MB al giorno; con **Scarica adesso** non
+   aspetta la notte. Se le canzoni sono tante, copiale con un disco USB nella cartella della musica della regia: le
+   riconosce da sola e non le riscarica.
+7. Quando è arrivata un po' di musica premi **Passa ad AUTOMATICO**.
+
+**Tornare indietro.** Chiudi la regia, poi nella stessa pagina premi **Torna alla musica dal server** (può volerci
+qualche minuto). Il server riparte con gli eventi e le playlist che aveva prima. Per portargli quelli nuovi della regia,
+prima di tornare premi **Scarica i dati della regia** e tieni il file: poi lo carichi nella stessa pagina.
+
 ### Provare il server mentre AzuraCast è ancora acceso
 
 Le porte 80, 443 e 8000 del router possono andare a una sola macchina. Per provare senza spegnere AzuraCast:
@@ -1827,7 +1847,6 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 
 - Radio Esterna: registrazione della puntata che parte da sola all'orario del programma.
 - Mix DJ anche sul server (diretta autonoma e musica di emergenza) e dal pannello.
-- Server standalone: aggiungere una regia in un secondo momento, portandosi dietro tutto.
 - FluidStream, se un giorno servirà.
 
 ## 26. Modifiche alla guida
@@ -1905,3 +1924,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 23/12/2026 | Server standalone: un programma a parte che manda la musica 24 ore su 24 senza PC, con le dirette esterne |
 | 24/12/2026 | Server standalone: eventi, playlist, categorie e correzioni dei brani si portano dalla regia di oggi con un file |
 | 24/12/2026 | Server standalone: pagina **Musica** nel pannello per caricare musica, jingle e spot e fare tutto senza una regia |
+| 24/12/2026 | Server standalone: si può aggiungere una regia su PC in un secondo momento, portandosi dietro tutto, e tornare indietro |

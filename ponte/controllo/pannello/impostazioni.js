@@ -19,6 +19,7 @@ async function loadImp() {
   $('imp-msg').textContent = ''
   loadAgg()
   loadDati()
+  loadModalita()
   try {
     drawImp(await api('/api/impostazioni'))
   } catch (e) {
@@ -626,4 +627,77 @@ async function caricaDati(f, zona, precedente) {
     else msg.textContent = 'Il motore non è ancora ripartito: riapri questa pagina tra qualche minuto.'
   }
   datiPoll = setTimeout(guarda, 8000)
+}
+
+// Server standalone: aggiungere una regia su PC in un secondo momento, o tornare alla musica fatta dal server.
+async function loadModalita() {
+  $('imp-modalita-msg').textContent = ''
+  let r = { modalita: null }
+  try {
+    r = await api('/api/impostazioni/modalita')
+  } catch {
+    // server che riparte: la scheda resta nascosta
+  }
+  // con la musica fatta dal server il codice della regia non serve: collegarne una adesso farebbe litigare le due
+  $('imp-regia').hidden = r.modalita === 'standalone'
+  $('imp-modalita').hidden = !r.modalita
+  if (r.modalita) drawModalita(r)
+}
+
+function drawModalita(r) {
+  const box = $('imp-modalita-box')
+  const cambia = (a, domanda, si) => {
+    const chiedi = button(a === 'regia' ? 'Aggiungi una regia' : 'Torna alla musica dal server', '', () => {
+      const ok = button(si, '', () => passaModalita(a, box), 'primary')
+      const no = button('No, lascia stare', '', loadModalita)
+      ok.type = no.type = 'button'
+      box.replaceChildren(el('p', null, domanda), ok, no)
+    })
+    chiedi.type = 'button'
+    return chiedi
+  }
+  if (r.modalita === 'standalone') {
+    $('imp-modalita-titolo').textContent = 'Aggiungi una regia su PC'
+    box.replaceChildren(
+      el('p', 'hint', 'Adesso la musica la fa questo server da solo. Se un giorno vuoi un PC con Radio Regia (per esempio in uno studio), passi da qui: eventi, rotazioni, playlist, categorie, registro SIAE e musica passano alla regia. Si può sempre tornare indietro.'),
+      el('p', 'hint', 'Prima installa Radio Regia sul PC, così la musica di riserva suona solo per poco.'),
+      cambia('regia', 'Da adesso la musica la farà la regia sul PC. Finché non la colleghi, e ogni volta che il PC è spento, il server manda la musica di riserva: canzoni a caso, senza eventi né annunci. Vado avanti?', 'Sì, aggiungi la regia')
+    )
+    return
+  }
+  $('imp-modalita-titolo').textContent = 'La musica la fa la regia sul PC'
+  const passi = el('ol')
+  for (const t of [
+    'Sul router apri anche la porta UDP 9000 verso questo server.',
+    'Qui sotto premi "Mostra il codice per la regia", copialo e incollalo in Radio Regia sul PC.',
+    'La regia ti propone di prendere i dati di questo server: premi "Porta tutto qui".',
+    'Quando è arrivata un po\' di musica premi "Passa ad AUTOMATICO" nella regia: da lì la musica in onda è la sua.'
+  ]) passi.append(el('li', null, t))
+  box.replaceChildren(
+    ...(r.daPrendere ? [passi] : [el('p', 'pill ok', '✓ La regia ha preso i dati di questo server')]),
+    el('p', 'hint', 'Se la regia non ti serve più, il server può tornare a fare la musica da solo. Riparte dai dati che aveva prima. Se vuoi portargli quelli nuovi della regia, prima di tornare premi "Scarica i dati della regia" qui sotto e tieni il file: poi lo carichi nella stessa pagina.'),
+    cambia('standalone', 'Prima chiudi Radio Regia sul PC. La musica torna a farla questo server da solo, con gli eventi e le playlist che aveva prima di aggiungere la regia. Vado avanti?', 'Sì, torna alla musica dal server')
+  )
+}
+
+async function passaModalita(a, box) {
+  box.replaceChildren(el('p', null, a === 'regia' ? 'Metto al sicuro i dati e spengo la musica del server…' : 'Riaccendo la musica del server…'))
+  try {
+    await api('/api/impostazioni/modalita', { method: 'POST', body: JSON.stringify({ modalita: a }) })
+  } catch (e) {
+    await loadModalita()
+    $('imp-modalita-msg').textContent = e.message
+    return
+  }
+  // il server riparte: si aspetta che risponda nella modalità nuova
+  // (per riaccendere il motore può volerci qualche minuto: si rifà con la versione di adesso)
+  for (let i = 0; i < 200; i++) {
+    await new Promise((ok) => setTimeout(ok, 3000))
+    try {
+      if ((await api('/api/impostazioni/modalita')).modalita === a) return location.reload()
+    } catch {
+      // sta ripartendo
+    }
+  }
+  box.replaceChildren(el('p', 'banner error', 'Il server non ha ancora finito. Ricarica la pagina tra qualche minuto; se non cambia niente rilancia installa-server.sh sul server.'))
 }

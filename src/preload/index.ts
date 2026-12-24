@@ -176,6 +176,8 @@ const api: RadioApi = {
     return () => ipcRenderer.removeListener('registrazioneStato', listener)
   },
   restoredFrom: call('restoredFrom'),
+  standaloneStato: call('standaloneStato'),
+  standalonePrendi: call('standalonePrendi'),
   restoredEventsOff: call('restoredEventsOff'),
   serverSyncStatus: call('serverSyncStatus'),
   serverSyncList: call('serverSyncList'),

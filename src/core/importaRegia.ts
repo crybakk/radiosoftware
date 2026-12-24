@@ -6,6 +6,9 @@
  * I brani del PC diventano "da ritrovare": restano nel database (eventi e playlist li conoscono per numero) ma non
  * vanno in onda. Appena sul server c'è lo stesso file, in qualunque cartella, il brano prende il percorso nuovo e
  * tiene categorie, correzioni e analisi. Funziona sia se la musica è già sul server sia se la si copia dopo.
+ *
+ * Lo stesso vale al contrario, quando a uno standalone si aggiunge una regia: i dati del server arrivano sul PC e i
+ * percorsi da ritrovare sono quelli del server (/musica/…).
  */
 import type { DatabaseSync } from 'node:sqlite'
 import { occurrencesOnDay } from './events'
@@ -66,8 +69,9 @@ export const importDaFare = (db: DatabaseSync): boolean => esisteTabella(db, 'im
 /**
  * Adatta al server il database appena arrivato dalla regia: cartelle del server, brani del PC da ritrovare, registro
  * dei brani suonati di questo server (`vecchioDb`, quello di prima) al posto di quello della regia.
+ * `unisciRegistri`: si tengono tutti e due (sul PC che prende il posto dello standalone il report SIAE li vuole entrambi).
  */
-export function preparaImport(db: DatabaseSync, cartelleServer: string[], vecchioDb: string | null, adesso: Date): void {
+export function preparaImport(db: DatabaseSync, cartelleServer: string[], vecchioDb: string | null, adesso: Date, unisciRegistri = false): void {
   const server = cartelleServer.map(pezzi)
   const delServer = (p: string): boolean => p.startsWith('/') && server.some((d) => sotto(pezzi(p), d))
   if (vecchioDb) db.prepare('ATTACH DATABASE ? AS prima').run(vecchioDb)
@@ -98,7 +102,7 @@ export function preparaImport(db: DatabaseSync, cartelleServer: string[], vecchi
         nascondi.run(Number(r.id))
       }
       // il registro (SIAE) è quello di questo server: i brani suonati dalla regia restano nella regia
-      db.exec('DELETE FROM play_log')
+      if (!unisciRegistri) db.exec('DELETE FROM play_log')
       if (vecchioDb) {
         const colonne = (schema: string): string[] => (db.prepare(`PRAGMA ${schema}.table_info(play_log)`).all() as Row[]).map((r) => String(r.name))
         const prima = colonne('prima')
@@ -136,14 +140,19 @@ export function adotta(db: DatabaseSync, f: FileServer, soloUguali = false): num
     if (!scelto || Number(uguale) - Number(scelto.uguale) > 0 || (uguale === scelto.uguale && coda > scelto.coda)) scelto = { id: Number(c.id), uguale, coda }
   }
   if (!scelto) return null
+  assegna(db, scelto.id, f, scelto.uguale)
+  return scelto.id
+}
+
+/** Il brano ritrovato prende il percorso di questo file (`uguale` = è proprio lo stesso: le analisi restano buone). */
+export function assegna(db: DatabaseSync, id: number, f: FileServer, uguale: boolean): void {
   // jingle e spot copiati insieme alla musica restano jingle e spot (se no andrebbero in rotazione come canzoni)
   db.prepare(
     `UPDATE tracks SET path = ?, orig_path = '', enabled = CASE WHEN missing = 1 THEN 1 ELSE enabled END, missing = 0,
        kind_manual = CASE WHEN ? = 'music' AND kind <> 'music' THEN 1 ELSE kind_manual END WHERE id = ?`
-  ).run(f.path, f.kind, scelto.id)
-  if (scelto.uguale) db.prepare('UPDATE tracks SET file_size = ?, file_mtime = ? WHERE id = ?').run(f.size, f.mtime, scelto.id)
-  db.prepare('UPDATE import_brani SET trovato = 1 WHERE track_id = ?').run(scelto.id)
-  return scelto.id
+  ).run(f.path, f.kind, id)
+  if (uguale) db.prepare('UPDATE tracks SET file_size = ?, file_mtime = ? WHERE id = ?').run(f.size, f.mtime, id)
+  db.prepare('UPDATE import_brani SET trovato = 1 WHERE track_id = ?').run(id)
 }
 
 /** Tutti i file del server insieme: prima quelli identici, poi quelli cambiati, così nessuno ruba il posto a un altro. */
@@ -185,6 +194,12 @@ export function sistemaCartelleEventi(db: DatabaseSync, cartelleServer: string[]
   let cambiati = 0
   const info = db.prepare('SELECT cartelle FROM import_info').get() as Row | undefined
   const radici = new Set((JSON.parse(String(info?.cartelle ?? '[]')) as string[]).map((c) => pezzi(c).join('/')))
+  /** Cartella di dove stavano prima i dati (del PC, o del server quando si aggiunge una regia). */
+  const altrove = (p: string): boolean => {
+    const dir = [...pezzi(p), '']
+    if (cartelleServer.some((c) => sotto(dir, pezzi(c)))) return false
+    return eDelPc(p) || [...radici].some((r) => sotto(dir, r.split('/')))
+  }
   let trovati: { vecchio: string[]; path: string }[] | null = null
   const nuova = (cartella: string): string | null => {
     trovati ??= (
@@ -203,7 +218,8 @@ export function sistemaCartelleEventi(db: DatabaseSync, cartelleServer: string[]
       }
       const resto = t.vecchio.length - dir.length
       if (codaComune(pezzi(t.path), t.vecchio) < resto) continue
-      const c = t.path.split('/').slice(0, -resto).join('/')
+      const sep = t.path.includes('\\') ? '\\' : '/'
+      const c = t.path.split(sep).slice(0, -resto).join(sep)
       if (pezzi(c).at(-1) === dir.at(-1)) voti.set(c, (voti.get(c) ?? 0) + 1)
     }
     return [...voti].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
@@ -212,7 +228,7 @@ export function sistemaCartelleEventi(db: DatabaseSync, cartelleServer: string[]
     const azioni = leggiAzioni(r.actions)
     let toccato = false
     for (const a of azioni) {
-      if (a.type !== 'random' || !eDelPc(String(a.folder ?? ''))) continue
+      if (a.type !== 'random' || !altrove(String(a.folder ?? ''))) continue
       const c = nuova(a.folder)
       if (!c) continue
       a.folder = c

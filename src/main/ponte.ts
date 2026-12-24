@@ -58,11 +58,19 @@ export function applyPendingRestore(dataDir: string): string | null {
   if (existsSync(current)) {
     // le ultime scritture stanno ancora nel file -wal: aprendo e chiudendo entrano nel database messo da parte
     try {
-      new DatabaseSync(current).close()
+      const db = new DatabaseSync(current)
+      try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      } finally {
+        db.close()
+      }
     } catch {
       // database rovinato: si tiene da parte com'è
     }
     renameSync(current, kept)
+    // se un altro programma lo teneva aperto (la regia di prima che si sta ancora chiudendo) il -wal è ancora pieno:
+    // va con il suo database, altrimenti si perderebbero le ultime scritture
+    if (existsSync(`${current}-wal`)) renameSync(`${current}-wal`, `${kept}-wal`)
   }
   for (const ext of ['-wal', '-shm']) rmSync(current + ext, { force: true })
   renameSync(pending, current)

@@ -2,11 +2,12 @@
  * Server standalone: i dati della regia di oggi (eventi, playlist, categorie) arrivano dal pannello, il motore li
  * mette al posto dei suoi e si riavvia. Come si adattano al server è in core/importaRegia.ts.
  */
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { RadioDb, sanitizeRestoredFile } from '../core/db'
 import type { StatoImport } from '../core/importaRegia'
+import type { Settings, TrackKind } from '../core/types'
 import { RESTORE_FILE } from './ponte'
 
 /** Perché l'ultima volta non è andata (lo mostra il pannello). */
@@ -75,10 +76,10 @@ function databaseDiPrima(dataDir: string): string | null {
  * All'avvio, col database della regia già al suo posto: percorsi, registro e cartelle di questo server.
  * Se non riesce rimette il database di prima e restituisce false: il motore deve ripartire.
  */
-export function adattaDati(db: RadioDb, dataDir: string, cartelle: { path: string }[]): boolean {
+export function adattaDati(db: RadioDb, dataDir: string, cartelle: { path: string }[], unisciRegistri = false): boolean {
   const prima = databaseDiPrima(dataDir)
   try {
-    db.preparaImport(prima, cartelle)
+    db.preparaImport(prima, cartelle, new Date(), unisciRegistri)
     return true
   } catch (e) {
     console.error('[motore] dati della regia non adattati:', e)
@@ -89,6 +90,42 @@ export function adattaDati(db: RadioDb, dataDir: string, cartelle: { path: strin
     importFallito(dataDir)
     return false
   }
+}
+
+/** Impostazioni che appartengono a questo PC: i dati dello standalone non le cambiano. */
+const DEL_PC = ['ponte', 'outputDeviceId', 'previewDeviceId', 'cartellaRegistrazioni', 'testoGrande', 'mostraAvanzate', 'playoutMode'] as const
+
+/**
+ * Regia aggiunta a un server standalone, primo avvio con i dati del server: cartelle, collegamento e schede audio restano
+ * quelli di questo PC. Senza cartelle della musica se ne crea una (`base`), dove arriveranno i brani dal server.
+ * false = non riuscito, è tornato tutto com'era.
+ */
+export function adattaAlPc(db: RadioDb, dataDir: string, base: string): boolean {
+  const prima = databaseDiPrima(dataDir)
+  let cartelle: { path: string; kind: TrackKind }[] = []
+  let mie: Partial<Settings> = {}
+  if (prima) {
+    const vecchio = new RadioDb(prima)
+    try {
+      cartelle = vecchio.listFolders()
+      const s = vecchio.getSettings()
+      mie = Object.fromEntries(DEL_PC.map((k) => [k, s[k]]))
+    } finally {
+      vecchio.close()
+    }
+  }
+  for (const [kind, nome] of [['music', 'Musica'], ['jingle', 'Jingle'], ['spot', 'Spot']] as const) {
+    if (cartelle.some((c) => c.kind === kind)) continue
+    const path = join(base, nome)
+    mkdirSync(path, { recursive: true })
+    cartelle.push({ path, kind })
+  }
+  if (!adattaDati(db, dataDir, cartelle, true)) return false
+  for (const c of cartelle) db.addFolder(c.path, c.kind)
+  const s = { ...db.getSettings(), ...mie }
+  // i brani scendono dal server con l'invio della libreria
+  db.saveSettings({ ...mie, benvenutoFatto: true, ponte: { ...s.ponte, librarySync: true } })
+  return true
 }
 
 export function rispostaImport(db: RadioDb, dataDir: string): RispostaImport {

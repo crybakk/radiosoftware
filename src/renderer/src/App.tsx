@@ -5,6 +5,7 @@ import { EventsView } from './EventsView'
 import { ProgramsView } from './ProgramsView'
 import { GuideView } from './GuideView'
 import { hhmmss, mmss } from './format'
+import { cleanError } from './errori'
 import { LibraryView } from './LibraryView'
 import { LogView } from './LogView'
 import { OnAirView } from './OnAirView'
@@ -177,6 +178,7 @@ function Regia() {
       </header>
       {radio.audioError && <div className="banner error">{radio.audioError}</div>}
       <RestoredBanner />
+      <StandaloneBanner />
       <NovitaBanner />
       <UpdateBanner radio={radio} />
       {radio.snapshot.lastError && <div className="banner warn">{radio.snapshot.lastError}</div>}
@@ -410,6 +412,56 @@ function UpdateBanner({ radio }: { radio: Radio }) {
         </div>
       )}
     </>
+  )
+}
+
+/** Server che era uno standalone: si offre di portare qui i suoi dati, poi si dice quanta musica manca. */
+function StandaloneBanner() {
+  const conferma = useConferma()
+  const [st, setSt] = useState<Awaited<ReturnType<typeof window.radio.standaloneStato>> | null>(null)
+  const [dopo, setDopo] = useState(false)
+  const [lavoro, setLavoro] = useState('')
+  useEffect(() => {
+    const leggi = (): void => void window.radio.standaloneStato().then(setSt, () => undefined)
+    leggi()
+    const t = setInterval(leggi, 30_000)
+    return () => clearInterval(t)
+  }, [])
+  if (!st || dopo || (!st.offerta && !st.mancano)) return null
+  const prendi = async (): Promise<void> => {
+    const ok = await conferma({
+      titolo: 'Portare qui i dati del server?',
+      testo:
+        'Gli eventi, le rotazioni, le playlist e le impostazioni della musica fatti su questo PC vengono sostituiti da quelli del server. La regia si riavvia da sola. La musica del server arriva dopo, un po\' alla volta.',
+      si: 'Sì, porta tutto qui'
+    })
+    if (!ok) return
+    setLavoro('Prendo i dati dal server, poi la regia si riavvia…')
+    await window.radio.standalonePrendi().catch((e: unknown) => setLavoro(`Non riuscito: ${cleanError(e)}`))
+  }
+  const adesso = async (): Promise<void> => {
+    setLavoro('Scarico la musica dal server…')
+    await window.radio.serverSyncNow().then(
+      () => setLavoro(''),
+      (e: unknown) => setLavoro(`Non riuscito: ${cleanError(e)}`)
+    )
+  }
+  return (
+    <div className="banner warn">
+      {st.offerta
+        ? `Questo server finora faceva la musica da solo. Vuoi portare qui i suoi eventi, le rotazioni, le playlist, il registro e la musica (${st.offerta.brani} brani)?`
+        : `La musica del server sta arrivando su questo PC: ${st.mancano === 1 ? 'manca 1 brano' : `mancano ${st.mancano} brani`}. Scende da sola di notte, entro il limite di MB al giorno (Collegamento). Se sono tanti fai prima con un disco USB.`}{' '}
+      {lavoro || (
+        <>
+          <button className="small" onClick={() => void (st.offerta ? prendi() : adesso())}>
+            {st.offerta ? 'Porta tutto qui' : 'Scarica adesso'}
+          </button>{' '}
+          <button className="small" onClick={() => setDopo(true)}>
+            {st.offerta ? 'Non adesso' : 'Nascondi'}
+          </button>
+        </>
+      )}
+    </div>
   )
 }
 

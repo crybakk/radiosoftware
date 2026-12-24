@@ -1,0 +1,11 @@
+# Server standalone a cui è stata aggiunta una regia su PC (pannello → Impostazioni server → Aggiungi una regia):
+# il motore musicale è spento e il server lavora con la regia. riavvia.sh usa questo file al posto di
+# docker-compose.motore.yml finché c'è il file regia-su-pc.
+services:
+  controllo:
+    environment:
+      STANDALONE: "regia"
+    volumes:
+      # la regia li scarica da qui la prima volta
+      - ./jingle:/jingle:ro
+      - ./spot:/spot:ro

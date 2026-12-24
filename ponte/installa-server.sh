@@ -111,7 +111,7 @@ IP_LOCALE="$(hostname -I | awk '{print $1}')"
 DOM="$(leggi DOMINIO)"
 
 # server standalone: c'è il motore musicale, niente PC della regia da collegare
-if [[ -f docker-compose.motore.yml ]]; then
+if [[ -f docker-compose.motore.yml && ! -f regia-su-pc ]]; then
   cat <<FINE
 
 ============================================================

@@ -882,3 +882,46 @@ describe('dati della regia per il server standalone', () => {
     ws.close()
   })
 })
+
+describe('regia aggiunta a un server standalone', () => {
+  const H = { authorization: `Bearer ${TOKEN}` }
+
+  it('la regia vede dati e musica solo nella modalità giusta e solo con il codice', async () => {
+    const dati = mkdtempSync(join(tmpdir(), 'ponte-'))
+    writeFileSync(join(dati, 'dati-standalone.db'), 'dati')
+    writeFileSync(join(dati, 'dati-standalone.json'), '{"quando":"2026-12-24T10:00:00.000Z"}')
+    const music = mkdtempSync(join(tmpdir(), 'ponte-musica-'))
+    mkdirSync(join(music, 'Natale'))
+    writeFileSync(join(music, 'Natale', 'uno.mp3'), 'canzone')
+    const { port } = await startServer({ STANDALONE: 'regia', CARTELLA_DATI: dati, CARTELLA_MUSICA: music })
+    const u = `http://127.0.0.1:${port}/api/standalone`
+    expect((await fetch(u)).status).toBe(401)
+    let r = { quando: null as string | null, file: [] as { id: string; size: number }[] }
+    for (let i = 0; i < 50 && !r.file.length; i++) {
+      r = await (await fetch(u, { headers: H })).json()
+      if (!r.file.length) await wait(100)
+    }
+    expect(r).toEqual({ quando: '2026-12-24T10:00:00.000Z', file: [{ id: '/musica/Natale/uno.mp3', size: 7 }] })
+    expect(await (await fetch(`${u}/dati`, { headers: H })).text()).toBe('dati')
+    expect(await (await fetch(`${u}/file?id=${encodeURIComponent('/musica/Natale/uno.mp3')}`, { headers: H })).text()).toBe('canzone')
+    for (const id of ['/etc/passwd', '/musica/../../etc/passwd', join(dati, 'dati-standalone.db'), ''])
+      expect((await fetch(`${u}/file?id=${encodeURIComponent(id)}`, { headers: H })).status).toBe(404)
+    // il brano prende il percorso della regia anche se non era tra i caricati
+    const s = await fetch(`http://127.0.0.1:${port}/api/caricati/sposta`, { method: 'POST', headers: H, body: JSON.stringify({ da: 'Natale/uno.mp3', a: 'regia/Musica/uno.mp3' }) })
+    expect(s.status).toBe(200)
+    expect(readFileSync(join(dati, 'spostati-standalone.jsonl'), 'utf8')).toBe('["Natale/uno.mp3","regia/Musica/uno.mp3"]\n')
+    expect((await fetch(`${u}/presi`, { method: 'POST', headers: H })).status).toBe(200)
+    expect((await fetch(`${u}/dati`, { headers: H })).status).toBe(404)
+  }, 20_000)
+
+  it('un server normale non ha niente da dare e non cambia modalità', async () => {
+    const { port } = await startServer()
+    expect((await fetch(`http://127.0.0.1:${port}/api/standalone`, { headers: H })).status).toBe(404)
+    const { cookie } = await login(port, 'admin', 'adminadmin')
+    const u = `http://127.0.0.1:${port}/api/impostazioni/modalita`
+    expect((await fetch(u)).status).toBe(401)
+    expect(await (await fetch(u, { headers: { cookie: cookie! } })).json()).toEqual({ modalita: null, daPrendere: null })
+    const r = await fetch(u, { method: 'POST', headers: { cookie: cookie!, 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` }, body: '{"modalita":"regia"}' })
+    expect(r.status).toBe(400)
+  }, 20_000)
+})

@@ -89,7 +89,12 @@ export LIQUIDSOAP_SCRIPT
 # server standalone: c'è anche il motore musicale (il file lo mette il pacchetto standalone)
 compose=(-f docker-compose.yml)
 if [[ -f docker-compose.motore.yml ]]; then
-  compose+=(-f docker-compose.motore.yml)
+  # aggiunta una regia su PC (dal pannello): il motore resta spento
+  if [[ -f regia-su-pc && -f docker-compose.regia.yml ]]; then
+    compose+=(-f docker-compose.regia.yml)
+  else
+    compose+=(-f docker-compose.motore.yml)
+  fi
   # jingle e spot stanno a parte: non devono finire tra la musica di riserva
   mkdir -p jingle spot
   chown 1000:1000 jingle spot 2>/dev/null || true
