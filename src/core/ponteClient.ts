@@ -359,6 +359,31 @@ export class PonteClient {
     await this.request('PUT', `/api/programmi/regia/registrazione?${q}`, body, 'audio/mpeg', 6 * 3600_000, signal)
   }
 
+  /** Server che era uno standalone: i suoi file, e da quando ci sono dati da portare qui (null = già presi). */
+  async standalone(): Promise<{ quando: string | null; file: { id: string; size: number }[] } | null> {
+    try {
+      return (await (await this.request('GET', '/api/standalone', undefined, undefined, 60_000)).json()) as { quando: string | null; file: { id: string; size: number }[] }
+    } catch (e) {
+      // server normale, o di una versione vecchia
+      if (e instanceof PonteError && e.status === 404) return null
+      throw e
+    }
+  }
+
+  async standaloneDati(): Promise<Uint8Array> {
+    return new Uint8Array(await (await this.request('GET', '/api/standalone/dati', undefined, undefined, 30 * 60_000)).arrayBuffer())
+  }
+
+  async standalonePresi(): Promise<void> {
+    await this.request('POST', '/api/standalone/presi', '{}', 'application/json', 30_000)
+  }
+
+  async standaloneFile(id: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+    const r = await this.request('GET', `/api/standalone/file?${new URLSearchParams({ id })}`, undefined, undefined, 60 * 60_000, signal)
+    if (!r.body) throw new PonteError('risposta vuota dal ponte')
+    return r.body
+  }
+
   async downloadDatiRegia(): Promise<Uint8Array> {
     // il pannello aspetta la risposta: sulla rete interna del server bastano pochi secondi
     const r = await this.request('GET', '/api/importa-regia', undefined, undefined, 60_000)

@@ -50,6 +50,7 @@
  * Porta interna 8091 (solo rete Docker): POST /internal/event da Liquidsoap, GET /internal/riserva
  * (brano a caso per la riserva del ponte).
  */
+import { CambioModalita } from './modalita.ts'
 import { filePagina, passaAlMotore, percorsoMotore } from './paginaMusica.ts'
 import { apiSchedule, azuracastPublic, isOldRadioPath, playlistText, sseMessage } from './paginePubblicheAzuracast.ts'
 import { creaCodice, indirizzoLocale } from './codiceCollegamento.ts'
@@ -135,6 +136,8 @@ const num = (k: string, d: number): number => {
 const TOKEN = env('CONTROLLO_TOKEN')
 /** Server standalone: la musica la fa il motore del server (standalone/), senza il PC della regia. */
 const STANDALONE = env('STANDALONE') === 'si'
+/** Standalone a cui è stata aggiunta una regia su PC: il motore è spento, il pacchetto resta quello (modalita.ts). */
+const CON_REGIA = env('STANDALONE') === 'regia'
 const MOTORE_WEB = env('MOTORE_WEB', 'http://motore:8099')
 const PUBLIC_PORT = num('CONTROLLO_PORTA', 9080)
 const INTERNAL_PORT = num('CONTROLLO_PORTA_INTERNA', 8091)
@@ -170,7 +173,7 @@ setInterval(() => {
 const aggiornamento = new AggiornamentoServer({
   attuale: env('VERSIONE_SERVER'),
   // server standalone (standalone/docker-compose.motore.yml): si aggiorna con il suo pacchetto
-  standalone: STANDALONE,
+  standalone: STANDALONE || CON_REGIA,
   cartellaRichieste: env('IMPOSTAZIONI_RICHIESTE', '/richieste'),
   // le novità da mostrare dopo l'aggiornamento stanno coi dati (la cartella delle richieste la usa lo script di root)
   fileNovita: join(DATA_DIR, 'novita-aggiornamento.json')
@@ -1634,6 +1637,26 @@ const datiRegia = new DatiRegia({
   comando: (cmd, by, attesaMs) => relay.command(cmd, by, attesaMs)
 })
 
+// standalone: aggiungere una regia su PC, o tornare alla musica fatta dal server
+const modalita = new CambioModalita({
+  dataDir: DATA_DIR,
+  cartellaRichieste: env('IMPOSTAZIONI_RICHIESTE', '/richieste'),
+  cartellaMusica: MUSIC_DIR,
+  altre: ['/jingle', '/spot'],
+  applica: () => impostazioni.applica(),
+  backupMotore: async () => {
+    const r = await fetch(`${MOTORE_WEB}/api/ponteBackupNow`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}` },
+      body: '{"args":[]}',
+      signal: AbortSignal.timeout(5 * 60_000)
+    }).catch(() => null)
+    const nome = r?.ok ? String(((await r.json()) as { data?: unknown }).data ?? '') : ''
+    if (!/^radio-[\dT-]+\.db$/.test(nome)) throw new Error('Non riesco a mettere al sicuro i dati: il motore della musica non risponde. Riprova tra un minuto. Non è cambiato niente.')
+    return join(BACKUP_DIR, nome)
+  }
+})
+
 // ---------- ascolto dell'app Radio Esterna e ritorno dello studio ----------
 
 // una porta per flusso: in Liquidsoap 2.3.3 un'uscita che si ferma porta via anche le altre sulla stessa porta
@@ -2058,6 +2081,19 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         })
         return await pipeline(createReadStream(datiRegia.copia), res)
       }
+      if (url.pathname === '/api/impostazioni/modalita') {
+        const adesso = STANDALONE ? 'standalone' : CON_REGIA ? 'regia' : null
+        if (req.method === 'GET') return json(res, 200, { modalita: adesso, daPrendere: modalita.quando() }, { 'Cache-Control': 'no-store' })
+        const a = (await readJson(req)).modalita
+        if (!adesso || (a !== 'standalone' && a !== 'regia') || a === adesso) return json(res, 400, { error: 'richiesta non valida' })
+        try {
+          await modalita.passa(a)
+        } catch (e) {
+          return json(res, 503, { error: (e as Error).message })
+        }
+        console.log(`[standalone] ${a === 'regia' ? 'si aggiunge una regia su PC' : 'la musica torna a farla il server'} (${me.name})`)
+        return json(res, 200, { ok: true })
+      }
       if (!impostazioni.disponibile()) {
         return json(res, 503, { error: 'il file delle impostazioni non è collegato: aggiorna il server rilanciando una volta installa-server.sh' })
       }
@@ -2427,6 +2463,25 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         return json(res, 200, { ok: true, removed: ids.length })
       }
     }
+    // regia aggiunta a uno standalone: i dati e i file che il server aveva da solo
+    if (CON_REGIA && url.pathname.startsWith('/api/standalone')) {
+      const file = async (): Promise<{ id: string; size: number }[]> => [...library.all().map((t) => ({ id: `/musica/${t.id}`, size: t.size })), ...(await modalita.altriFile())]
+      if (req.method === 'GET' && url.pathname === '/api/standalone') return json(res, 200, { quando: modalita.quando(), file: await file() })
+      if (req.method === 'POST' && url.pathname === '/api/standalone/presi') {
+        await modalita.presi()
+        return json(res, 200, { ok: true })
+      }
+      const dati = url.pathname === '/api/standalone/dati'
+      if (req.method !== 'GET' || (!dati && url.pathname !== '/api/standalone/file')) return json(res, 404, { error: 'non trovato' })
+      const id = url.searchParams.get('id') ?? ''
+      // solo file dell'elenco: niente percorsi a piacere
+      const t = id.startsWith('/musica/') ? library.get(id.slice('/musica/'.length)) : undefined
+      const path = dati ? modalita.dati : t ? library.path(t) : (await modalita.altriFile()).find((f) => f.id === id)?.id
+      const st = path ? await stat(path).catch(() => null) : null
+      if (!path || !st) return json(res, 404, { error: dati ? 'nessun dato da prendere' : 'brano non trovato' })
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store' })
+      return await pipeline(createReadStream(path), res)
+    }
     if (req.method === 'GET' && url.pathname === '/api/caricati') {
       return json(res, 200, library.all().filter((t) => t.id.startsWith('caricati/')).map((t) => ({ id: t.id, size: t.size, title: t.title, artist: t.artist, duration: t.duration })))
     }
@@ -2441,7 +2496,8 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       const body = await readJson(req)
       const t = library.get(String(body.da ?? ''))
       const dest = studioPath(String(body.a ?? ''))
-      if (!t || !t.id.startsWith('caricati/')) return json(res, 404, { error: 'brano non trovato' })
+      // la musica di uno standalone può stare in qualunque cartella
+      if (!t || !(CON_REGIA || t.id.startsWith('caricati/'))) return json(res, 404, { error: 'brano non trovato' })
       if (!dest) return json(res, 400, { error: 'percorso non valido' })
       // non si sovrascrive un brano della regia già sul server (diverso da questo)
       const [from, there] = await Promise.all([stat(library.path(t)).catch(() => null), stat(dest).catch(() => null)])
@@ -2459,6 +2515,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       await mkdir(dirname(dest), { recursive: true })
       await rename(library.path(t), dest)
       library.remove(t.id)
+      if (CON_REGIA) await modalita.segnaSpostato(t.id, dest.slice(MUSIC_DIR.length + 1).split(sep).join('/'))
       const moved = await library.addFile(dest, { title: t.title, artist: t.artist, duration: t.duration, gainDb: t.gainDb, cueIn: t.cueIn, cueOut: t.cueOut })
       library.save()
       relay.setAuto(auto.state())

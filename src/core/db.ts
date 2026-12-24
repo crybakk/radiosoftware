@@ -3,7 +3,7 @@ import { bigCategoriesOf, inCategory, userTagsOf } from './categories'
 import { DJ_ANALYSIS_VERSION, type DjAnalysis } from './djAnalysis'
 import type { SongPart } from './sezioni'
 import { isDjLevel } from './djMix'
-import { adotta, adottaTutti, haImport, importDaFare, preparaImport, rotazioneDiAdesso, sistemaCartelleEventi, statoImport, type FileServer, type StatoImport } from './importaRegia'
+import { adotta, adottaTutti, assegna, haImport, importDaFare, preparaImport, rotazioneDiAdesso, sistemaCartelleEventi, statoImport, type FileServer, type StatoImport } from './importaRegia'
 import { CUE_ANALYSIS_VERSION } from './musicBounds'
 import { resolve } from 'node:path'
 import { chiaveDoppione, copiaDaTenere, motivoNonRadiofonico } from './pulizia'
@@ -708,8 +708,8 @@ export class RadioDb {
   importDaFare(): boolean {
     return importDaFare(this.db)
   }
-  preparaImport(vecchioDb: string | null, cartelle: { path: string }[], adesso = new Date()): void {
-    preparaImport(this.db, cartelle.map((c) => c.path), vecchioDb, adesso)
+  preparaImport(vecchioDb: string | null, cartelle: { path: string }[], adesso = new Date(), unisciRegistri = false): void {
+    preparaImport(this.db, cartelle.map((c) => c.path), vecchioDb, adesso, unisciRegistri)
     this.importNelDb = true
     this.saveSettings({ cartellaRegistrazioni: '', ...rotazioneDiAdesso(this.listEvents(), adesso) })
   }
@@ -725,6 +725,19 @@ export class RadioDb {
   }
   sistemaCartelleImport(): void {
     if (this.conImport()) sistemaCartelleEventi(this.db, this.listFolders().map((f) => f.path))
+  }
+  /** Brani arrivati da un server standalone: dov'erano là e dove sono qui (path null = file ancora da prendere). */
+  braniImportati(): { id: number; vecchio: string; path: string | null }[] {
+    if (!this.conImport()) return []
+    const righe = this.db.prepare('SELECT i.track_id AS id, i.vecchio, i.trovato, t.path FROM import_brani i JOIN tracks t ON t.id = i.track_id').all() as Row[]
+    return righe.map((r) => ({ id: Number(r.id), vecchio: String(r.vecchio), path: r.trovato ? String(r.path) : null }))
+  }
+  /** File preso dal server per questo brano. */
+  assegnaImportato(id: number, f: FileServer): void {
+    // la libreria può averlo già visto e riconosciuto da sola
+    if (this.fileState(f.path)) return
+    const t = this.db.prepare('SELECT file_size AS size FROM tracks WHERE id = ?').get(id) as Row | undefined
+    if (t) assegna(this.db, id, f, Number(t.size) === f.size)
   }
   statoImport(): StatoImport | null {
     return this.conImport() ? statoImport(this.db) : null

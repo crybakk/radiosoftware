@@ -5,6 +5,16 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 rm -f richieste/applica
+# server standalone: aggiungere una regia su PC o tornare al motore del server. Dalla richiesta si legge solo una parola;
+# la scelta si tiene in un file di root, che il servizio di controllo non può toccare
+modalita=$(head -c 20 richieste/modalita 2>/dev/null | tr -dc 'a-z')
+rm -f richieste/modalita
+if [[ -f docker-compose.motore.yml && -f docker-compose.regia.yml ]]; then
+  case "$modalita" in
+    regia) touch regia-su-pc ;;
+    standalone) rm -f regia-su-pc ;;
+  esac
+fi
 # .env e richieste/ sono scrivibili dal servizio di controllo: qui (come root) non ci fidiamo di loro.
 # Il file di compose è sempre quello del progetto e nel .env non devono comparire variabili COMPOSE_*,
 # che cambierebbero i file o il progetto usati da docker compose.
@@ -17,7 +27,15 @@ else
   export LIQUIDSOAP_SCRIPT
   # server standalone: anche il motore musicale (come in riavvia.sh, senza si spegnerebbe la musica)
   compose=(-f docker-compose.yml)
-  if [[ -f docker-compose.motore.yml ]]; then compose+=(-f docker-compose.motore.yml); fi
+  if [[ -f regia-su-pc && -f docker-compose.regia.yml ]]; then
+    compose+=(-f docker-compose.regia.yml)
+  elif [[ -f docker-compose.motore.yml ]]; then
+    compose+=(-f docker-compose.motore.yml)
+  fi
+  # il motore può essere rimasto fermo per mesi: si rifà con la versione di adesso (se non si riesce, parte quello di prima)
+  if [[ "$modalita" == standalone && -f docker-compose.motore.yml ]]; then
+    docker compose "${compose[@]}" build motore || echo "Attenzione: motore non aggiornato, uso quello che c'è."
+  fi
   uscita=$(docker compose "${compose[@]}" up -d --remove-orphans 2>&1)
   codice=$?
 fi

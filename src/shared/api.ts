@@ -268,6 +268,9 @@ export interface RadioApi {
   registrazioneFine(): Promise<StatoRegistrazioneProgrammi>
   onRegistrazioneStato(cb: (s: StatoRegistrazioneProgrammi) => void): () => void
   /** Se all'avvio è stato ripristinato un backup: dove è stata messa la versione precedente. */
+  standaloneStato(): Promise<{ offerta: { quando: string; brani: number } | null; mancano: number }>
+  /** Prende i dati del server che era uno standalone (la regia si riavvia). */
+  standalonePrendi(): Promise<void>
   restoredFrom(): Promise<string | null>
   /** Eventi con un comando esterno spenti dopo il ripristino. */
   restoredEventsOff(): Promise<string[]>

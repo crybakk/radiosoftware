@@ -48,7 +48,7 @@ import { Aggiornamenti } from './aggiornamenti'
 import { usaLibreriaDelServer } from '../core/serverLibrary'
 import { ritrovaBrani } from '../core/scanner'
 import { impostazioniDaPagina, impostazioniPerPagina, PORTA_MOTORE, serverMotore, voceDaPagina } from './serverMotore'
-import { adattaDati, importFallito, mettiDaParte, rispostaImport } from './importaDati'
+import { adattaAlPc, adattaDati, importFallito, mettiDaParte, rispostaImport } from './importaDati'
 import { cartelleDaAggiungere, guardiano, impostazioniMotore, motivoFermo, motoreDaAmbiente } from './motore'
 import type { RemoteCommand, RemoteState } from '../core/remote'
 
@@ -182,7 +182,8 @@ if (primary) app.whenReady().then(async () => {
   }
   const db = new RadioDb(join(app.getPath('userData'), 'radio.db'))
   // server standalone: sono arrivati i dati della regia di oggi, da adattare ai percorsi di qui
-  const importa = motore !== null && db.importDaFare()
+  // (o, in una regia aggiunta a uno standalone, i dati di quel server)
+  const importa = db.importDaFare()
   // un backup arriva dal server: gli eventi con un comando esterno ripartono spenti
   let commandEventsOff: string[] = []
   try {
@@ -196,6 +197,16 @@ if (primary) app.whenReady().then(async () => {
   if (motore && importa && !adattaDati(db, app.getPath('userData'), motore.cartelle)) {
     app.exit(1)
     return
+  }
+  if (!motore && importa) {
+    if (!adattaAlPc(db, app.getPath('userData'), join(app.getPath('music'), 'Radio'))) {
+      app.relaunch()
+      app.exit(1)
+      return
+    }
+    restoredFrom = null
+    // musica già su questo PC (stessa libreria, o copiata con un disco USB): si riconosce subito
+    await ritrovaBrani(db)
   }
   db.closeDanglingLog(new Date())
   if (motore) {
@@ -492,6 +503,8 @@ if (primary) app.whenReady().then(async () => {
     void importServerPlays()
   }, 10 * 60_000)
   void importServerPlays()
+  // regia aggiunta a uno standalone: jingle e spot subito
+  if (!motore) setTimeout(() => void serverSync.prendiPiccoli().catch((e: unknown) => log(`jingle e spot dal server: ${e instanceof Error ? e.message : String(e)}`)), 30_000)
   // motore del server: la copia della libreria è spenta (la musica è già lì), ma le impronte per riconoscere i brani
   // nelle dirette esterne vanno date lo stesso al server
   const impronteTimer = motore
@@ -960,6 +973,26 @@ if (primary) app.whenReady().then(async () => {
     await ponte.prepareRestore(name)
     // nel server ci pensa Docker a riaprirlo (il tempo di rispondere al pannello)
     if (motore) return void setTimeout(() => app.quit(), 1500)
+    app.relaunch()
+    app.quit()
+  })
+  // regia aggiunta a un server standalone: si offre di prendere i suoi dati, poi si dice quanti brani mancano
+  handle('standaloneStato', async () => {
+    const c = motore ? null : ponte.client()
+    const r = c ? await c.standalone().catch(() => null) : null
+    if (!c || !r) return { offerta: null, mancano: 0 }
+    const brani = db.braniImportati()
+    if (!brani.length) return { offerta: r.quando ? { quando: r.quando, brani: r.file.length } : null, mancano: 0 }
+    // presi: il server può buttare la sua copia
+    if (r.quando) await c.standalonePresi().catch(() => undefined)
+    const sul = new Set(r.file.map((f) => f.id))
+    return { offerta: null, mancano: brani.filter((b) => b.path === null && sul.has(b.vecchio)).length }
+  })
+  handle('standalonePrendi', async () => {
+    const c = motore ? null : ponte.client()
+    if (!c) throw new Error('prima collega la regia al server')
+    mettiDaParte(app.getPath('userData'), await c.standaloneDati())
+    log('arrivati i dati del server standalone: riavvio la regia per usarli')
     app.relaunch()
     app.quit()
   })

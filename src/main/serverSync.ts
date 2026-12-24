@@ -153,8 +153,15 @@ export class ServerLibrarySync {
     const min = ponte.libraryMinKbps
     const folders = this.db.listFolders()
     const keep = new Set<string>()
+    // brani arrivati da un server standalone: restano là anche se la regola (qualità, durata) non li manderebbe, così il
+    // server può tornare a fare la musica da solo. Si tolgono solo se esclusi a mano o tolti dalla libreria
+    const daStandalone = new Set(this.db.braniImportati().map((b) => b.id))
     for (const row of this.db.musicForServer()) {
       const { track, choice } = row
+      if (track.enabled && choice !== false && daStandalone.has(track.id)) {
+        const id = serverId(track.path, folders)
+        if (id) keep.add(id)
+      }
       if (track.enabled) continue
       // "missing" distingue il file sparito (disabilitato dalla scansione) dal brano disabilitato a mano;
       // se il database non lo dice, nel dubbio si tiene
@@ -289,9 +296,13 @@ export class ServerLibrarySync {
     this.abort = ac
     this.emit({ running: 'invio', progress: 'controllo dei brani sul server…', lastError: null })
     try {
+      // server che era uno standalone: i suoi brani scendono qui e là prendono il percorso della regia
+      const mancano = await this.prendiDaStandalone(c, ac.signal, manual)
       const { items } = this.selection()
       const remote = await c.listLibrary()
       const plan = planSync(items, remote, await this.keepOnServer())
+      // finché qualche brano c'è solo sul server, là non si cancella niente
+      if (mancano) plan.remove = []
       const meta = (it: SyncItem): LibraryMeta => metaFor(it.id, it.track, s.targetLoudness)
 
       // togliere: oltre il limite di sicurezza non si toglie nulla, si aspetta "Conferma cancellazioni"
@@ -450,6 +461,96 @@ export class ServerLibrarySync {
   }
 
   /**
+   * Regia aggiunta a un server standalone: i brani dei suoi dati che non sono ancora su questo PC si scaricano (prima
+   * jingle e spot, che sono piccoli; la musica entro il limite di MB del giorno) e tengono categorie e correzioni. Quelli
+   * che ci sono già, per esempio copiati con un disco USB, non si riscaricano: sul server cambia solo il percorso.
+   * Restituisce quanti ne mancano ancora.
+   */
+  async prendiDaStandalone(c: PonteClient, signal: AbortSignal, manual: boolean, soloPiccoli = false): Promise<number> {
+    const brani = this.db.braniImportati()
+    if (!brani.length) return 0
+    const r = await c.standalone()
+    if (!r) return 0
+    const sul = new Map(r.file.map((f) => [f.id, f.size]))
+    const folders = this.db.listFolders()
+    const eMusica = (id: string): boolean => id.startsWith('/musica/')
+    const da = brani.filter((b) => sul.has(b.vecchio)).sort((a, b) => Number(eMusica(a.vecchio)) - Number(eMusica(b.vecchio)))
+    let mancano = da.filter((b) => b.path === null).length
+    const sposta = async (vecchio: string, path: string): Promise<void> => {
+      const sid = eMusica(vecchio) ? serverId(path, folders) : null
+      if (!sid || `/musica/${sid}` === vecchio) return
+      try {
+        await c.moveUploaded(vecchio.slice('/musica/'.length), sid)
+      } catch (e) {
+        if (!(e instanceof PonteError && (e.status === 409 || e.status === 404))) throw e
+      }
+    }
+    for (const b of da) {
+      if (signal.aborted) break
+      if (b.path !== null) {
+        if (!soloPiccoli) await sposta(b.vecchio, b.path)
+        continue
+      }
+      const size = sul.get(b.vecchio)!
+      const kind = eMusica(b.vecchio) ? 'music' : b.vecchio.startsWith('/jingle/') ? 'jingle' : 'spot'
+      const root = folders.find((f) => f.kind === kind)
+      if (!root) continue
+      if (kind === 'music') {
+        if (soloPiccoli) break
+        const p = this.db.getSettings().ponte
+        if (!manual && !inWindow(new Date().getHours(), p.librarySyncFrom, p.librarySyncTo)) break
+        if (this.budget().bytes + size > p.libraryDailyMb * MB) break
+      }
+      this.emit({ progress: `prendo la musica dal server: ne mancano ${mancano}` })
+      // stesse cartelle che aveva sul server: gli eventi "un brano a caso da…" le ritrovano
+      const parti = b.vecchio.split('/').slice(2).map((x) => x.replace(/[<>:"|?*\\\x00-\x1f]/g, '_').replace(/[. ]+$/, '_'))
+      let target = ''
+      for (let n = 1; n < 100 && !target; n++) {
+        const t = join(root.path, ...parti.slice(0, -1), withCounter(parti.at(-1)!, n))
+        const st = await stat(t).catch(() => null)
+        if (!st || (st.size === size && !this.db.fileState(t))) target = t
+      }
+      if (!target) continue
+      if (!existsSync(target)) {
+        await mkdir(dirname(target), { recursive: true })
+        const part = `${target}.part`
+        try {
+          await pipeline(Readable.fromWeb((await c.standaloneFile(b.vecchio, signal)) as import('node:stream/web').ReadableStream<Uint8Array>), createWriteStream(part))
+          await rename(part, target)
+        } catch (e) {
+          const arrivati = (await stat(part).catch(() => null))?.size ?? 0
+          await rm(part, { force: true })
+          if (arrivati) this.addBudget(arrivati)
+          throw e
+        }
+        this.addBudget(size)
+      }
+      const st = await stat(target)
+      this.db.assegnaImportato(b.id, { path: target, size: st.size, mtime: st.mtimeMs, kind })
+      await sposta(b.vecchio, target)
+      this.onCatalogued([b.id])
+      mancano--
+    }
+    if (mancano < da.length) this.db.sistemaCartelleImport()
+    return mancano
+  }
+
+  /** Jingle e spot di uno standalone appena collegato: arrivano subito, senza aspettare la notte. */
+  async prendiPiccoli(): Promise<void> {
+    const c = this.client()
+    if (!c || this.st.running || !this.db.braniImportati().some((b) => b.path === null)) return
+    const ac = new AbortController()
+    this.abort = ac
+    this.emit({ running: 'invio' })
+    try {
+      await this.prendiDaStandalone(c, ac.signal, false, true)
+    } finally {
+      this.abort = null
+      this.emit({ running: null, progress: '' })
+    }
+  }
+
+  /**
    * Brani caricati dal pannello sul server: si scaricano nella prima cartella della musica come
    * "Artista/Titolo.ext", si aggiungono alla libreria e sul server prendono il percorso della regia,
    * così non tornano indietro con l'invio notturno. Rispettano il limite di MB del giorno.
@@ -458,7 +559,9 @@ export class ServerLibrarySync {
     const folders = this.db.listFolders()
     const root = folders.find((f) => f.kind === 'music')
     if (!root) return { done: 0, left: 0 }
-    const list: UploadedTrack[] = await c.listUploaded()
+    // quelli di uno standalone aspettano il loro turno (prendiDaStandalone): qui diventerebbero brani nuovi
+    const attesi = new Set(this.db.braniImportati().filter((b) => b.path === null).map((b) => b.vecchio))
+    const list: UploadedTrack[] = (await c.listUploaded()).filter((u) => !attesi.has(`/musica/${u.id}`))
     let done = 0
     for (const [i, u] of list.entries()) {
       if (signal.aborted) return { done, left: list.length - i }

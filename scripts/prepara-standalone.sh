@@ -14,7 +14,7 @@ mkdir -p "$arrivo/docs"
 cp -r ponte "$arrivo/"
 rm -rf "$arrivo/ponte/controllo/node_modules" "$arrivo/ponte/.env"
 echo "$versione" > "$arrivo/ponte/VERSIONE"
-cp standalone/docker-compose.motore.yml "$arrivo/ponte/"
+cp standalone/docker-compose.motore.yml standalone/docker-compose.regia.yml "$arrivo/ponte/"
 cp -r standalone/motore "$arrivo/ponte/motore"
 cp -r out modelli "$arrivo/ponte/motore/"
 # pagina Musica del pannello: libreria, playlist, jingle, SIAE e backup senza regia (le schermate della regia per il browser)
