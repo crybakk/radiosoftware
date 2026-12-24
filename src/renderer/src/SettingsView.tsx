@@ -81,7 +81,7 @@ function newsProblem(n: NewsSource): string | null {
 }
 
 /** Una fonte dei notiziari, con la prova (scarica e ascolta in preascolto). */
-function NewsRow({ n, onChange, onRemove, radio }: { n: NewsSource; onChange: (n: NewsSource) => void; onRemove: () => void; radio: Radio }) {
+function NewsRow({ n, onChange, onRemove, radio }: { n: NewsSource; onChange: (n: NewsSource) => void; onRemove: () => void; radio: Pick<Radio, 'preview'> }) {
   const [test, setTest] = useState<{ busy: boolean; note: string; track: Track | null } | null>(null)
   const listening = test?.track && radio.preview.trackId === test.track.id
   return (
@@ -104,7 +104,7 @@ function NewsRow({ n, onChange, onRemove, radio }: { n: NewsSource; onChange: (n
         <label>
           <span>Se è vecchio o non si scarica</span>
           <select value={n.ifMissing} onChange={(e) => onChange({ ...n, ifMissing: e.target.value as NewsSource['ifMissing'] })}>
-            {FALLBACKS.map((f) => (
+            {FALLBACKS.filter((f) => !window.radio.web || f.value !== 'file' || n.ifMissing === 'file').map((f) => (
               <option key={f.value} value={f.value}>
                 {f.label}
               </option>
@@ -223,7 +223,7 @@ function UpdateSection() {
   )
 }
 
-function CartellaRegistrazioniSection({ radio }: { radio: Radio }) {
+function CartellaRegistrazioniSection({ radio }: { radio: Pick<Radio, 'settings' | 'saveSettings'> }) {
   type Info = Awaited<ReturnType<typeof window.radio.registrazioniCartella>>
   const [info, setInfo] = useState<Info | null>(null)
   const [nota, setNota] = useState<{ testo: string; errore: boolean } | null>(null)
@@ -296,7 +296,9 @@ function CartellaRegistrazioniSection({ radio }: { radio: Radio }) {
   )
 }
 
-export function SettingsView({ radio }: { radio: Radio }) {
+export function SettingsView({ radio }: { radio: Pick<Radio, 'settings' | 'saveSettings' | 'preview'> }) {
+  // nel server standalone non ci sono schede audio, cartelle del PC né aggiornamenti della regia
+  const web = !!window.radio.web
   const [devices, setDevices] = useState<{ deviceId: string; label: string }[]>([])
   const [draft, setDraft] = useState<Settings>(radio.settings)
   const [saved, setSaved] = useState(false)
@@ -306,8 +308,8 @@ export function SettingsView({ radio }: { radio: Radio }) {
 
   useEffect(() => setDraft(radio.settings), [radio.settings])
   useEffect(() => {
-    void listOutputDevices().then(setDevices)
-  }, [])
+    if (!web) void listOutputDevices().then(setDevices)
+  }, [web])
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(radio.settings)
   const avanzate = radio.settings.mostraAvanzate
@@ -325,8 +327,8 @@ export function SettingsView({ radio }: { radio: Radio }) {
           <span>Testo grande (scritte e pulsanti più grandi, per vedere meglio)</span>
         </label>
       </section>
-      <UpdateSection />
-      <section className="panel" data-sezione="schede-audio" data-titolo="Schede audio">
+      {!web && <UpdateSection />}
+      {!web && <section className="panel" data-sezione="schede-audio" data-titolo="Schede audio">
         <div className="section-title">Schede audio</div>
         <p className="hint">
           La musica in onda esce dal RodeCaster; il preascolto (quello che senti prima di mandarlo in onda) da un'uscita
@@ -370,7 +372,7 @@ export function SettingsView({ radio }: { radio: Radio }) {
             Cerca di nuovo le schede
           </button>
         </div>
-      </section>
+      </section>}
 
       <section className="panel" data-sezione="musica" data-titolo="Musica">
         <div className="section-title">Musica</div>
@@ -540,13 +542,14 @@ export function SettingsView({ radio }: { radio: Radio }) {
         </div>
       </section>}
 
-      <CartellaRegistrazioniSection radio={radio} />
+      {!web && <CartellaRegistrazioniSection radio={radio} />}
 
       <section className="panel avanzate" data-sezione="avanzate" data-titolo="Cose avanzate">
         <div className="section-title">Cose avanzate</div>
         <p className="hint">
-          Per chi conosce la parte tecnica: mostra le schede Registro e Collegamento, il pulsante Riordina e le impostazioni
-          tecniche. Chi usa la regia tutti i giorni può lasciarle nascoste: non servono per andare in onda.
+          {web
+            ? 'Mostra anche i notiziari, la voce degli annunci, i dati dei brani, le categorie, la pulizia della libreria e le regolazioni precise.'
+            : 'Per chi conosce la parte tecnica: mostra le schede Registro e Collegamento, il pulsante Riordina e le impostazioni tecniche. Chi usa la regia tutti i giorni può lasciarle nascoste: non servono per andare in onda.'}
         </p>
         <label className="check grande">
           <input

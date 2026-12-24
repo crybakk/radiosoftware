@@ -512,7 +512,7 @@ async function loadDati() {
 
 function drawDati(r) {
   $('imp-dati').hidden = false
-  $('imp-dati-titolo').textContent = r.standalone ? 'Porta qui i dati della regia di oggi' : 'Dati della regia per il server standalone'
+  $('imp-dati-titolo').textContent = r.standalone ? 'Hai già una Radio Regia? Porta qui i suoi dati (facoltativo)' : 'Dati della regia per il server standalone'
   if (r.standalone) drawDatiArrivo(r)
   else drawDatiScarica(r)
 }
@@ -572,7 +572,7 @@ function drawDatiArrivo(r) {
   }
   if (r.motoreErrore) box.append(el('p', null, r.motoreErrore))
   box.append(
-    el('p', 'hint', `Apri il pannello del server di oggi, vai in Impostazioni server e premi "Scarica i dati della regia". Poi carica qui quel file: arrivano eventi, playlist, categorie e correzioni dei brani.`)
+    el('p', 'hint', `Non è necessario: qui si può fare tutto da zero, dal menu Musica e da Eventi e rotazioni. Se però usavi già Radio Regia e vuoi ritrovare quello che avevi preparato, apri il pannello del server di oggi, vai in Impostazioni server e premi "Scarica i dati della regia". Poi carica qui quel file: arrivano eventi, playlist, categorie e correzioni dei brani.`)
   )
   const file = el('input')
   file.type = 'file'

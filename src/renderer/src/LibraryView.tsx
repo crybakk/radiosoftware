@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { TrackEdit } from '../../core/db'
 import { TRACK_KINDS, type LibraryFolder, type Track, type TrackKind } from '../../core/types'
 import type { LibraryStatus } from '../../shared/api'
@@ -14,7 +14,8 @@ import { Riquadri } from './Riquadri'
 import { useConferma } from './Conferma'
 import { AvvisoLibreria } from './AvvisoLibreria'
 
-export function LibraryView({ radio }: { radio: Radio }) {
+/** carica = caricamento dal pannello, al posto delle cartelle del PC (server standalone). */
+export function LibraryView({ radio, carica }: { radio: Pick<Radio, 'settings'>; carica?: ReactNode }) {
   const avanzate = radio.settings.mostraAvanzate
   const conferma = useConferma()
   const [folders, setFolders] = useState<LibraryFolder[]>([])
@@ -67,53 +68,57 @@ export function LibraryView({ radio }: { radio: Radio }) {
 
   return (
     <Riquadri className="library-view" chiave="libreria" nome="Libreria">
-      <section className="panel" data-sezione="cartelle" data-titolo="Cartelle della libreria">
-        <div className="section-title">Cartelle della libreria</div>
-        <p className="hint">
-          Ogni cartella ha un tipo: la musica va in rotazione, i jingle si alternano alla musica e si possono mettere
-          sui tasti istantanei.
-        </p>
-        <ul className="folder-list">
-          {folders.map((f) => (
-            <li key={f.id}>
-              <span className="tag">{KIND_LABEL[f.kind]}</span>
-              <span className="folder-path">{f.path}</span>
-              <button
-                className="small danger"
-                onClick={async () => {
-                  const ok = await conferma({
-                    titolo: 'Togliere questa cartella dalla regia?',
-                    testo: `${f.path}\n\nI suoi brani spariscono dalla libreria e non vanno più in onda. I file restano sul computer: non viene cancellato niente.`,
-                    si: 'Sì, togli la cartella'
-                  })
-                  if (ok) setFolders(await window.radio.removeFolder(f.id))
-                }}
-              >
-                Rimuovi
+      <section className="panel" data-sezione="cartelle" data-titolo={carica ? 'Carica musica, jingle e spot' : 'Cartelle della libreria'}>
+        {carica ?? (
+          <>
+            <div className="section-title">Cartelle della libreria</div>
+            <p className="hint">
+              Ogni cartella ha un tipo: la musica va in rotazione, i jingle si alternano alla musica e si possono mettere
+              sui tasti istantanei.
+            </p>
+            <ul className="folder-list">
+              {folders.map((f) => (
+                <li key={f.id}>
+                  <span className="tag">{KIND_LABEL[f.kind]}</span>
+                  <span className="folder-path">{f.path}</span>
+                  <button
+                    className="small danger"
+                    onClick={async () => {
+                      const ok = await conferma({
+                        titolo: 'Togliere questa cartella dalla regia?',
+                        testo: `${f.path}\n\nI suoi brani spariscono dalla libreria e non vanno più in onda. I file restano sul computer: non viene cancellato niente.`,
+                        si: 'Sì, togli la cartella'
+                      })
+                      if (ok) setFolders(await window.radio.removeFolder(f.id))
+                    }}
+                  >
+                    Rimuovi
+                  </button>
+                </li>
+              ))}
+              {folders.length === 0 && <li className="empty">Nessuna cartella: aggiungi quella della musica per iniziare.</li>}
+            </ul>
+            <div className="row">
+              <select value={newKind} onChange={(e) => setNewKind(e.target.value as TrackKind)}>
+                {TRACK_KINDS.map((k) => (
+                  <option key={k.value} value={k.value}>
+                    {k.label}
+                  </option>
+                ))}
+              </select>
+              <button className="primary" onClick={async () => setFolders(await window.radio.chooseAndAddFolder(newKind))}>
+                + Aggiungi cartella
               </button>
-            </li>
-          ))}
-          {folders.length === 0 && <li className="empty">Nessuna cartella: aggiungi quella della musica per iniziare.</li>}
-        </ul>
-        <div className="row">
-          <select value={newKind} onChange={(e) => setNewKind(e.target.value as TrackKind)}>
-            {TRACK_KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-          <button className="primary" onClick={async () => setFolders(await window.radio.chooseAndAddFolder(newKind))}>
-            + Aggiungi cartella
-          </button>
-          <button
-            className="primary"
-            disabled={!folders.length || !!status?.scanning}
-            onClick={() => void window.radio.scan()}
-          >
-            {status?.scanning ? 'Scansione in corso…' : 'Aggiorna libreria'}
-          </button>
-        </div>
+              <button
+                className="primary"
+                disabled={!folders.length || !!status?.scanning}
+                onClick={() => void window.radio.scan()}
+              >
+                {status?.scanning ? 'Scansione in corso…' : 'Aggiorna libreria'}
+              </button>
+            </div>
+          </>
+        )}
         {status && (
           <div className="lib-status">
             <div>
@@ -125,7 +130,7 @@ export function LibraryView({ radio }: { radio: Radio }) {
             <AvvisoLibreria lib={{ nuovi: status.nuovi, offline: status.offline ?? [] }} />
             {!avanzate && preparazione !== null && (
               <div>
-                La regia sta preparando i brani: {preparazione}% (puoi lavorare e andare in onda lo stesso)
+                Sto preparando i brani: {preparazione}% (puoi lavorare e andare in onda lo stesso)
                 <div className="progress thin">
                   <div className="progress-fill" style={{ width: `${preparazione}%` }} />
                 </div>
@@ -242,7 +247,7 @@ export function LibraryView({ radio }: { radio: Radio }) {
           {sel.size > 0 && (
             <>
               <span className="hint">{sel.size} selezionati</span>
-              <button className="small danger" onClick={() => void togli([...sel], false)} title="Il file resta sul PC dov'è">
+              <button className="small danger" onClick={() => void togli([...sel], false)} title="Il file resta dov'è">
                 Togli dalla libreria
               </button>
               <button

@@ -32,6 +32,7 @@
         <span id="who"></span>
         <button id="progs-btn" class="ghost" data-sezione="progs" data-titolo="Programmi">Programmi</button>
         <button id="stats-btn" class="ghost" data-sezione="stats" data-titolo="Ascoltatori">Ascoltatori</button>
+        <a id="musica-link" class="btn-link" data-sezione="musica" data-titolo="Musica" href="/musica/" hidden>🎵 Musica</a>
         <button id="eventi-btn" class="ghost" data-sezione="eventi" data-titolo="Eventi e rotazioni">Eventi e rotazioni</button>
         <button id="ann-btn" class="ghost" hidden data-sezione="ann" data-titolo="Annunci vocali">Annunci vocali</button>
         <button id="users-btn" class="ghost" hidden data-sezione="users" data-titolo="Utenti">Utenti</button>
@@ -48,6 +49,11 @@
       <div id="readonly" class="banner info" hidden>Puoi vedere la regia ma non comandarla: se ti serve, chiedi a un amministratore.</div>
 
       <main id="main">
+        <section class="card" id="musica-vuota" hidden>
+          <div class="section-title">Per cominciare</div>
+          <p>Non c'è ancora nessuna canzone: caricala dal tuo computer e la musica parte da sola.</p>
+          <a class="btn-link" href="/musica/">🎵 Carica la musica</a>
+        </section>
         <section class="card now" id="now" data-sezione="now" data-titolo="Brano in onda">
           <div class="now-kind" id="now-kind"></div>
           <div class="now-title" id="now-title">Nessun brano in onda</div>
@@ -671,6 +677,7 @@
     <script src="/annunci.js"></script>
     <script src="/eventi.js"></script>
     <script src="/impostazioni.js"></script>
+    <script src="/musica.js"></script>
     <script src="/navigazione.js"></script>
     <script src="/ordine.js"></script>
     <script src="/impaginazione.js"></script>

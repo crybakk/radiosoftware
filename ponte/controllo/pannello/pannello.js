@@ -120,6 +120,8 @@ function showRole() {
   if (back) $('main').hidden = false
   if (!has('ascoltatori')) $('listeners-pill').hidden = true
   $('readonly').hidden = canCommand()
+  // musica.js si carica dopo
+  setTimeout(() => typeof mostraMusica === 'function' && mostraMusica(), 0)
 }
 
 // ---------- canale in tempo reale ----------
@@ -781,7 +783,7 @@ function renderAuto() {
   badge.textContent = auto.active ? 'IN ONDA' : ''
   badge.className = `mic-who ${auto.active ? 'auto' : ''}`
   $('auto-hint').textContent = !auto.libraryCount
-    ? 'La libreria del server è vuota: carica qualche brano qui sotto o copia la libreria dalla regia.'
+    ? `La libreria del server è vuota: carica qualche brano qui sotto${$('musica-link').hidden ? ' o copia la libreria dalla regia' : ''}.`
     : auto.active
       ? `Il ponte suona la libreria del server (${auto.libraryCount} brani) al posto della regia. Con la coda vuota sceglie da solo.`
       : `Il ponte suona la libreria del server (${auto.libraryCount} brani) al posto della regia. Quando la avvii compare la libreria per scegliere i brani.`

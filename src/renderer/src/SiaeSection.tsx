@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { missingFields, quarterOf, type SiaeRow } from '../../core/siae'
 import type { Track } from '../../core/types'
 import { TrackEditor } from './LibraryView'
-import { cleanError } from './ConnectionView'
+import { cleanError } from './errori'
 
 const api = window.radio
 
