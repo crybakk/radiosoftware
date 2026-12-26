@@ -24,6 +24,19 @@ export function whenText(e: Pick<RemoteEvent, 'time' | 'repeatMinutes' | 'untilT
   return `alle ${e.time}`
 }
 
+/** Giorni dell'evento; per uno "una volta sola" (valido dal giorno X al giorno X) la data. */
+export function eventDaysText(e: Pick<RemoteEvent, 'time' | 'days' | 'repeatMinutes' | 'validFrom' | 'validTo'>): string {
+  const oneOff =
+    e.validFrom && e.validFrom === e.validTo && !e.time.startsWith('*') && !(e.repeatMinutes > 0) && e.days.includes(new Date(`${e.validFrom}T12:00:00`).getDay())
+  return oneOff ? `solo il ${e.validFrom!.split('-').reverse().join('/')}` : daysText(e.days)
+}
+
+/** Giorno di un prossimo evento: niente se è oggi, il giorno della settimana, o la data se è più lontano. */
+function nextDay(d: Date, now: Date): string {
+  if (d.toDateString() === now.toDateString()) return ''
+  return d.getTime() - now.getTime() < 6 * 86_400_000 ? `${DAYS[d.getDay()]} ` : `${d.getDate()}/${d.getMonth() + 1} `
+}
+
 /** Codice breve e stabile di un profilo, per i pulsanti (Telegram ammette 64 caratteri). */
 export function profileCode(p: RemoteRotationProfile): string {
   const s = JSON.stringify([p.name, [...p.genres].sort(), p.yearFrom, p.yearTo, p.artistSeparationMinutes, p.jingleEvery, p.energyMin ?? null, p.energyMax ?? null])
@@ -50,17 +63,17 @@ export function eventsView(info: RemoteEventsInfo): SectionView {
   const name = (e: RemoteEvent): string => e.label || `evento ${whenText(e)}`
   const lines = ['📅 Eventi della regia']
   const byId = new Map(info.events.map((e) => [e.id, e]))
-  const today = new Date(info.at).toDateString()
+  const now = new Date(info.at)
   if (info.next.length) {
     lines.push('', 'Prossimi:')
     for (const n of info.next.slice(0, 6)) {
       const e = byId.get(n.id)
       const d = new Date(n.at)
-      lines.push(`• ${d.toDateString() === today ? '' : `${DAYS[d.getDay()]} `}${hm(n.at)} ${e ? name(e) : ''}`)
+      lines.push(`• ${nextDay(d, now)}${hm(n.at)} ${e ? name(e) : ''}`)
     }
   }
   lines.push('', info.events.length ? 'Tutti (✅ acceso, ⏸ spento, 🔒 solo dalla regia):' : 'Nessun evento.')
-  for (const e of info.events) lines.push(`${e.locked ? '🔒' : e.enabled ? '✅' : '⏸'} ${name(e)}: ${whenText(e)}, ${daysText(e.days)}`)
+  for (const e of info.events) lines.push(`${e.locked ? '🔒' : e.enabled ? '✅' : '⏸'} ${name(e)}: ${whenText(e)}, ${eventDaysText(e)}`)
   const buttons: SectionView['buttons'] = []
   for (const e of info.events.filter((x) => !x.locked).slice(0, MAX_BUTTONS)) {
     buttons.push([

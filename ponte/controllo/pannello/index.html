@@ -467,20 +467,23 @@
           <label>Nome <input name="label" maxlength="200" placeholder="Es. Jingle orario" /></label>
           <label>Quando
             <select name="repeat">
+              <option value="single">Una volta sola, in un giorno preciso</option>
               <option value="once">Una volta al giorno, all'orario</option>
               <option value="hourly">Ogni ora, al minuto</option>
               <option value="every">Si ripete ogni tot minuti</option>
             </select>
           </label>
           <div class="row ev-when">
+            <label class="ev-single" hidden>Giorno <input name="singleDate" type="date" /></label>
             <label class="ev-time">Orario <input name="time" type="time" /></label>
             <label class="ev-minute" hidden>Minuto <input name="minute" type="number" min="0" max="59" value="0" /></label>
             <label class="ev-every" hidden>Ogni (minuti) <input name="repeatMinutes" type="number" min="1" max="1440" value="30" /></label>
             <label class="ev-every" hidden>Fino alle <input name="untilTime" type="time" /></label>
           </div>
-          <div class="hint">Giorni</div>
-          <div class="ev-days" id="ev-days"></div>
-          <div class="row">
+          <p class="hint ev-single" hidden>Parte solo quel giorno, a quell'ora, e poi non si ripete.</p>
+          <div class="hint ev-giorni">Giorni</div>
+          <div class="ev-days ev-giorni" id="ev-days"></div>
+          <div class="row ev-giorni">
             <label>Dal giorno <input name="validFrom" type="date" /></label>
             <label>Al giorno <input name="validTo" type="date" /></label>
           </div>
