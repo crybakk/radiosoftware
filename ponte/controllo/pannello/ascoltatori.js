@@ -224,12 +224,12 @@ function drawDetails(d, posizioni) {
     ...(eps.length
       ? eps.map((e) => {
           const tr = el('tr')
-          tr.append(el('td', null, e.title), el('td', null, e.program), el('td', null, String(e.listeners)), el('td', null, String(e.plays)))
+          tr.append(el('td', null, e.title), el('td', null, e.program), el('td', null, String(e.listeners)), el('td', null, String(e.plays)), el('td', null, e.avgText || '–'))
           return tr
         })
-      : [emptyRow('Nessuna puntata ascoltata in questo periodo.', 4)])
+      : [emptyRow('Nessuna puntata ascoltata in questo periodo.', 5)])
   )
-  hbars($('stats-episode-progs'), (d.episodePrograms || []).map((p) => ({ name: p.title, n: p.listeners })), 'ascoltatori')
+  hbars($('stats-episode-progs'), (d.episodePrograms || []).map((p) => ({ name: p.avgMinutes ? `${p.title} · in media ${p.avgText}` : p.title, n: p.listeners })), 'ascoltatori')
 }
 
 function noPrograms() {

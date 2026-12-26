@@ -16,7 +16,7 @@ function sample(): ExportData {
     from: p.from,
     to: p.to,
     report: report(samples, p.from, p.to, p.step, [{ id: 'x', title: 'Mattino <live>', slots: [] }]),
-    details: details([s, { ...s, k: 'bbb', c: 'Łódź', p: 'PL', r: '' }], '2026-12-01')
+    details: details([s, { ...s, k: 'bbb', c: 'Łódź', p: 'PL', r: '' }, { ...s, f: 'puntata' as const, e: 'e1', g: 'p1', et: 'Puntata 1', gt: 'Mattino', m: 1380, l: 3000 }], '2026-12-01')
   }
 }
 

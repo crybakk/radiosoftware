@@ -198,17 +198,18 @@ export function buildExcel(x: ExportData): Buffer {
     ),
     sheet(
       'Puntate',
-      [44, 30, 14, 10],
+      [44, 30, 14, 10, 22, 20],
       table(
         'Puntate ascoltate on demand',
-        ['Puntata', 'Programma', 'Ascoltatori', 'Ascolti'],
-        d.episodes.length ? d.episodes.map((e) => [e.title, e.program, e.listeners, e.plays]) : [['nessuna puntata ascoltata', null, null, null]]
+        ['Puntata', 'Programma', 'Ascoltatori', 'Ascolti', 'Ascolto medio (minuti)', '% della puntata'],
+        d.episodes.length ? d.episodes.map((e) => [e.title, e.program, e.listeners, e.plays, e.avgMinutes, e.avgPercent]) : [['nessuna puntata ascoltata', null, null, null, null, null]]
       ),
       table(
         'Per programma',
-        ['Programma', 'Ascoltatori', 'Ascolti'],
-        d.episodePrograms.length ? d.episodePrograms.map((p) => [p.title, p.listeners, p.plays]) : [['nessun programma', null, null]]
-      )
+        ['Programma', 'Ascoltatori', 'Ascolti', 'Ascolto medio (minuti)', '% della puntata'],
+        d.episodePrograms.length ? d.episodePrograms.map((p) => [p.title, p.listeners, p.plays, p.avgMinutes, p.avgPercent]) : [['nessun programma', null, null, null, null]]
+      ),
+      { rows: [["L'ascolto medio è misurato sulla pagina delle puntate della radio; vuoto = nessun ascolto misurato."]], bold: [] }
     ),
     sheet('Durate', [30, 12], table('Quanto dura un ascolto', ['Durata', 'Ascolti'], rowsOf(d.durations)), {
       rows: [['Durata media (minuti)', d.avgMinutes]],
@@ -359,7 +360,7 @@ export function buildPdf(x: ExportData): Promise<Buffer> {
       let cx = L
       doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor(bold ? INK : '#374151')
       cells.forEach((c, i) => {
-        doc.text(pdfText(typeof c === 'number' ? fmt(c) : c), cx + 2, y + 3, { width: widths[i] - 4, align: i ? 'right' : 'left', lineBreak: false, ellipsis: true })
+        doc.text(pdfText(typeof c === 'number' ? fmt(c) : c), cx + 2, y + 3, { width: widths[i] - 4, align: i ? 'right' : 'left', height: 10, ellipsis: true })
         cx += widths[i]
       })
       doc.moveTo(L, y + rowH).lineTo(L + widths.reduce((a, b) => a + b, 0), y + rowH).lineWidth(0.5).strokeColor(GRID).stroke()
@@ -385,7 +386,7 @@ export function buildPdf(x: ExportData): Promise<Buffer> {
       doc.font('Helvetica').fontSize(9).fillColor('#374151').text(pdfText(row.name), L, y + 2, { width: 190, lineBreak: false, ellipsis: true })
       const bw = ((W - 330) * row.n) / max
       doc.roundedRect(L + 195, y + 1.5, Math.max(2, bw), 9, 2).fill(ACCENT)
-      doc.fillColor(INK).text(`${row.n} ${unit} (${Math.round((row.n / sum) * 100)}%)`, L + W - 125, y + 2, { width: 125, align: 'right' })
+      doc.fillColor(INK).text(`${row.n} ${unit} (${Math.round((row.n / (sum || 1)) * 100)}%)`, L + W - 125, y + 2, { width: 125, align: 'right' })
       doc.y = y + 16
       doc.x = L
     }
@@ -403,7 +404,7 @@ export function buildPdf(x: ExportData): Promise<Buffer> {
   bars('Quanto dura un ascolto', d.durations, 'ascolti')
 
   heading('Puntate ascoltate on demand')
-  if (d.episodes.length) tableRows(['Puntata', 'Programma', 'Ascoltatori', 'Ascolti'], d.episodes.slice(0, 40).map((e) => [e.title, e.program, e.listeners, e.plays]), [W - 330, 170, 80, 80])
+  if (d.episodes.length) tableRows(['Puntata', 'Programma', 'Ascoltatori', 'Ascolti', 'Ascolto medio'], d.episodes.slice(0, 40).map((e) => [e.title, e.program, e.listeners, e.plays, e.avgText]), [W - 345, 125, 65, 55, 100])
   else doc.font('Helvetica').fontSize(9).fillColor(MUTED).text('Nessuna puntata ascoltata in questo periodo.', L, doc.y)
 
   need(40)

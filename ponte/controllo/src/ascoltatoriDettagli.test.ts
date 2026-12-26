@@ -147,7 +147,7 @@ describe('HLS senza bot', () => {
 })
 
 describe('chi ascolta cosa e puntate', () => {
-  const ep = { episodeId: 'e1', programId: 'p1', title: 'Puntata del 1 dicembre', programTitle: 'Mattino' }
+  const ep = { episodeId: 'e1', programId: 'p1', title: 'Puntata del 1 dicembre', programTitle: 'Mattino', length: 3600 }
 
   it('ascolti delle puntate: in corso, poi registrati e contati per puntata e programma', () => {
     const t0 = at('2026-12-07T10:00')
@@ -165,8 +165,38 @@ describe('chi ascolta cosa e puntate', () => {
     // le puntate non entrano negli ascoltatori della diretta
     expect(d.listeners).toBe(0)
     expect(d.episodeListeners).toBe(2)
-    expect(d.episodes).toEqual([{ id: 'e1', title: 'Puntata del 1 dicembre', program: 'Mattino', listeners: 2, plays: 2 }])
-    expect(d.episodePrograms).toEqual([{ id: 'p1', title: 'Mattino', listeners: 2, plays: 2 }])
+    expect(d.episodes).toEqual([{ id: 'e1', title: 'Puntata del 1 dicembre', program: 'Mattino', listeners: 2, plays: 2, avgMinutes: null, avgPercent: null, avgText: '–' }])
+    expect(d.episodePrograms).toEqual([{ id: 'p1', title: 'Mattino', listeners: 2, plays: 2, avgMinutes: null, avgPercent: null, avgText: '–' }])
+  })
+
+  it('ascolto medio: misurato dalla pagina, senza gli ascolti sconosciuti e senza misure gonfiate', () => {
+    const t0 = at('2026-12-07T10:00')
+    const min = 60_000
+    const es = new EpisodeSessions(10 * min)
+    // iPhone: l'audio lo chiede un lettore con un altro nome, poi il telefono passa dal Wi-Fi al 4G
+    es.hit('93.44.12.201', 'AppleCoreMedia/1.0', ep, t0, 'aaaaaaaa1')
+    es.hit('37.1.2.3', 'AppleCoreMedia/1.0', ep, t0 + 5 * min, 'aaaaaaaa1')
+    expect(es.listened('aaaaaaaa1', 1200, t0 + 20 * min)).toBe(true)
+    // pausa di un quarto d'ora: l'ascolto è ancora lo stesso
+    expect(es.finished(t0 + 35 * min)).toEqual([])
+    expect(es.listened('aaaaaaaa1', 1800, t0 + 45 * min)).toBe(true)
+    // misura inventata: non passa il tempo trascorso (10 minuti)
+    es.hit('5.6.7.8', 'Mozilla/5.0 Chrome/131', ep, t0, 'bbbbbbbb2')
+    es.listened('bbbbbbbb2', 999_999, t0 + 10 * min)
+    // altra app: tempo sconosciuto, non entra nella media
+    es.hit('9.9.9.9', 'AltraApp/1.0', ep, t0)
+    // codici sconosciuti, storti o misure non valide
+    expect(es.listened('cccccccc3', 60, t0)).toBe(false)
+    expect(es.listened('', 60, t0)).toBe(false)
+    expect(es.listened('aaaaaaaa1', Number.NaN, t0)).toBe(false)
+    const done = es.finished(t0 + 5 * 60 * min)
+    expect(done.map((s) => s.heard)).toEqual([1800, 600, null])
+    expect(es.listened('aaaaaaaa1', 1900, t0 + 301 * min)).toBe(false)
+    const rec = new SessionRecorder(mkdtempSync(join(tmpdir(), 'dett-')), () => UNKNOWN)
+    for (const s of done) rec.record(s)
+    const d = details(rec.log.read(t0 - 1, t0 + 60 * min), null)
+    expect(d.episodes).toEqual([{ id: 'e1', title: 'Puntata del 1 dicembre', program: 'Mattino', listeners: 3, plays: 3, avgMinutes: 20, avgPercent: 33, avgText: '20 min (33%)' }])
+    expect(d.episodePrograms[0].avgText).toBe('20 min (33%)')
   })
 
   it('elenco di chi ascolta adesso e quanti per flusso, senza bot', () => {

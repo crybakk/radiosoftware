@@ -334,6 +334,7 @@ function Details({ r }: { r: ListenerStats }) {
               <th>Programma</th>
               <th>Ascoltatori</th>
               <th>Ascolti</th>
+              <th>Ascolto medio</th>
             </tr>
           </thead>
           <tbody>
@@ -343,19 +344,23 @@ function Details({ r }: { r: ListenerStats }) {
                 <td>{e.program}</td>
                 <td>{e.listeners}</td>
                 <td>{e.plays}</td>
+                <td>{e.avgText ?? '–'}</td>
               </tr>
             ))}
             {!d.episodes?.length && (
               <tr>
-                <td colSpan={4} className="hint">
+                <td colSpan={5} className="hint">
                   Nessuna puntata ascoltata in questo periodo.
                 </td>
               </tr>
             )}
           </tbody>
         </table>
+        <div className="hint">
+          Ascolto medio: quanto si ferma chi ascolta e che parte della puntata sente. Lo misura la pagina delle puntate della radio; "–" vuol dire che non c'è ancora nessun ascolto misurato.
+        </div>
         <div className="section-title">Per programma</div>
-        <Bars rows={(d.episodePrograms ?? []).map((p) => ({ name: p.title, n: p.listeners }))} unit="ascoltatori" />
+        <Bars rows={(d.episodePrograms ?? []).map((p) => ({ name: p.avgMinutes ? `${p.title} · in media ${p.avgText}` : p.title, n: p.listeners }))} unit="ascoltatori" />
       </section>
       <div className="hint">
         Gli indirizzi IP degli ascoltatori non vengono conservati. Le città sono indicative (chi usa il telefono può risultare nella città del suo operatore). Posizioni: IP Geolocation by
