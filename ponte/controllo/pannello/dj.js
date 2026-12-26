@@ -25,7 +25,7 @@ function drawDj(r) {
           const quando = d.lastSeen ? `ultima diretta ${new Date(d.lastSeen).toLocaleDateString('it-IT')}` : 'mai collegato'
           li.append(el('span', 't-main', d.name), el('span', 'hint', quando))
           li.append(
-            button('Nuova password', 'La vecchia password smette di funzionare', () => djAzione('password', d.name), 'small'),
+            button('Nuova password', 'La vecchia password smette di funzionare', () => confirm(`Dare una password nuova a ${d.name}? Quella di adesso smette subito di funzionare.`) && djAzione('password', d.name), 'small'),
             button('Elimina', 'Il DJ non potrà più collegarsi', () => confirm(`Eliminare il DJ ${d.name}?`) && djAzione('elimina', d.name), 'small danger')
           )
           return li

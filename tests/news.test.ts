@@ -244,7 +244,8 @@ describe('notiziario e annuncio troppo lenti', () => {
       await linea
       return s.fetch(u, i)
     }
-    const f = new NewsFetcher(dir, { fetch, now: () => NOW, waitMs: 20 })
+    // 300 ms: tanti per lo scaricamento libero di sotto (sulle macchine di prova lente 20 non bastavano), pochi per la prova
+    const f = new NewsFetcher(dir, { fetch, now: () => NOW, waitMs: 300 })
     const fonte = src({ url: 'https://x.it/gr.mp3', ifMissing: 'voce', fallbackText: 'Il notiziario torna tra poco' })
     const r = await f.forAir(fonte)
     expect(r.speak).toBe('Il notiziario torna tra poco')

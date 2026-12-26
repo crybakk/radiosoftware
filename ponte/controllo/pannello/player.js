@@ -292,6 +292,8 @@ function fail(text = 'Il browser non riesce a far partire l\'audio.', ripetibile
 /** automatico = ripartenza da sola dopo una caduta della rete (non il pulsante, le cuffie o la schermata di blocco). */
 function start(automatico) {
   const st = info?.station
+  // premuto prima che arrivi la prima risposta del server (linea lenta): almeno si dice cosa fare
+  if (!info) $('msg').textContent = 'Mi sto ancora collegando alla radio: riprova tra un attimo.'
   if (!st?.listen_url && !st?.hls_url) return
   if (automatico === true) inRipresa = true
   else {

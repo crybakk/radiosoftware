@@ -92,13 +92,17 @@ export function PuliziaSection({ refreshKey, onChanged, status }: { refreshKey: 
     return () => clearTimeout(t)
   }, [refreshKey, n, q])
 
-  // cambiando vista si riparte da zero; nei doppioni sono già scelte le copie da togliere
+  // Cambiando vista si riparte da zero. Quando invece si aggiorna solo la libreria (succede da sola ogni pochi minuti)
+  // restano sia i brani già scelti sia l'esito dell'ultima operazione: prima sparivano tutti e due.
   useEffect(() => {
-    if (vista === 'doppioni' && doppioni) setSel(new Set(doppioni.gruppi.flatMap((g) => g.tracks.filter((t) => t.id !== g.tieni).map((t) => t.id))))
-    else setSel(new Set())
+    setSel(new Set())
     setMsg(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vista, doppioni])
+  }, [vista])
+  // nei doppioni sono già scelte le copie da togliere: si rifà solo se i gruppi sono cambiati
+  const gruppi = vista === 'doppioni' ? JSON.stringify(doppioni?.gruppi.map((g) => [g.tieni, ...g.tracks.map((t) => t.id)]) ?? []) : ''
+  useEffect(() => {
+    if (gruppi) setSel(new Set((JSON.parse(gruppi) as number[][]).flatMap(([tieni, ...ids]) => ids.filter((id) => id !== tieni))))
+  }, [gruppi])
 
   const visibili: number[] = useMemo(() => {
     if (vista === 'controllare') return controllare?.tracks.map((t) => t.id) ?? []

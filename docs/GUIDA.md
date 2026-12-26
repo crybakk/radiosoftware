@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 26/12/2026, comandi premuti di fila e audio che si sovrappone: controllo generale e correzioni.
+**Ultimo aggiornamento:** 26/12/2026, comandi premuti di fila, doppi clic e audio che si sovrappone: controllo generale e correzioni.
 
 ## Indice
 
@@ -676,7 +676,7 @@ Un evento fa una serie di cose, in ordine, a un orario. Il modo più semplice: s
 | Annuncio vocale | un testo letto dalla voce sintetica ([Voce sintetica](#voce-sintetica)) |
 | Mix DJ | accende o spegne i cambi a tempo in automatico, anche con il livello per quella fascia (Conservativo, Morbido, DJ, Remix) ([Mix DJ](#mix-dj-cambi-a-tempo)); resta così fino a un evento che lo cambia |
 
-Con **▶ Prova** esegui subito un evento per vedere come va. **Duplica** crea una copia da modificare. In alto vedi
+Con **▶ Esegui ora** fai partire subito un evento, **in onda** (la regia chiede conferma). **Duplica** crea una copia da modificare. In alto vedi
 i prossimi eventi e, se attivo, il profilo di rotazione in uso.
 
 ### Eventi e rotazioni da remoto
@@ -1927,3 +1927,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 24/12/2026 | Server standalone: pagina **Musica** nel pannello per caricare musica, jingle e spot e fare tutto senza una regia |
 | 24/12/2026 | Server standalone: si può aggiungere una regia su PC in un secondo momento, portandosi dietro tutto, e tornare indietro |
 | 26/12/2026 | Controllo generale: STOP e AVANTI fermano anche il brano che sta già sfumando, comandi premuti di fila non si perdono; notiziario lento sostituito dopo 25 secondi; **Salta** e **Ferma** più sicuri nella diretta autonoma; player di Radio Esterna |
+| 26/12/2026 | Pannello e regia: i pulsanti rispondono sempre al primo clic, un doppio clic non salta due brani e non salva due volte; nelle puntate da rivedere titolo e taglio non si perdono più; **▶ Esegui ora** negli eventi chiede conferma |

@@ -169,7 +169,13 @@ function drawEvents(info) {
     $('ev-rot-now').append(el('div', 'hint', `Stesso artista non prima di ${i.rules.artistSeparationMinutes} min · stesso brano non prima di ${i.rules.titleSeparationMinutes} min · ${i.rules.jingleEvery > 0 ? `un jingle ogni ${i.rules.jingleEvery} brani` : 'niente jingle automatici'} · Mix DJ ${i.djMix ? 'acceso' : 'spento'}`))
   }
   const sel = $('ev-rot-select')
-  sel.replaceChildren(...(i?.profiles ?? []).map((p, n) => Object.assign(el('option', null, p.name || 'senza nome'), { value: String(n) })))
+  // l'elenco si rilegge ogni 30 secondi: la rotazione appena scelta non deve tornare da sola alla prima
+  const scelta = sel.selectedOptions[0]?.textContent
+  const profili = (i?.profiles ?? []).map((p) => p.name || 'senza nome')
+  seCambia('rotazioni', profili, () => {
+    sel.replaceChildren(...profili.map((nome, n) => Object.assign(el('option', null, nome), { value: String(n) })))
+    if (profili.includes(scelta)) sel.value = String(profili.indexOf(scelta))
+  })
   $('ev-rot-pick').hidden = !canCommand()
   sel.disabled = $('ev-rot-apply').disabled = !ctl || !i?.profiles.length
   $('ev-rot-normal').disabled = !ctl || !i?.rotation
@@ -591,11 +597,14 @@ function evActionFields(a) {
   }
 }
 
-$('ev-form').addEventListener('submit', async (ev) => {
+$('ev-form').addEventListener('submit', (ev) => {
   ev.preventDefault()
-  const f = ev.target
+  void salvaEvento(ev.target)
+})
+const salvaEvento = unaAllaVolta(async (f) => {
   const r = f.repeat.value
   const d = evDraft
+  if (!d) return
   d.label = f.label.value.trim()
   if (r === 'hourly') {
     d.time = `*:${String(Math.max(0, Math.min(59, Number(f.minute.value) || 0))).padStart(2, '0')}`
