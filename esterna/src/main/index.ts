@@ -11,7 +11,7 @@ import { controllaAttivazione } from '../../../src/main/attivazione.ts'
 import { RegistrazioneProgrammi, type RecorderLike, type StatoRegistrazioneProgrammi } from '../../../src/core/registrazioneProgrammi.ts'
 import { Aggiornamenti } from './aggiornamenti'
 import { accedi, Collegamento, normalizzaServer } from './collegamento'
-import { Registratore } from './registratore'
+import { avviaDove, Registratore } from './registratore'
 import { ServerHttp } from './server'
 import { guadagno, mixerPredefinito, pulisciMixer } from '../shared/mixer'
 import { applicaModifica, ESTENSIONI, leggiFile, nuoviBrani, playerPredefinito, pubblico, pulisciPlayer, type PlayerSalvato } from './player'
@@ -55,6 +55,7 @@ interface Salvate {
   player: PlayerSalvato
 }
 
+const cartellaPredefinita = (): string => join(app.getPath('documents'), NOME)
 const fileImpostazioni = (): string => join(app.getPath('userData'), 'impostazioni.json')
 let salvate: Salvate
 
@@ -67,7 +68,7 @@ function carica(): Salvate {
     mixer: mixerPredefinito(),
     programId: null,
     testo: '',
-    cartellaRegistrazioni: join(app.getPath('documents'), NOME),
+    cartellaRegistrazioni: cartellaPredefinita(),
     testoGrande: false,
     mostraAvanzate: false,
     player: playerPredefinito()
@@ -201,8 +202,9 @@ app.whenReady().then(async () => {
       return null
     },
     stop: async () => {
-      const r = await registratore.ferma()
+      // subito: mentre si chiude il file può già partire un'altra registrazione, che non va segnata come finita
       modo = null
+      const r = await registratore.ferma()
       return r ? { file: r.file, startedAt: new Date(r.inizio).toISOString(), endedAt: new Date(r.fine).toISOString() } : null
     },
     status: () => {
@@ -239,7 +241,10 @@ app.whenReady().then(async () => {
    */
   const avviaCopia = (): void => {
     if (registratore.attivo()) return
-    registratore.avvia(salvate.cartellaRegistrazioni, salvate.testo || 'Diretta esterna')
+    const titolo = salvate.testo || 'Diretta esterna'
+    // cartella su una chiavetta tolta: si usa quella di partenza. La copia non deve mai impedire di andare in onda
+    const r = avviaDove(registratore, [salvate.cartellaRegistrazioni, cartellaPredefinita()], titolo)
+    if (!r) return console.error('copia di sicurezza non partita: nessuna cartella si può usare')
     modo = 'locale'
     copiaAuto = true
     copiaDa = Date.now()
@@ -248,8 +253,8 @@ app.whenReady().then(async () => {
   const fermaCopia = async (): Promise<void> => {
     if (!copiaAuto || modo !== 'locale') return
     copiaAuto = false
-    const r = await registratore.ferma()
     modo = null
+    const r = await registratore.ferma()
     ultimoLocale = r?.file ?? ultimoLocale
     manda('locale', statoLocale())
   }
@@ -422,6 +427,8 @@ app.whenReady().then(async () => {
   })
   handle('esci', async () => {
     collegamento.ferma()
+    // uscendo mentre si è in onda la copia di sicurezza andrebbe avanti da sola
+    await fermaCopia()
     const h = http()
     // la sessione si chiude anche sul server
     if (h && salvate.server) {
@@ -501,8 +508,8 @@ app.whenReady().then(async () => {
       modo = 'locale'
     } else if (modo === 'locale') {
       copiaAuto = false
-      const r = await registratore.ferma()
       modo = null
+      const r = await registratore.ferma()
       ultimoLocale = r?.file ?? null
     }
     const s = statoLocale()

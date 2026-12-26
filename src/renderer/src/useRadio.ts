@@ -5,7 +5,9 @@ import { DEFAULT_SETTINGS } from '../../core/types'
 import type { PonteStatus } from '../../main/ponte'
 import { impostaLettore, precarica, PreviewPlayer, WebAudioBackend } from './audio'
 import { UplinkCapture } from './uplinkCapture'
+import { riaggancia, type Riaggancio } from './riaggancio'
 import { tieniSveglia } from './schedaSveglia'
+import { cosaSuona, type InOnda } from '../../core/titoloParlato'
 import { executeRemote, toRemoteState } from '../../core/remote'
 
 const api = window.radio
@@ -105,7 +107,7 @@ export function useRadio() {
   const main = snapshotMain(snapshot)
   useEffect(() => {
     void api.ponteReport(main)
-  }, [main.mode, main.onAir, main.artist, main.title]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [main.mode, main.onAir, main.suona, main.artist, main.title]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // pannello remoto: stato inviato a ogni cambiamento e ogni secondo, comandi eseguiti sul motore
   const cartsRef = useRef(cartTracks)
@@ -123,7 +125,6 @@ export function useRadio() {
   // cattura dell'audio da inviare: segue le impostazioni del ponte
   const captureKey = JSON.stringify([settings.ponte.enabled, settings.ponte.source, settings.ponte.inputDeviceId])
   useEffect(() => {
-    let cancelled = false
     const p = settings.ponte
     if (!p.enabled) {
       capture.stop()
@@ -131,24 +132,29 @@ export function useRadio() {
       setCaptureError(null)
       return
     }
-    capture
-      .start(p)
-      .then(() => {
-        if (cancelled) return
+    // l'ingresso che manca o si stacca si riprova da solo: appena il RodeCaster torna, torna anche l'audio
+    const r = riaggancia(() => capture.start(p), {
+      ok: () => {
         setCaptureError(null)
-        return api.ponteCapture(true, backend.ctx.sampleRate)
-      })
-      .catch((e: unknown) => {
-        if (cancelled) return
+        void api.ponteCapture(true, backend.ctx.sampleRate)
+      },
+      errore: (e) => {
         void api.ponteCapture(false, 0)
+        const motivo = e instanceof Error ? e.message : String(e)
         setCaptureError(
           p.source === 'ingresso'
-            ? `L'ingresso audio scelto per il server non si apre: controlla che il RodeCaster sia acceso e collegato (${e instanceof Error ? e.message : String(e)})`
-            : `Il collegamento al server non è partito: chiudi e riapri la regia (${e instanceof Error ? e.message : String(e)})`
+            ? `L'ingresso audio scelto per il server non si apre: controlla che il RodeCaster sia acceso e collegato. La regia riprova da sola (${motivo})`
+            : `Il collegamento al server non è partito. La regia riprova da sola; se resta così chiudila e riaprila (${motivo})`
         )
-      })
+      }
+    })
+    capture.onStaccato = () => {
+      void api.registroRegia("l'ingresso audio per il server si è staccato: la regia riprova da sola").catch(() => undefined)
+      r.subito()
+    }
     return () => {
-      cancelled = true
+      r.ferma()
+      capture.onStaccato = () => {}
       // ferma anche un avvio ancora in corso: al prossimo giro ne parte uno solo
       capture.stop()
     }
@@ -189,6 +195,10 @@ export function useRadio() {
     }
   }, [engine, backend])
 
+  /** Uscite audio scelte: se la scheda non c'è ancora (RodeCaster acceso dopo la regia) si riprova finché non torna. */
+  const usciteRef = useRef<Riaggancio | null>(null)
+  useEffect(() => () => usciteRef.current?.ferma(), [])
+
   const applySettings = useCallback(
     async (s: Settings) => {
       setSettings(s)
@@ -202,13 +212,17 @@ export function useRadio() {
         djStyles: s.djStyles,
         djLevel: s.djLevel
       })
-      try {
-        await backend.setOutputDevice(s.outputDeviceId)
-        await preview.setOutputDevice(s.previewDeviceId)
-        setAudioError(null)
-      } catch {
-        setAudioError('La scheda audio scelta non è disponibile: controlla che il RodeCaster sia collegato.')
-      }
+      usciteRef.current?.ferma()
+      usciteRef.current = riaggancia(
+        async () => {
+          await backend.setOutputDevice(s.outputDeviceId)
+          await preview.setOutputDevice(s.previewDeviceId)
+        },
+        {
+          ok: () => setAudioError(null),
+          errore: () => setAudioError('La scheda audio scelta non è disponibile: controlla che il RodeCaster sia acceso e collegato. La regia riprova da sola.')
+        }
+      )
       const ids = s.cartwall.filter((x): x is number => x != null)
       const tracks = new Map((await api.getTracks(ids)).map((t) => [t.id, t]))
       setCartTracks(s.cartwall.map((id) => (id == null ? null : (tracks.get(id) ?? null))))
@@ -316,7 +330,7 @@ export function useRadio() {
 
 export type Radio = ReturnType<typeof useRadio>
 
-function snapshotMain(s: PlayoutSnapshot): { mode: 'auto' | 'manual'; onAir: boolean; artist: string; title: string } {
+function snapshotMain(s: PlayoutSnapshot): { mode: 'auto' | 'manual'; onAir: boolean; suona: InOnda; artist: string; title: string } {
   const cur = s.onAir.at(-1)
-  return { mode: s.mode, onAir: !!cur, artist: cur?.track.artist ?? '', title: cur?.track.title ?? '' }
+  return { mode: s.mode, onAir: !!cur, suona: cosaSuona(s.onAir), artist: cur?.track.artist ?? '', title: cur?.track.title ?? '' }
 }

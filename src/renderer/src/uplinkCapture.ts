@@ -13,6 +13,10 @@ export class UplinkCapture {
   private source: AudioNode | null = null
   private loaded = false
   private gen = 0
+  /** L'ingresso audio si è staccato (RodeCaster spento o scollegato): da lì arriverebbe solo silenzio. */
+  onStaccato: () => void = () => {}
+  /** Scheda che si è staccata (groupId): si riapre quella. */
+  private staccata: string | null = null
   private ctx: AudioContext
   private program: AudioNode
   private send: (pcm: ArrayBuffer) => void
@@ -28,7 +32,7 @@ export class UplinkCapture {
   }
 
   async start(p: Pick<PonteSettings, 'source' | 'inputDeviceId'>): Promise<void> {
-    this.stop()
+    this.chiudi()
     // ogni start() (e ogni stop()) apre una nuova "generazione": se nel frattempo ne è partita
     // un'altra, questa si ritira e rilascia quello che ha aperto (nodo, microfono)
     const gen = this.gen
@@ -43,6 +47,7 @@ export class UplinkCapture {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           deviceId: p.inputDeviceId ? { exact: p.inputDeviceId } : undefined,
+          groupId: !p.inputDeviceId && this.staccata ? { exact: this.staccata } : undefined,
           channelCount: 2,
           echoCancellation: false,
           noiseSuppression: false,
@@ -52,6 +57,15 @@ export class UplinkCapture {
       if (gen !== this.gen) {
         for (const t of stream.getTracks()) t.stop()
         return
+      }
+      for (const t of stream.getAudioTracks()) {
+        t.addEventListener('ended', () => {
+          if (gen !== this.gen) return
+          // con "Predefinito di Windows" si aspetta la stessa scheda: Windows intanto ne sceglie un'altra (per esempio
+          // il microfono della webcam), che non deve andare in onda
+          this.staccata = t.getSettings().groupId || null
+          this.onStaccato()
+        })
       }
       source = this.ctx.createMediaStreamSource(stream)
     } else {
@@ -80,6 +94,11 @@ export class UplinkCapture {
   }
 
   stop(): void {
+    this.staccata = null
+    this.chiudi()
+  }
+
+  private chiudi(): void {
     this.gen++
     if (this.node) {
       try {

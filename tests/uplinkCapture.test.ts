@@ -16,15 +16,22 @@ class FakeNode {
     liveNodes.delete(this)
   }
 }
+const richieste: Record<string, unknown>[] = []
+let staccaScheda: () => void = () => {}
 const openTracks = new Set<{ stop: () => void }>()
 ;(globalThis as any).AudioWorkletNode = FakeNode
 ;(globalThis as any).navigator.mediaDevices = {
-  getUserMedia: async () => {
+  getUserMedia: async (c: { audio: Record<string, unknown> }) => {
+    richieste.push(c.audio)
     // l'ingresso audio impiega un po' ad aprirsi (permessi, driver)
     await new Promise((r) => setTimeout(r, 50))
-    const track = { stop: () => openTracks.delete(track) }
+    const track = {
+      stop: () => openTracks.delete(track),
+      addEventListener: (_ev: string, cb: () => void) => (staccaScheda = cb),
+      getSettings: () => ({ groupId: 'rodecaster' })
+    }
     openTracks.add(track)
-    return { getTracks: () => [track] }
+    return { getTracks: () => [track], getAudioTracks: () => [track] }
   }
 }
 const ctx = {
@@ -77,5 +84,27 @@ describe('UplinkCapture: avvii sovrapposti', () => {
     expect(openTracks.size).toBe(0)
     cap.stop()
     expect(liveNodes.size).toBe(0)
+  })
+
+  it('RodeCaster staccato: avvisa, e con "Predefinito di Windows" riapre la stessa scheda e non un\'altra', async () => {
+    const { UplinkCapture } = await import('../src/renderer/src/uplinkCapture')
+    const cap = new UplinkCapture(ctx as any, { connect() {}, disconnect() {} } as any, () => {})
+    let avvisi = 0
+    cap.onStaccato = () => avvisi++
+    await cap.start({ source: 'ingresso', inputDeviceId: '' })
+    expect(richieste.at(-1)!.groupId).toBeUndefined()
+    const vecchia = staccaScheda
+    vecchia()
+    expect(avvisi).toBe(1)
+    await cap.start({ source: 'ingresso', inputDeviceId: '' })
+    expect(richieste.at(-1)!.groupId).toEqual({ exact: 'rodecaster' })
+    // l'avviso di un ingresso già sostituito non conta
+    vecchia()
+    expect(avvisi).toBe(1)
+    // impostazioni cambiate: si riparte da capo
+    cap.stop()
+    await cap.start({ source: 'ingresso', inputDeviceId: '' })
+    expect(richieste.at(-1)!.groupId).toBeUndefined()
+    cap.stop()
   })
 })

@@ -104,6 +104,18 @@ interface Update {
 const who = (f?: { first_name?: string; username?: string }): string => `Telegram: ${f?.username ? `@${f.username}` : f?.first_name || 'qualcuno'}`
 const when = (iso: string): string => new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
+/** Lunghezza massima di un messaggio (Telegram ne accetta 4096). */
+export const MAX_TESTO = 4000
+
+/** Testo troppo lungo: si taglia alla fine di una riga, con "…". */
+export function accorcia(testo: string): string {
+  if (testo.length <= MAX_TESTO) return testo
+  const inizio = testo.slice(0, MAX_TESTO - 2)
+  const riga = inizio.lastIndexOf('\n')
+  // senza a capo vicini: non si taglia un'emoji a metà
+  return `${riga > MAX_TESTO / 2 ? inizio.slice(0, riga) : inizio.replace(/[\uD800-\uDBFF]$/, '')}\n…`
+}
+
 export class LabelBot {
   private readonly d: TelegramDeps
   private readonly fetch: Fetch
@@ -140,12 +152,15 @@ export class LabelBot {
 
   private async call(method: string, body: unknown, timeoutMs = 15_000, signal?: AbortSignal): Promise<any> {
     const isForm = body instanceof FormData
+    // Telegram rifiuta i messaggi oltre 4096 caratteri: un elenco lungo arriva tagliato invece di non arrivare
+    const testo = isForm ? undefined : (body as { text?: unknown } | undefined)?.text
+    const dati = typeof testo === 'string' ? { ...(body as object), text: accorcia(testo) } : body
     let r: Response
     try {
       r = await this.fetch(`https://api.telegram.org/bot${this.d.token}/${method}`, {
         method: 'POST',
         headers: isForm ? undefined : { 'Content-Type': 'application/json' },
-        body: isForm ? body : JSON.stringify(body),
+        body: isForm ? body : JSON.stringify(dati),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
       })
     } catch (e) {

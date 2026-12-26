@@ -67,6 +67,8 @@ export class AutonomousPlayer {
    * airsAt = quando andrà in onda: la voce si produce adesso e dice l'ora di quel momento.
    */
   interject: (airsAt: Date) => Promise<{ id: string; title: string; seconds: number } | null> = async () => null
+  /** Titolo che gli ascoltatori leggono durante un annuncio (quello di quando si parla). */
+  titoloAnnuncio: () => { title: string; artist: string } = () => ({ title: '', artist: '' })
   /** Brani dati alla riserva e non ancora partiti (Liquidsoap li tiene pronti), in ordine. */
   private reserveQueued: { path: string; seconds: number }[] = []
   /** Quando finisce il brano della riserva in onda adesso (null = la riserva non suona). */
@@ -352,7 +354,7 @@ export class AutonomousPlayer {
         this.history.slice(-RECENT_ARTISTS).map((t) => t.artist)
       )
     if (!next) throw new Error('nessun brano disponibile sul server')
-    if (!(await this.lq.push(annotate(this.lib.path(next), next.gainDb, announce ? undefined : next)))) {
+    if (!(await this.lq.push(annotate(this.lib.path(next), next.gainDb, announce ? this.titoloAnnuncio() : next)))) {
       if ('uid' in next) this.queue.unshift(next as ServerTrack & { uid: string })
       throw new Error('il mixer del ponte non risponde')
     }
@@ -381,7 +383,7 @@ export class AutonomousPlayer {
     const a = await this.announce(base + this.reserveQueued.reduce((n, q) => n + Math.max(0, q.seconds), 0) * 1000)
     if (a) {
       this.reserveGiven(this.lib.path(a), a.duration)
-      return this.lib.path(a)
+      return annotate(this.lib.path(a), 0, this.titoloAnnuncio())
     }
     const t = this.lib.pickRandom(
       this.history.map((x) => x.id),

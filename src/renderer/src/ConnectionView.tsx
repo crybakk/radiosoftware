@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { unisciBozza } from './bozza'
 import { ponteControlBase, ponteHostProblem, type PonteState } from '../../core/ponteClient'
 import type { PonteSettings } from '../../core/types'
 import { hhmm } from './format'
@@ -50,7 +51,12 @@ export function ConnectionView({ radio }: { radio: Radio }) {
   const st = radio.ponte
   const up = st?.uplink
 
-  useEffect(() => setDraft(radio.settings.ponte), [radio.settings.ponte])
+  const viste = useRef(radio.settings.ponte)
+  useEffect(() => {
+    const prima = viste.current
+    viste.current = radio.settings.ponte
+    setDraft((d) => unisciBozza(d, prima, radio.settings.ponte))
+  }, [radio.settings.ponte])
   useEffect(() => {
     if (draft.source === 'ingresso') void listInputDevices().then(setInputs)
   }, [draft.source])
@@ -89,6 +95,8 @@ export function ConnectionView({ radio }: { radio: Radio }) {
       setMsg({ kind: 'error', text: 'La frase segreta deve avere da 10 a 79 caratteri' })
       return
     }
+    // salvato tutto: si rilegge quello che la regia ha tenuto davvero
+    viste.current = draft
     await radio.saveSettings({ ponte: p })
     setMsg(null)
   }

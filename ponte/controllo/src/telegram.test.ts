@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Unknown, UnknownLabel } from './riconoscimento.ts'
-import { LabelBot, parseLabel } from './telegram.ts'
+import { accorcia, LabelBot, MAX_TESTO, parseLabel } from './telegram.ts'
 
 describe('etichetta scritta su Telegram', () => {
   it('legge "Artista - Titolo" e gli autori sulla riga sotto', () => {
@@ -194,5 +194,32 @@ describe('bot Telegram', () => {
     await bot.handle(msg('/sconosciuti'))
     expect(logs.join('\n')).toContain('fetch failed')
     expect(logs.join('\n')).not.toContain('SEGRETO')
+  })
+})
+
+describe('messaggi lunghi', () => {
+  it('oltre il limite di Telegram arrivano tagliati alla fine di una riga', () => {
+    expect(accorcia('corto')).toBe('corto')
+    const t = accorcia(Array.from({ length: 400 }, (_, i) => `• evento numero ${i}`).join('\n'))
+    expect(t.length).toBeLessThanOrEqual(MAX_TESTO)
+    expect(t).toMatch(/evento numero \d+\n…$/)
+    expect(accorcia('😀'.repeat(3000))).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+
+  it('un elenco lunghissimo parte già accorciato', async () => {
+    const inviati: { text: string }[] = []
+    const bot = new LabelBot({
+      token: 'T',
+      chatId: '-100',
+      stationName: 'Radio',
+      pending: () => [],
+      sections: [{ key: 'eventi', label: 'Eventi', render: () => 'evento\n'.repeat(1000) }],
+      fetch: async (_u: string, i?: RequestInit) => {
+        inviati.push(JSON.parse(String(i?.body)))
+        return new Response(JSON.stringify({ ok: true, result: {} }))
+      }
+    } as unknown as ConstructorParameters<typeof LabelBot>[0])
+    await bot.sendSection('eventi')
+    expect(inviati[0].text.length).toBeLessThanOrEqual(4096)
   })
 })

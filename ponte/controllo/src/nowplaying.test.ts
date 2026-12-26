@@ -77,3 +77,40 @@ describe('titolo in onda come AzuraCast', () => {
     expect(off.listeners.total).toBe(12)
   })
 })
+
+describe('titoli con le dirette esterne', () => {
+  const T0 = Date.parse('2026-12-26T20:00:00Z')
+  const parlato = { artist: 'Dj', title: 'Il programma', duration: 0, at: T0, source: 'parlato' }
+  const brano = { artist: 'A', title: 'Uno', duration: 200, at: T0 - 20_000, source: 'esterna' }
+
+  it('il brano riconosciuto prende il posto del titolo del programma, anche se è cominciato prima', () => {
+    const np = new NowPlaying()
+    np.set(parlato, T0)
+    np.set(brano, T0 + 1000)
+    expect(np.current()?.title).toBe('Uno')
+  })
+
+  it('un\'etichetta messa dopo, a brano finito, non torna in onda; un brano vero non si sostituisce', () => {
+    const np = new NowPlaying()
+    np.set(parlato, T0)
+    np.set(brano, T0 + 3600_000)
+    expect(np.current()?.title).toBe('Il programma')
+    np.set({ ...brano, title: 'Due', at: T0 + 5000 }, T0 + 5000)
+    np.set(brano, T0 + 6000)
+    expect(np.current()?.title).toBe('Due')
+  })
+
+  it('finita l\'esterna torna il brano della regia che sta ancora suonando', () => {
+    const np = new NowPlaying()
+    const regia = { artist: 'R', title: 'Lungo', duration: 300, at: T0, source: 'regia' }
+    np.set(regia, T0)
+    np.set({ ...parlato, at: T0 + 10_000 }, T0 + 10_000)
+    expect(np.riprende(regia, T0 + 60_000)).toBe(true)
+    expect(np.current()?.title).toBe('Lungo')
+    expect(np.history().length).toBe(0)
+    expect(np.riprende(regia, T0 + 61_000)).toBe(false)
+    // finito da un pezzo: no
+    np.set({ ...parlato, at: T0 + 100_000 }, T0 + 100_000)
+    expect(np.riprende(regia, T0 + 301_000)).toBe(false)
+  })
+})

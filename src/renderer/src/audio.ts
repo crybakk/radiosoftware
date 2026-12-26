@@ -274,6 +274,9 @@ export class WebPlayer implements Player {
     }
     await new Promise<void>((resolve, reject) => {
       if (this.audio.readyState >= 1) return resolve()
+      // file già risultato illeggibile (il Mix DJ apre il brano qualche secondo prima): l'avviso è già passato, inutile
+      // aspettarlo per 15 secondi mentre il brano in onda finisce
+      if (this.audio.error) return reject(new Error('file non leggibile'))
       const ok = (): void => {
         cleanup()
         resolve()

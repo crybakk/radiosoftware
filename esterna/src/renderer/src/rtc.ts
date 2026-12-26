@@ -88,7 +88,10 @@ export class InvioRtc {
     const pc = this.pc
     if (!pc) return
     if (m.t === 'risposta') {
-      pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => this.rinuncia())
+      pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => {
+        // intanto può essere partito un collegamento nuovo: quello non si tocca
+        if (this.pc === pc) this.rinuncia()
+      })
     } else {
       this.rinuncia()
     }

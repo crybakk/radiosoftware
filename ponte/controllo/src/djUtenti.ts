@@ -9,9 +9,10 @@
  * blocca per qualche minuto.
  */
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { promisify } from 'node:util'
 import { indirizzoLimite } from './limiti.ts'
+import { setAsideBroken } from './statoFile.ts'
 import { sameSecret } from './users.ts'
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: string, keylen: number) => Promise<Buffer>
@@ -71,8 +72,9 @@ export class DjUsers {
     try {
       const d = JSON.parse(readFileSync(file, 'utf8')) as { djs?: Dj[] }
       if (Array.isArray(d.djs)) this.djs = d.djs.filter((x) => x && validDjName(x.name) && x.salt && x.hash)
-    } catch {
-      // file che non c'è ancora
+    } catch (e) {
+      // file rovinato: una copia resta da parte (il prossimo salvataggio cancellerebbe tutti i DJ); se non c'è ancora, niente
+      if (existsSync(file)) setAsideBroken(file, e)
     }
   }
 
@@ -93,11 +95,17 @@ export class DjUsers {
   async add(name: string): Promise<string> {
     const n = name.trim()
     if (!validDjName(n)) throw new Error('nome del DJ: da 2 a 40 caratteri, solo lettere, numeri, punto, "-" e "_" (niente spazi)')
-    if (this.find(n) || (this.legacy.password && this.legacy.user.toLowerCase() === n.toLowerCase())) throw new Error('c\'è già un DJ con questo nome')
-    if (this.djs.length >= 200) throw new Error('troppi DJ')
+    const controlla = (): void => {
+      if (this.find(n) || (this.legacy.password && this.legacy.user.toLowerCase() === n.toLowerCase())) throw new Error('c\'è già un DJ con questo nome')
+      if (this.djs.length >= 200) throw new Error('troppi DJ')
+    }
+    controlla()
     const password = newDjPassword()
     const salt = randomBytes(16).toString('hex')
-    this.djs.push({ name: n, salt, hash: (await scryptAsync(password, salt, 32)).toString('hex'), createdAt: this.now() })
+    const hash = (await scryptAsync(password, salt, 32)).toString('hex')
+    // intanto l'elenco può essere cambiato (due richieste insieme)
+    controlla()
+    this.djs.push({ name: n, salt, hash, createdAt: this.now() })
     this.save()
     return password
   }
@@ -107,8 +115,11 @@ export class DjUsers {
     const d = this.find(name)
     if (!d) throw new Error('DJ non trovato')
     const password = newDjPassword()
-    d.salt = randomBytes(16).toString('hex')
-    d.hash = (await scryptAsync(password, d.salt, 32)).toString('hex')
+    const salt = randomBytes(16).toString('hex')
+    const hash = (await scryptAsync(password, salt, 32)).toString('hex')
+    if (!this.djs.includes(d)) throw new Error('DJ non trovato')
+    d.salt = salt
+    d.hash = hash
     this.save()
     return password
   }
