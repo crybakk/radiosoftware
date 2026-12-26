@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AutonomousPlayer } from './autonoma.ts'
 import type { ServerTrack } from './libreria.ts'
 
@@ -27,7 +27,12 @@ function mixer() {
       if (!on) m.coda = []
       return true
     },
-    skip: async () => true
+    salti: 0,
+    skip: async () => {
+      m.salti++
+      m.coda.shift()
+      return true
+    }
   }
   return m
 }
@@ -69,5 +74,85 @@ describe('diretta autonoma: revisione', () => {
     expect(p.state().active).toBe(true)
     expect(lq.coda).toHaveLength(1)
     expect(p.state().prepared).not.toBeNull()
+  })
+
+  it('"Salta" premuto due volte di fila salta un brano solo: quello appena partito resta', async () => {
+    let ora = 1_000_000
+    const lq = mixer()
+    const p = new AutonomousPlayer(libreria as never, lq, () => ora)
+    await p.run({ type: 'start' })
+    // subito dopo "avvia" il primo brano non è ancora partito: "salta" lo toglierebbe
+    await p.run({ type: 'skip' })
+    expect(lq.salti).toBe(0)
+    p.onTrackStart('/musica/a.mp3')
+    ora += 60_000
+    await Promise.all([p.run({ type: 'skip' }), p.run({ type: 'skip' })])
+    ora += 500
+    await p.run({ type: 'skip' })
+    expect(lq.salti).toBe(1)
+    expect(lq.coda).toHaveLength(1)
+    // partito: si può saltare di nuovo, anche subito
+    p.onTrackStart('/musica/b.mp3')
+    await p.run({ type: 'skip' })
+    expect(lq.salti).toBe(2)
+    expect(lq.coda).toHaveLength(1)
+    // il mixer non avvisa mai (avviso perso): dopo qualche secondo "salta" funziona di nuovo
+    ora += 5000
+    await p.run({ type: 'skip' })
+    expect(lq.salti).toBe(3)
+  })
+
+  it('"Ferma" mentre la diretta si sta avviando: non va in onda', async () => {
+    const lq = mixer()
+    const p = new AutonomousPlayer(libreria as never, lq)
+    const avvisi: string[] = []
+    p.onActive = (on) => avvisi.push(String(on))
+    let pronto: (v: null) => void = () => {}
+    p.interject = () => new Promise((r) => (pronto = r))
+    const avvio = p.run({ type: 'start' })
+    const ferma = p.run({ type: 'stop' })
+    pronto(null)
+    await Promise.all([avvio, ferma])
+    expect(p.state()).toMatchObject({ active: false, prepared: null })
+    expect(lq.attiva).toBe(false)
+    expect(lq.coda).toEqual([])
+    expect(avvisi).toEqual([])
+  })
+
+  it('"Avvia, Ferma, Avvia" di fila: vale l\'ultimo', async () => {
+    const lq = mixer()
+    const p = new AutonomousPlayer(libreria as never, lq)
+    let pronto: (v: null) => void = () => {}
+    p.interject = () => new Promise((r) => (pronto = r))
+    const primo = p.run({ type: 'start' })
+    const ferma = p.run({ type: 'stop' })
+    p.interject = async () => null
+    const secondo = p.run({ type: 'start' })
+    pronto(null)
+    await Promise.all([primo, ferma, secondo])
+    expect(p.state().active).toBe(true)
+    expect(lq.attiva).toBe(true)
+    expect(lq.coda).toHaveLength(1)
+  })
+
+  it('il mixer non prende il brano successivo: si riprova, la diretta non si ferma', async () => {
+    vi.useFakeTimers()
+    try {
+      const lq = mixer()
+      const p = new AutonomousPlayer(libreria as never, lq)
+      await p.run({ type: 'start' })
+      lq.coda = []
+      p.onTrackStart('/musica/a.mp3')
+      const vero = lq.push
+      lq.push = async () => false
+      await vi.advanceTimersByTimeAsync(161_000)
+      expect(p.state().prepared).toBeNull()
+      lq.push = vero
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(p.state().prepared).not.toBeNull()
+      expect(lq.coda).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

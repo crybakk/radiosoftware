@@ -20,6 +20,11 @@ export function tempo(sec: number): string {
 
 export const nomeBrano = (b: Pick<BranoPlayer, 'artista' | 'titolo'>): string => (b.artista ? `${b.artista} – ${b.titolo}` : b.titolo)
 
+/** Il doppio clic su ↑ ↓ ✕ o ▶ non è un doppio clic sulla riga: spostando due volte un brano non deve andare in onda. */
+export function suUnPulsante(el: EventTarget | null): boolean {
+  return !!(el as { closest?: (s: string) => unknown } | null)?.closest?.('button')
+}
+
 /** Il brano che parte dopo `id` (null se era l'ultimo o non c'è più). */
 export function successivo(brani: BranoPlayer[], id: string): BranoPlayer | null {
   const i = brani.findIndex((b) => b.id === id)
@@ -36,6 +41,8 @@ export function Player({ imp, setImp, motore }: { imp: Impostazioni; setImp: (i:
   // l'elenco aggiornato anche dentro i richiami del lettore (fine del brano)
   const ultimo = useRef(p)
   ultimo.current = p
+  const impOra = useRef(imp)
+  impOra.current = imp
 
   useEffect(() => {
     lettore.setVolume(p.volumeDb)
@@ -49,21 +56,48 @@ export function Player({ imp, setImp, motore }: { imp: Impostazioni; setImp: (i:
   }, [lettore])
 
   const salva = (n: ImpostazioniPlayer): void => {
-    setImp({ ...imp, player: n })
+    // le impostazioni di adesso: mentre un brano carica si può aver cambiato altro (microfoni, cuffia)
+    setImp({ ...impOra.current, player: n })
     api.salvaPlayer(n).catch((e: unknown) => setErrore(testoErrore(e)))
   }
 
-  const suona = async (b: BranoPlayer): Promise<void> => {
+  /** Manda in onda un brano. Falso se il file non si riesce a suonare. */
+  const suona = async (b: BranoPlayer): Promise<boolean> => {
+    const prima = lettore.stato()
+    // ▶ premuto due volte di fila: il brano è già partito, non ricomincia da capo
+    if (prima.id === b.id && (prima.carica || (prima.suona && prima.posizione < 1.5))) return true
     setErrore(null)
     await lettore.suona(b.id)
     const s = lettore.stato()
-    if (s.id !== b.id || !s.suona) return
+    // intanto è stato premuto Ferma o un altro brano
+    if (s.id !== b.id) return true
+    if (!s.suona) {
+      // non è partito: il titolo del brano di prima non deve restare agli ascoltatori
+      if (s.errore) api.branoInOnda(null)
+      return !s.errore
+    }
     api.branoInOnda({ artista: b.artista, titolo: b.titolo, durata: s.durata || b.durata })
     // durata misurata la prima volta: resta nell'elenco
     if (!b.durata && s.durata) {
       const x = ultimo.current
       salva({ ...x, brani: x.brani.map((y) => (y.id === b.id ? { ...y, durata: s.durata } : y)) })
     }
+    return true
+  }
+
+  /** Finito un brano: con "Uno dopo l'altro" parte il successivo; quelli che non si riescono a suonare si saltano. */
+  const dopoDi = async (id: string): Promise<void> => {
+    const saltati: string[] = []
+    let b = ultimo.current.unoDopoAltro ? successivo(ultimo.current.brani, id) : null
+    while (b && !(await suona(b))) {
+      saltati.push(nomeBrano(b))
+      b = successivo(ultimo.current.brani, b.id)
+    }
+    if (!b) {
+      lettore.ferma(true)
+      api.branoInOnda(null)
+    }
+    if (saltati.length) setErrore(`Non riesco a suonare ${saltati.join(', ')}: ${b ? 'sono passato al brano dopo' : 'non ci sono altri brani'}.`)
   }
 
   const ferma = (): void => {
@@ -72,15 +106,7 @@ export function Player({ imp, setImp, motore }: { imp: Impostazioni; setImp: (i:
   }
 
   useEffect(() => {
-    lettore.onFine = (id) => {
-      const x = ultimo.current
-      const dopo = x.unoDopoAltro ? successivo(x.brani, id) : null
-      if (dopo) void suona(dopo)
-      else {
-        lettore.ferma(true)
-        api.branoInOnda(null)
-      }
-    }
+    lettore.onFine = (id) => void dopoDi(id)
   })
 
   const sposta = (i: number, d: -1 | 1): void => {
@@ -151,7 +177,7 @@ export function Player({ imp, setImp, motore }: { imp: Impostazioni; setImp: (i:
       {p.brani.length ? (
         <ol className="elenco-brani">
           {p.brani.map((b, i) => (
-            <li key={b.id} className={b.id === st.id ? 'attuale' : ''} onDoubleClick={() => void suona(b)}>
+            <li key={b.id} className={b.id === st.id ? 'attuale' : ''} onDoubleClick={(e) => !suUnPulsante(e.target) && void suona(b)}>
               <button className="piccolo suona" onClick={() => void suona(b)} title="Manda in onda questo brano">
                 ▶
               </button>

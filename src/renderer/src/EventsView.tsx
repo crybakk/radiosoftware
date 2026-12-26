@@ -1,7 +1,7 @@
 import type { Playlist } from '../../core/db'
 import { DJ_LEVELS, type DjLevel } from '../../core/djMix'
 import { AiRotationSection } from './AiRotationSection'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { nextOccurrences } from '../../core/events'
 import {
   ACTION_LABELS,
@@ -217,15 +217,29 @@ export function EventsView({ radio }: { radio: Radio }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [radio.events])
 
+  // Salva premuto due volte: l'evento nuovo si crea una volta sola (altrimenti andrebbe in onda doppio)
+  const saving = useRef(false)
   const save = async (): Promise<void> => {
-    if (!draft) return
+    if (!draft || saving.current) return
+    saving.current = true
     try {
       setError(null)
       await radio.reloadEvents(await window.radio.saveEvent(draft))
       setDraft(null)
     } catch (e) {
       setError(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e))
+    } finally {
+      saving.current = false
     }
+  }
+  /** Le azioni partono davvero in onda (non è un ascolto in cuffia): si chiede prima, come dal pannello. */
+  const run = async (e: ScheduledEvent): Promise<void> => {
+    const ok = await conferma({
+      titolo: `Eseguire adesso "${e.label || whenText(e)}"?`,
+      testo: 'Le azioni partono subito in onda, come quando arriva il suo orario.',
+      si: 'Sì, esegui adesso'
+    })
+    if (ok) await radio.engine.runEvent(e)
   }
 
   const upcoming = nextOccurrences(radio.events, now, 6)
@@ -331,8 +345,8 @@ export function EventsView({ radio }: { radio: Radio }) {
                   {!e.enabled && <div className="hint">disattivato</div>}
                 </td>
                 <td className="t-actions">
-                  <button className="small" title="Esegui adesso" onClick={() => void radio.engine.runEvent(e)}>
-                    ▶ Prova
+                  <button className="small" title="Fa partire subito le azioni, in onda" onClick={() => void run(e)}>
+                    ▶ Esegui ora
                   </button>
                   <button
                     className="small"
@@ -442,8 +456,9 @@ function EventEditor({
   }
 
   return (
-    <div className="modal" onClick={onClose}>
-      <div className="modal-body editor wide" onClick={(e) => e.stopPropagation()}>
+    // un clic fuori non chiude: si perderebbe quello che si è scritto (si esce con Annulla o Salva)
+    <div className="modal">
+      <div className="modal-body editor wide">
         <div className="section-title">{draft.id ? 'Modifica evento' : 'Nuovo evento'}</div>
 
         <div className="form-grid">

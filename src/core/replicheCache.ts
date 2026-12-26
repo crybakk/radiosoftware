@@ -106,9 +106,15 @@ export class ReplicheCache {
         const gia = existsSync(parte) ? statSync(parte).size : 0
         const res = await this.fetchFn(url, gia ? { headers: { Range: `bytes=${gia}-` } } : undefined)
         if (res.status === 416 && gia) {
-          // già tutto scaricato
-          renameSync(parte, file)
-          return file
+          // già tutto scaricato, se la grandezza è quella giusta; altrimenti la puntata sul server è cambiata
+          // (rifatta più corta): il pezzo vecchio non serve e si ricomincia da capo
+          await res.body?.cancel().catch(() => undefined)
+          if (this.totale(res, 0) === gia) {
+            renameSync(parte, file)
+            return file
+          }
+          unlinkSync(parte)
+          throw new Error('la puntata sul server è cambiata')
         }
         if (!res.ok || !res.body) throw new Error(`il server risponde ${res.status}`)
         const riparte = gia > 0 && res.status === 206
@@ -136,6 +142,9 @@ export class ReplicheCache {
 
   private async scrivi(body: ReadableStream<Uint8Array>, file: string, accoda: boolean): Promise<void> {
     const out = createWriteStream(file, { flags: accoda ? 'a' : 'w' })
+    // disco pieno o cartella non scrivibile: l'errore arriva da qui e ferma solo lo scaricamento, non la regia
+    const guasto = new Promise<never>((_, j) => out.once('error', j))
+    guasto.catch(() => undefined)
     const max = this.opts.velocitaMax ?? VELOCITA_MAX
     const inizio = Date.now()
     let byte = 0
@@ -150,16 +159,22 @@ export class ReplicheCache {
             j(new Error('nessun dato dal server'))
           }, this.opts.silenzioMs ?? 30_000)
         })
-        const { done, value } = await Promise.race([reader.read(), scaduto]).finally(() => clearTimeout(t))
+        const { done, value } = await Promise.race([reader.read(), scaduto, guasto]).finally(() => clearTimeout(t))
         if (done) break
-        if (!out.write(value)) await new Promise<void>((r) => out.once('drain', () => r()))
+        if (!out.write(value)) await Promise.race([new Promise<void>((r) => out.once('drain', () => r())), guasto])
         byte += value.length
         // velocità limitata: la linea serve prima di tutto alla diretta
         const anticipo = (byte / max) * 1000 - (Date.now() - inizio)
         if (max > 0 && anticipo > 50) await pausa(anticipo)
       }
+      await Promise.race([new Promise<void>((r) => out.end(() => r())), guasto])
+    } catch (e) {
+      void reader.cancel().catch(() => undefined)
+      // quello che è arrivato resta sul disco: il tentativo dopo riprende da lì
+      if (!out.errored) await Promise.race([new Promise<void>((r) => out.end(() => r())), guasto]).catch(() => undefined)
+      throw e
     } finally {
-      await new Promise<void>((r, j) => out.end((e?: Error | null) => (e ? j(e) : r())))
+      out.destroy()
     }
   }
 

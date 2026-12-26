@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ManagedProgram, ManagedProgramInput, ManagedPrograms, PonteProgram } from '../../core/ponteClient'
 import { Riquadri } from './Riquadri'
 import { episodeLabel } from './puntate'
@@ -60,12 +60,16 @@ export function ProgramsView({ radio }: { radio: Radio }) {
     )
   }
 
+  // chiudendo la finestra mentre si aspetta il server, la replica non va più in coda
+  const replayAperta = useRef(replay)
+  replayAperta.current = replay
   const sendReplay = async (where: 'next' | 'end'): Promise<void> => {
-    if (!replay) return
+    if (!replay || replayBusy) return
     setReplayBusy(true)
     setReplayError(null)
     try {
       const t = await api.ponteReplay(replay.program.id, replay.episodeId || undefined)
+      if (replayAperta.current?.program.id !== replay.program.id) return
       if (!t) throw new Error('Puntata non trovata sul server: premi "Aggiorna" e riprova.')
       radio.engine.enqueue(t, where === 'next' ? 0 : undefined)
       setReplay(null)
@@ -94,14 +98,19 @@ export function ProgramsView({ radio }: { radio: Radio }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
 
+  // Salva premuto due volte con la linea lenta: il programma nuovo si crea una volta sola
+  const saving = useRef(false)
   const save = async (): Promise<void> => {
-    if (!draft) return
+    if (!draft || saving.current) return
+    saving.current = true
     try {
       setFormError(null)
       setData(await api.programSave(draft))
       setDraft(null)
     } catch (e) {
       setFormError(clean(e))
+    } finally {
+      saving.current = false
     }
   }
 
@@ -268,7 +277,8 @@ export function ProgramsView({ radio }: { radio: Radio }) {
       )}
 
       {draft && (
-        <div className="modal" onClick={() => setDraft(null)}>
+        // un clic fuori non chiude: si perderebbe quello che si è scritto
+        <div className="modal">
           <div className="modal-body editor" onClick={(e) => e.stopPropagation()}>
             <div className="section-title">{draft.id ? 'Modifica programma' : 'Nuovo programma'}</div>
             <div className="form-grid">

@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { NewsFetcher, parseFeed, validateSource, type NewsSource } from '../src/core/news'
-import { expandEvent, EXTERNAL_TIMEOUT_MS, newsTrack } from '../src/core/eventActions'
+import { NewsFetcher, parseFeed, type NewsSource } from '../src/core/news'
+import { expandEvent, EXTERNAL_TIMEOUT_MS, EXTERNAL_TOTAL_MS, newsTrack } from '../src/core/eventActions'
+import { EVENT_LIMIT_SECONDS } from '../src/core/playout'
 import type { ScheduledEvent } from '../src/core/types'
 
 const NOW = Date.parse('2026-11-15T20:05:00Z')
@@ -29,13 +30,6 @@ describe('feed dei notiziari', () => {
       <entry><title>Ultimo</title><updated>2026-11-15T19:00:00Z</updated><link rel="enclosure" href="https://x.it/c.mp3"/></entry></feed>`
     expect(parseFeed(xml)?.url).toBe('https://x.it/c.mp3')
     expect(parseFeed('<rss><channel></channel></rss>')).toBeNull()
-  })
-
-  it('controlla le fonti', () => {
-    expect(() => validateSource({ name: '', url: 'https://x.it' })).toThrow(/nome/)
-    expect(() => validateSource({ name: 'GR', url: 'ftp://x' })).toThrow(/http/)
-    expect(() => validateSource({ name: 'GR', url: 'https://x.it', ifMissing: 'file' })).toThrow(/file/)
-    expect(validateSource({ name: 'GR', url: 'https://x.it/f.xml', maxAgeMinutes: -5 }).maxAgeMinutes).toBe(0)
   })
 })
 
@@ -124,7 +118,6 @@ describe('download dei notiziari', () => {
     // voce sintetica al posto del notiziario
     const voce = await f.forAir(src({ ifMissing: 'voce', fallbackText: 'Il notiziario non è disponibile.' }))
     expect(voce).toMatchObject({ item: null, speak: 'Il notiziario non è disponibile.', fresh: false })
-    expect(() => validateSource({ name: 'GR', url: 'https://x.it', ifMissing: 'voce' })).toThrow(/testo/)
   })
 })
 
@@ -241,6 +234,44 @@ describe('notiziari: feed e file ostili o rotti', () => {
 })
 
 describe('notiziario e annuncio troppo lenti', () => {
+  it('linea lenta: dopo l\'attesa va in onda il ripiego scelto, e lo scaricamento continua per la volta dopo', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'news-'))
+    const s = server()
+    s.routes.set('https://x.it/gr.mp3', audio())
+    let sblocca!: () => void
+    const linea = new Promise<void>((r) => (sblocca = r))
+    const fetch: typeof s.fetch = async (u, i) => {
+      await linea
+      return s.fetch(u, i)
+    }
+    // 300 ms: tanti per lo scaricamento libero di sotto (sulle macchine di prova lente 20 non bastavano), pochi per la prova
+    const f = new NewsFetcher(dir, { fetch, now: () => NOW, waitMs: 300 })
+    const fonte = src({ url: 'https://x.it/gr.mp3', ifMissing: 'voce', fallbackText: 'Il notiziario torna tra poco' })
+    const r = await f.forAir(fonte)
+    expect(r.speak).toBe('Il notiziario torna tra poco')
+    expect(r.note).toMatch(/linea lenta/)
+    const poi = f.latest(fonte)
+    sblocca()
+    await poi
+    expect((await f.forAir(fonte)).fresh).toBe(true)
+  })
+
+  it('un evento con più azioni lente finisce prima del limite del motore e tiene i brani pronti', async () => {
+    expect(EXTERNAL_TOTAL_MS).toBeLessThan(EVENT_LIMIT_SECONDS * 1000)
+    vi.useFakeTimers()
+    try {
+      const mai = () => new Promise<never>(() => {})
+      const actions = [{ type: 'news', sourceId: 'a', title: 'A' }, { type: 'voice', text: 'x' }, { type: 'news', sourceId: 'b', title: 'B' }, { type: 'stream', url: 'http://x/s', minutes: 1, title: 'Flusso' }]
+      const p = expandEvent({} as never, { id: 1, actions } as unknown as ScheduledEvent, { now: () => new Date(NOW), runCommand: () => {}, news: mai, voice: mai })
+      let steps: Awaited<typeof p> | null = null
+      void p.then((x) => (steps = x))
+      await vi.advanceTimersByTimeAsync(EXTERNAL_TOTAL_MS + 100)
+      expect(steps!.map((x) => x.kind)).toEqual(['error', 'error', 'error', 'tracks'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('dopo il tempo massimo l\'evento va avanti con un errore', async () => {
     vi.useFakeTimers()
     try {

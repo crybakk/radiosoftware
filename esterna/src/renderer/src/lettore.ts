@@ -64,6 +64,8 @@ export class Lettore {
     this.onda = onda
     this.collega()
     this.el.addEventListener('ended', () => {
+      // "Ferma" premuto proprio sulla fine: il brano si sta già chiudendo e non ne deve partire un altro
+      if (this.fermaTimer) return
       const id = this.s.id
       this.cambia({ suona: false, posizione: this.s.durata })
       if (id) this.onFine(id)
@@ -72,7 +74,11 @@ export class Lettore {
       if (Number.isFinite(this.el.duration)) this.cambia({ durata: this.el.duration })
     })
     this.el.addEventListener('error', () => {
-      if (this.s.id) this.cambia({ suona: false, carica: false, errore: 'Questo file non si riesce a suonare: forse è rovinato.' })
+      const { id, suona } = this.s
+      if (!id) return
+      this.cambia({ suona: false, carica: false, errore: 'Questo file non si riesce a suonare: forse è rovinato.' })
+      // rovinato a metà: per chi ascolta il brano è finito qui, si passa al successivo (se previsto)
+      if (suona && !this.fermaTimer) this.onFine(id)
     })
   }
 
@@ -144,6 +150,7 @@ export class Lettore {
     this.url = URL.createObjectURL(new Blob([dati]))
     this.el.src = this.url
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {})
+    if (n !== this.richiesta) return
     this.fade.gain.cancelScheduledValues(this.ctx.currentTime)
     this.fade.gain.setValueAtTime(1, this.ctx.currentTime)
     try {

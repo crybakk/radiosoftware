@@ -1,12 +1,12 @@
 // Playlist tue stile RadioDJ (richiesta di cristian, 06/12/2026): elenchi di brani scelti a mano,
 // da mettere in coda tutti insieme o da tenere a lato della ricerca brani come "preferiti" a portata di mano.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Playlist } from '../../core/db'
 import type { Track } from '../../core/types'
 import { KIND_LABEL, mmss } from './format'
 import type { Radio } from './useRadio'
 import { useConferma } from './Conferma'
-import { useDoppioClic } from './doppioClic'
+import { clicSingolo, useDoppioClic } from './doppioClic'
 
 const SCELTA = 'regia-playlist-scelta'
 
@@ -121,17 +121,24 @@ export function PlaylistBox({
     for (const it of items) engine.enqueue(it.track)
     avvisa(`${items.length} brani messi in fondo alla coda`)
   }
+  // "Crea" premuto due volte: una playlist sola
+  const salvando = useRef(false)
   const salvaNome = async (): Promise<void> => {
-    if (!nome) return
-    if (nome.modo === 'nuova') {
-      const id = await window.radio.createPlaylist(nome.testo)
-      pl.choose(id)
-    } else if (current) {
-      await window.radio.renamePlaylist(current.id, nome.testo)
+    if (!nome || salvando.current) return
+    salvando.current = true
+    try {
+      if (nome.modo === 'nuova') {
+        const id = await window.radio.createPlaylist(nome.testo)
+        pl.choose(id)
+      } else if (current) {
+        await window.radio.renamePlaylist(current.id, nome.testo)
+      }
+      setNome(null)
+      setAltro(false)
+      await pl.reload()
+    } finally {
+      salvando.current = false
     }
-    setNome(null)
-    setAltro(false)
-    await pl.reload()
   }
   const cancella = async (): Promise<void> => {
     if (!current) return
@@ -165,7 +172,7 @@ export function PlaylistBox({
                 </option>
               ))}
             </select>
-            <button className="small primary" disabled={!items.length} onClick={tuttaInCoda} title="Mette tutti i brani della playlist in fondo alla coda, nell'ordine">
+            <button className="small primary" disabled={!items.length} onClick={clicSingolo(tuttaInCoda)} title="Mette tutti i brani della playlist in fondo alla coda, nell'ordine">
               Tutta in coda
             </button>
             <button className={`small ${altro ? 'on' : ''}`} onClick={() => setAltro(!altro)} title="Nuova playlist, cambia nome, cancella">
@@ -242,10 +249,10 @@ export function PlaylistBox({
                 <div className="t-dur">{mmss(it.track.duration)}</div>
                 <div className="t-actions">
                   {preview(it.track)}
-                  <button className="small" title="Metti come prossimo" onClick={() => engine.enqueue(it.track, 0)}>
+                  <button className="small" title="Metti come prossimo" onClick={clicSingolo(() => void engine.enqueue(it.track, 0))}>
                     Prossimo
                   </button>
-                  <button className="small primary" title="Aggiungi in fondo alla coda" onClick={() => engine.enqueue(it.track)}>
+                  <button className="small primary" title="Aggiungi in fondo alla coda" onClick={clicSingolo(() => void engine.enqueue(it.track))}>
                     + Coda
                   </button>
                   <button

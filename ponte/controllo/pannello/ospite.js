@@ -147,6 +147,8 @@ function cleanup() {
   closeAudio()
   $('g-radio').pause()
   $('g-radio').removeAttribute('src')
+  // senza load() il collegamento con la radio resterebbe aperto
+  $('g-radio').load()
 }
 
 /** Le richieste ancora senza risposta non l'avranno più (connessione chiusa). */

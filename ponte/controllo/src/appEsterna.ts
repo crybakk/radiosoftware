@@ -585,13 +585,26 @@ export class AppEsterna {
     this.sendTo(this.conn.peer, { t: 'in-corso', brano: nuovo ? { titolo: c!.titolo, tra: (nuovo.entra - this.now()) / 1000 } : null })
   }
 
+  /** Comandi IN ONDA / FUORI ONDA al mixer, uno alla volta e nell'ordine in cui sono stati premuti. */
+  private filaOnda: Promise<unknown> = Promise.resolve()
+
+  /**
+   * Manda al mixer il comando quando quello prima ha finito: premuti uno subito dopo l'altro (linea lenta, dito
+   * veloce) due comandi insieme potrebbero arrivare al contrario, e chi ha premuto FUORI ONDA restare in onda.
+   */
+  private mandaOnda(on: boolean): Promise<boolean> {
+    const p = this.filaOnda.then(() => this.d.lq('/app/onda', { on }))
+    this.filaOnda = p.catch(() => false)
+    return p
+  }
+
   /** IN ONDA / FUORI ONDA. */
   async setOnda(on: boolean, ritenta = false): Promise<void> {
     if (!on) this.attesa = null
     if (on && !this.conn) return
     const richiesta = ++this.ondaRichieste
     this.ultimaOnda = on
-    const ok = await this.d.lq('/app/onda', { on })
+    const ok = await this.mandaOnda(on)
     if (on) this.attesa = null
     if (!ok) {
       if (!ritenta) this.log(`il mixer non ha confermato ${on ? 'IN ONDA' : 'FUORI ONDA'}`)
@@ -625,7 +638,7 @@ export class AppEsterna {
   async riallinea(): Promise<boolean> {
     if (!this.inOnda) return true
     const richiesta = this.ondaRichieste
-    const ok = await this.d.lq('/app/onda', { on: true })
+    const ok = await this.mandaOnda(true)
     // nel frattempo è arrivato un altro comando (FUORI ONDA): vale quello, che si rimanda perché il nostro
     // IN ONDA potrebbe essere arrivato al mixer dopo
     if (richiesta !== this.ondaRichieste) {
@@ -773,8 +786,8 @@ export class AppEsterna {
     // dopo un riavvio del controllo nessuno sa chi era in onda: si spegne. Ma se l'app si è già ricollegata e ha
     // chiesto di tornare in onda (rientro entro 10 minuti, vedi hello), non la si toglie: prima questo arrivava
     // dopo il rientro e spegneva il mixer mentre il server la credeva in onda (scelta 1 di cristian, 19/12/2026)
-    if (this.inOnda) void this.d.lq('/app/onda', { on: true })
-    else void this.d.lq('/app/onda', { on: false })
+    if (this.inOnda) void this.mandaOnda(true)
+    else void this.mandaOnda(false)
     this.update()
   }
 

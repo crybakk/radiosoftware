@@ -710,6 +710,10 @@ const controlloMixer = new ControlloMixer({
     return auto.mixerRiavviato()
   },
   riprendiAutonoma: () => auto.riprendi(),
+  rifornisciAutonoma: () => {
+    playLog.end(['autonoma'])
+    return auto.rifornisci()
+  },
   voce: (name) => voiceSlots.find((v) => v.name === name)?.hub.riallinea() ?? Promise.resolve(true),
   app: () => appEsterna.riallinea(),
   allarme: (text) => alarms.mixerRiavviato(text),

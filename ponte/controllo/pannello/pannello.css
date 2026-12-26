@@ -284,7 +284,7 @@ button.danger { background: #7f1d1d; color: #fecaca; border-color: #991b1b; }
 .eventi .action-summary { margin: 2px 0 2px 20px; padding: 0; font-size: 14px; }
 .eventi .row select { width: auto; flex: 1; min-width: 160px; }
 .eventi .row input { flex: 1; min-width: 140px; }
-.ev-when-row label, .eventi .row label { flex: 1; min-width: 140px; }
+.eventi .row label { flex: 1; min-width: 140px; }
 .ev-days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .ev-days label.check { display: inline-flex; gap: 4px; align-items: center; color: var(--text); }
 .ev-days input { width: auto; }

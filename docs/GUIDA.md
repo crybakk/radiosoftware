@@ -636,7 +636,7 @@ nella sua libreria e tu ci parli sopra con il microfono del pannello.
   il server sceglie da solo, senza ripetere troppo presto lo stesso brano o artista.
 - **⬆ Carica brani dal dispositivo**: scegli uno o più file dal telefono o dal computer; vanno sul server e in
   coda. Se la libreria del server è vuota il pulsante c'è anche prima di avviare, per caricare i primi brani. Di notte scendono anche nella regia ([sezione 22](#22-la-musica-sul-server)).
-- **⏭ Salta** passa al brano successivo; **■ Ferma e torna alla regia** chiude la diretta autonoma.
+- **⏭ Salta** passa al brano successivo (premuto due volte di fila ne salta uno solo); **■ Ferma e torna alla regia** chiude la diretta autonoma.
 
 Il brano successivo si decide circa 20 secondi prima della fine di quello in onda: fino ad allora puoi cambiare la
 coda. Tra un brano e l'altro non c'è dissolvenza. Inizio e fine arrivano come notifica, con il nome di chi l'ha
@@ -676,7 +676,7 @@ Un evento fa una serie di cose, in ordine, a un orario. Il modo più semplice: s
 | Annuncio vocale | un testo letto dalla voce sintetica ([Voce sintetica](#voce-sintetica)) |
 | Mix DJ | accende o spegne i cambi a tempo in automatico, anche con il livello per quella fascia (Conservativo, Morbido, DJ, Remix) ([Mix DJ](#mix-dj-cambi-a-tempo)); resta così fino a un evento che lo cambia |
 
-Con **▶ Prova** esegui subito un evento per vedere come va. **Duplica** crea una copia da modificare. In alto vedi
+Con **▶ Esegui ora** fai partire subito un evento, **in onda** (la regia chiede conferma). **Duplica** crea una copia da modificare. In alto vedi
 i prossimi eventi e, se attivo, il profilo di rotazione in uso.
 
 ### Eventi e rotazioni da remoto
@@ -1000,7 +1000,8 @@ Solo in regia: il server non manda notiziari.
 
 All'ora dell'evento la regia scarica l'ultima edizione (solo se è cambiata, per consumare pochi dati con il 4G) e
 la mette subito dopo il brano in onda. Nel registro compare come Notiziario, quindi non va nel report SIAE. Se
-viene saltato, il motivo compare nella striscia gialla in alto. Prima di ritrasmettere notiziari di altri,
+viene saltato, il motivo compare nella striscia gialla in alto. Se la linea è lenta la regia aspetta al massimo 25
+secondi, poi fa quello che hai scelto in **Se è vecchio o non si scarica**. Prima di ritrasmettere notiziari di altri,
 assicurati di avere il loro permesso.
 
 ### Voce sintetica
@@ -1928,4 +1929,6 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 24/12/2026 | Server standalone: eventi, playlist, categorie e correzioni dei brani si portano dalla regia di oggi con un file |
 | 24/12/2026 | Server standalone: pagina **Musica** nel pannello per caricare musica, jingle e spot e fare tutto senza una regia |
 | 24/12/2026 | Server standalone: si può aggiungere una regia su PC in un secondo momento, portandosi dietro tutto, e tornare indietro |
+| 26/12/2026 | Controllo generale: STOP e AVANTI fermano anche il brano che sta già sfumando, comandi premuti di fila non si perdono; notiziario lento sostituito dopo 25 secondi; **Salta** e **Ferma** più sicuri nella diretta autonoma; player di Radio Esterna |
+| 26/12/2026 | Pannello e regia: i pulsanti rispondono sempre al primo clic, un doppio clic non salta due brani e non salva due volte; nelle puntate da rivedere titolo e taglio non si perdono più; **▶ Esegui ora** negli eventi chiede conferma |
 | 26/12/2026 | Statistiche: **ascolto medio** di ogni puntata on demand (minuti e parte della puntata), anche in Excel e PDF |

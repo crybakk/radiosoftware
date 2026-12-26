@@ -336,8 +336,9 @@ export function TrackEditor({ track, onClose, onSaved }: { track: Track; onClose
     (k in edit ? edit[k] : (track as unknown as TrackEdit)[k]) as TrackEdit[K]
 
   return (
-    <div className="modal" onClick={onClose}>
-      <div className="modal-body editor" onClick={(e) => e.stopPropagation()}>
+    // un clic fuori non chiude: si perderebbe quello che si è scritto (si esce con Annulla o Salva)
+    <div className="modal">
+      <div className="modal-body editor">
         <div className="section-title">Scheda brano</div>
         <div className="file-path">{track.path}</div>
         {track.mbGenres && <div className="hint">Generi da MusicBrainz: {track.mbGenres}</div>}

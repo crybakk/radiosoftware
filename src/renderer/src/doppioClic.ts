@@ -9,6 +9,16 @@ export function suUnComando(target: EventTarget | null): boolean {
 }
 
 /**
+ * Per i pulsanti che agiscono subito sulla messa in onda: il secondo clic di un doppio clic non conta (AVANTI saltava due
+ * brani, "+ Coda" metteva il brano due volte). Vale anche per la tastiera, dove i clic non si contano (detail 0).
+ */
+export const clicSingolo =
+  (azione: () => void) =>
+  (e: { detail: number }): void => {
+    if (e.detail < 2) azione()
+  }
+
+/**
  * Gestore del doppio clic su una riga con un breve segno che l'azione è avvenuta (la riga si illumina per un attimo):
  * chi non è esperto deve vedere che il doppio clic ha funzionato.
  */

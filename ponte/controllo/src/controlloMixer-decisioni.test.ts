@@ -27,6 +27,8 @@ function liquidsoap() {
     appOnda: false,
     appAudio: false,
     esterna: false,
+    /** File che non si aprono: Liquidsoap li scarta e la coda resta vuota. */
+    rovinati: new Set<string>(),
     /** Riavvio: torna tutto come all'accensione (le esterne si ricollegano da sole). */
     riavvia() {
       m.autonoma = false
@@ -36,7 +38,7 @@ function liquidsoap() {
     },
     stato(): StatoMixer | null {
       if (!m.vivo) return null
-      return { autonoma: m.autonoma, esterna: m.esterna, app: m.appAudio, app_onda: m.appOnda && m.appAudio, voce: [...m.voci] }
+      return { autonoma: m.autonoma, autonoma_pronta: m.coda.length > 0, esterna: m.esterna, app: m.appAudio, app_onda: m.appOnda && m.appAudio, voce: [...m.voci] }
     },
     lq: {
       setActive: async (on: boolean) => {
@@ -46,7 +48,7 @@ function liquidsoap() {
       },
       push: async (uri: string) => {
         if (!m.vivo) return false
-        m.coda.push(uri)
+        if (![...m.rovinati].some((f) => uri.endsWith(f))) m.coda.push(uri)
         return true
       },
       skip: async () => true
@@ -68,6 +70,7 @@ function impianto() {
     controllo: () => ({ autonoma: auto.state().active, voci: [...voci], app: app.inOnda, appDavvero: app.davvero }),
     riaccendiAutonoma: () => auto.mixerRiavviato(),
     riprendiAutonoma: () => auto.riprendi(),
+    rifornisciAutonoma: () => auto.rifornisci(),
     voce: async (n) => {
       ls.voci.set(n, true)
       return true
@@ -81,6 +84,27 @@ function impianto() {
   })
   return { ls, auto, voci, setApp: (a: typeof app) => (app = a), allarmi, log, cm }
 }
+
+describe('diretta autonoma con un file che non si apre', () => {
+  it('dopo due giri senza niente da suonare si prepara un altro brano, non lo stesso; durante un\'esterna si aspetta', async () => {
+    const { ls, auto, allarmi, cm } = impianto()
+    ls.rovinati.add('a.mp3')
+    await auto.run({ type: 'start' }, 'cristian')
+    expect(auto.state().prepared?.id).toBe('a.mp3')
+    expect(ls.coda).toEqual([])
+    ls.esterna = true
+    for (let i = 0; i < 4; i++) await cm.controlla()
+    expect(ls.coda).toEqual([])
+    ls.esterna = false
+    await cm.controlla()
+    expect(ls.coda).toEqual([])
+    await cm.controlla()
+    expect(ls.coda).toEqual(['annotate:title="b.mp3",artist="B":/musica/b.mp3'])
+    for (let i = 0; i < 4; i++) await cm.controlla()
+    expect(ls.coda).toHaveLength(1)
+    expect(allarmi).toEqual([])
+  })
+})
 
 describe('A: mixer (Liquidsoap) riavviato da solo', () => {
   it('diretta autonoma: si riaccende con il brano preparato, un allarme, e nessun accodamento ripetuto', async () => {
@@ -218,6 +242,7 @@ describe('A: mixer (Liquidsoap) riavviato da solo', () => {
       controllo: () => ({ autonoma: false, voci: [...voci], app: false, appDavvero: false }),
       riaccendiAutonoma: async () => true,
       riprendiAutonoma: async () => true,
+      rifornisciAutonoma: async () => true,
       voce: async () => true,
       app: async () => true,
       allarme: (t) => allarmi.push(t),

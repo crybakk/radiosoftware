@@ -25,6 +25,7 @@ $('ann-btn').addEventListener('click', () => {
   loadAnn()
 })
 $('ann-close').addEventListener('click', () => {
+  for (const a of $('ann').querySelectorAll('audio')) a.pause()
   $('ann').hidden = true
   $('main').hidden = false
 })

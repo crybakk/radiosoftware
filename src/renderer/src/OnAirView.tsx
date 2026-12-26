@@ -12,7 +12,7 @@ import { TitoloParlatoBox } from './TitoloParlatoBox'
 import { useConferma } from './Conferma'
 import { PlaylistBox, StellaPlaylist, usePlaylists } from './Playlists'
 import { AvvisoLibreria, useLibreriaViva } from './AvvisoLibreria'
-import { useDoppioClic } from './doppioClic'
+import { clicSingolo, useDoppioClic } from './doppioClic'
 
 function Meter({ radio }: { radio: Radio }) {
   const [level, setLevel] = useState(0)
@@ -158,7 +158,7 @@ export function OnAirView({ radio }: { radio: Radio }) {
           <button className="big play" disabled={!!main || !s.queue.length} onClick={() => void engine.play()}>
             ▶ PLAY
           </button>
-          <button className="big next" disabled={!s.queue.length} onClick={() => void engine.next()}>
+          <button className="big next" disabled={!s.queue.length} onClick={clicSingolo(() => void engine.next())}>
             ⏭ AVANTI
           </button>
           <button className="big stop" disabled={!main} onClick={() => void stop()}>
@@ -287,10 +287,10 @@ export function OnAirView({ radio }: { radio: Radio }) {
                 <>
                   <PreviewButton radio={radio} track={t} />
                   <StellaPlaylist pl={pl} track={t} />
-                  <button className="small" title="Metti come prossimo" onClick={() => engine.enqueue(t, 0)}>
+                  <button className="small" title="Metti come prossimo" onClick={clicSingolo(() => engine.enqueue(t, 0))}>
                     Prossimo
                   </button>
-                  <button className="small primary" title="Aggiungi in fondo alla coda" onClick={() => engine.enqueue(t)}>
+                  <button className="small primary" title="Aggiungi in fondo alla coda" onClick={clicSingolo(() => engine.enqueue(t))}>
                     + Coda
                   </button>
                 </>

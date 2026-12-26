@@ -162,14 +162,19 @@ async function playlistTracks(db: RadioDb, path: string): Promise<{ tracks: Trac
 }
 
 /**
- * Tempo massimo per preparare notiziario e annuncio vocale: oltre si salta (il lavoro continua da solo,
+ * Tempo massimo per preparare notiziario, annuncio vocale o replica: oltre si salta (il lavoro continua da solo,
  * es. la voce che si scarica la prima volta, e sarà pronto la volta dopo) e l'evento va avanti.
  */
-export const EXTERNAL_TIMEOUT_MS = 3 * 60_000
+export const EXTERNAL_TIMEOUT_MS = 40_000
+/**
+ * Tempo massimo per tutte queste azioni insieme in un evento: resta sotto il limite del motore (EVENT_LIMIT_SECONDS),
+ * che altrimenti butterebbe via l'evento intero, anche i brani già pronti.
+ */
+export const EXTERNAL_TOTAL_MS = 60_000
 
-function inTime<T>(p: Promise<T>, what: string, slow: string): Promise<T> {
+function inTime<T>(p: Promise<T>, ms: number, what: string, slow: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`${what} troppo ${slow} (più di ${EXTERNAL_TIMEOUT_MS / 60_000} minuti): saltato`)), EXTERNAL_TIMEOUT_MS)
+    const t = setTimeout(() => reject(new Error(`${what} troppo ${slow}: saltato`)), ms)
     p.then(
       (v) => {
         clearTimeout(t)
@@ -186,6 +191,9 @@ function inTime<T>(p: Promise<T>, what: string, slow: string): Promise<T> {
 /** Traduce le azioni di un evento in passi per il motore, eseguendo quelle "esterne". */
 export async function expandEvent(db: RadioDb, event: ScheduledEvent, fx: EventEffects): Promise<EngineStep[]> {
   const steps: EngineStep[] = []
+  // tempo che resta alle azioni che dipendono da internet
+  const deadline = Date.now() + EXTERNAL_TOTAL_MS
+  const left = (): number => Math.max(0, Math.min(EXTERNAL_TIMEOUT_MS, deadline - Date.now()))
   // brani consecutivi "in testa" vengono raggruppati per mantenere l'ordine
   const front: Track[] = []
   const flush = (): void => {
@@ -265,7 +273,7 @@ export async function expandEvent(db: RadioDb, event: ScheduledEvent, fx: EventE
         // puntata scelta: se non c'è più (ritirata o eliminata) non se ne manda un'altra al suo posto
         let why = a.episodeId ? `puntata "${a.episodeTitle || a.episodeId}" non più pubblicata` : 'nessuna puntata pubblicata'
         try {
-          t = fx.replay ? await fx.replay(a.programId, a.episodeId || undefined) : null
+          t = fx.replay ? await inTime(fx.replay(a.programId, a.episodeId || undefined), left(), 'risposta del server', 'lenta') : null
         } catch (err) {
           why = err instanceof Error ? err.message : String(err)
         }
@@ -276,7 +284,7 @@ export async function expandEvent(db: RadioDb, event: ScheduledEvent, fx: EventE
       case 'news': {
         let r: { track: Track | null; note: string } = { track: null, note: 'notiziari non disponibili' }
         try {
-          if (fx.news) r = await inTime(fx.news(a.sourceId, airsAt()), 'scaricamento', 'lento')
+          if (fx.news) r = await inTime(fx.news(a.sourceId, airsAt()), left(), 'scaricamento', 'lento')
         } catch (err) {
           r = { track: null, note: err instanceof Error ? err.message : String(err) }
         }
@@ -287,7 +295,7 @@ export async function expandEvent(db: RadioDb, event: ScheduledEvent, fx: EventE
       case 'voice': {
         let r: { track: Track | null; note: string } = { track: null, note: 'voce sintetica non disponibile' }
         try {
-          if (fx.voice) r = await inTime(fx.voice(a.text, airsAt()), 'preparazione', 'lenta')
+          if (fx.voice) r = await inTime(fx.voice(a.text, airsAt()), left(), 'preparazione', 'lenta')
         } catch (err) {
           r = { track: null, note: err instanceof Error ? err.message : String(err) }
         }

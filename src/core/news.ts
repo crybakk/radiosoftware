@@ -58,6 +58,11 @@ const AUDIO_EXT = /\.(mp3|m4a|aac|ogg|opus|wav|flac)$/i
 const MAX_BYTES = 200 * 1024 * 1024
 /** Un feed più grande di così non è un feed di notiziari (e leggerlo bloccherebbe il programma). */
 const MAX_FEED_BYTES = 5 * 1024 * 1024
+/**
+ * Quanto si aspetta il notiziario al momento di andare in onda: oltre (4G lento) si usa il ripiego scelto per la
+ * fonte. Lo scaricamento continua, così l'edizione è pronta per la volta dopo.
+ */
+export const NEWS_WAIT_MS = 25_000
 /** Puntate esaminate al massimo, e grandezza massima di ognuna nel feed. */
 const MAX_ITEMS = 1000
 const MAX_ITEM_CHARS = 64 * 1024
@@ -161,28 +166,6 @@ export function parseFeed(xml: string): { url: string; title: string; publishedA
   return items.reduce((a, b) => (b.publishedAt > a.publishedAt ? b : a))
 }
 
-/** Controlla che una fonte sia sensata (per i moduli di regia e pannello). */
-export function validateSource(s: Partial<NewsSource>): NewsSource {
-  const name = String(s.name ?? '').trim()
-  const url = String(s.url ?? '').trim()
-  if (!name) throw new Error('manca il nome della fonte')
-  if (!/^https?:\/\/\S+$/i.test(url)) throw new Error('il link deve cominciare con http:// o https://')
-  const ifMissing = NEWS_FALLBACKS.some((f) => f.value === s.ifMissing) ? (s.ifMissing as NewsFallback) : 'salta'
-  const fallbackFile = String(s.fallbackFile ?? '').trim()
-  if (ifMissing === 'file' && !fallbackFile) throw new Error('scegli il file da mandare quando il notiziario manca')
-  const fallbackText = String(s.fallbackText ?? '').trim()
-  if (ifMissing === 'voce' && !fallbackText) throw new Error('scrivi il testo da leggere quando il notiziario manca')
-  return {
-    id: String(s.id ?? '').trim() || `n${Date.now().toString(36)}`,
-    name: name.slice(0, 100),
-    url,
-    maxAgeMinutes: Math.max(0, Math.min(10_080, Math.round(Number(s.maxAgeMinutes) || 0))),
-    ifMissing,
-    fallbackFile,
-    fallbackText
-  }
-}
-
 async function duration(file: string): Promise<number> {
   try {
     const { parseFile } = await import('music-metadata')
@@ -208,12 +191,14 @@ export class NewsFetcher {
   private readonly dir: string
   private readonly fetch: Fetch
   private readonly now: () => number
+  private readonly waitMs: number
   private readonly inFlight = new Map<string, Promise<NewsItem>>()
 
-  constructor(dir: string, opts: { fetch?: Fetch; now?: () => number } = {}) {
+  constructor(dir: string, opts: { fetch?: Fetch; now?: () => number; waitMs?: number } = {}) {
     this.dir = dir
     this.fetch = opts.fetch ?? fetch
     this.now = opts.now ?? (() => Date.now())
+    this.waitMs = opts.waitMs ?? NEWS_WAIT_MS
   }
 
   private cacheFile(id: string): string {
@@ -285,6 +270,15 @@ export class NewsFetcher {
       this.inFlight.set(src.id, p)
     }
     return p
+  }
+
+  /** Aspetta lo scaricamento per il tempo massimo (senza fermarlo). */
+  private async inTime(p: Promise<NewsItem>): Promise<NewsItem> {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const slow = new Promise<never>((_, reject) => {
+      t = setTimeout(() => reject(new Error('linea lenta, continuo a scaricarlo per la prossima volta')), this.waitMs)
+    })
+    return Promise.race([p, slow]).finally(() => clearTimeout(t))
   }
 
   private async fetchLatest(src: NewsSource): Promise<NewsItem> {
@@ -372,7 +366,7 @@ export class NewsFetcher {
     let item: NewsItem | null = null
     let why = ''
     try {
-      item = await this.latest(src)
+      item = await this.inTime(this.latest(src))
       const age = this.now() - item.publishedAt
       if (src.maxAgeMinutes > 0 && age > src.maxAgeMinutes * 60_000) {
         why = `è vecchio (${Math.round(age / 60_000)} minuti)`

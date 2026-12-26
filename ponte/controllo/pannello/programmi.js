@@ -40,6 +40,8 @@ $('progs-btn').addEventListener('click', () => {
   loadProgs()
 })
 $('progs-close').addEventListener('click', () => {
+  // una puntata in ascolto non continua a pagina chiusa (non ci sarebbe più il pulsante per fermarla)
+  for (const a of $('progs').querySelectorAll('audio')) a.pause()
   $('progs').hidden = true
   $('main').hidden = false
 })
@@ -56,7 +58,9 @@ setInterval(() => !$('progs').hidden && !progBusy() && loadProgs(), 30_000)
 /** Non ridisegnare mentre si scrive o si ascolta. */
 function progBusy() {
   const a = document.activeElement
-  if (a && $('progs').contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return true
+  if (a && $('progs').contains(a) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)) return true
+  // scelta della puntata da replicare ancora aperta
+  if ($('progs').querySelector('.replay-chooser:not([hidden])')) return true
   return [...$('progs').querySelectorAll('audio')].some((x) => !x.paused)
 }
 
@@ -88,6 +92,9 @@ function drawProgs(s) {
   $('prog-api').textContent = `L'app trova i programmi su ${location.origin}/api/station/${s.settings.station}/public/podcasts, come su AzuraCast. Pagine per gli ascoltatori: ${location.origin}/ (la diretta) e ${location.origin}/podcast.html (le puntate)`
 }
 
+/** Quello che si sta correggendo in ogni bozza (titolo, taglio…): non si perde quando l'elenco si ridisegna. */
+const correzioni = new Map()
+
 function draftItem(e, p) {
   const li = el('li', 'prog-item')
   const head = el('div', 'prog-head')
@@ -114,18 +121,21 @@ function draftItem(e, p) {
     i.autocomplete = 'off'
     return i
   }
-  const from = input('inizio', hms(e.cut ? e.cut.from : 0), 'Inizio (h:mm:ss)', 'time')
-  const to = input('fine', hms(e.cut ? Math.min(e.cut.to, e.length || e.cut.to) : e.length), 'Fine (h:mm:ss)', 'time')
-  const title = input('title', e.title, 'Titolo della puntata')
+  const c = correzioni.get(e.id) ?? {}
+  const from = input('inizio', c.inizio ?? hms(e.cut ? e.cut.from : 0), 'Inizio (h:mm:ss)', 'time')
+  const to = input('fine', c.fine ?? hms(e.cut ? Math.min(e.cut.to, e.length || e.cut.to) : e.length), 'Fine (h:mm:ss)', 'time')
+  const title = input('title', c.title ?? e.title, 'Titolo della puntata')
   const desc = el('textarea')
   desc.name = 'description'
   desc.rows = 2
   desc.placeholder = 'Descrizione (ospiti, argomenti...)'
-  desc.value = e.description
+  desc.value = c.description ?? e.description
+  const ricorda = () => correzioni.set(e.id, { inizio: from.value, fine: to.value, title: title.value, description: desc.value })
+  form.addEventListener('input', ricorda)
   const fromBox = el('label', null, 'Inizio')
-  fromBox.append(from, button('Inizio qui', 'Usa il punto che stai ascoltando', (ev) => { ev.preventDefault(); from.value = hms(audio.currentTime) }, 'small'))
+  fromBox.append(from, button('Inizio qui', 'Usa il punto che stai ascoltando', (ev) => { ev.preventDefault(); from.value = hms(audio.currentTime); ricorda() }, 'small'))
   const toBox = el('label', null, 'Fine')
-  toBox.append(to, button('Fine qui', 'Usa il punto che stai ascoltando', (ev) => { ev.preventDefault(); to.value = hms(audio.currentTime) }, 'small'))
+  toBox.append(to, button('Fine qui', 'Usa il punto che stai ascoltando', (ev) => { ev.preventDefault(); to.value = hms(audio.currentTime); ricorda() }, 'small'))
   const listen = el('div', 'row')
   listen.append(
     button('▶ Ascolta l\'inizio', '', (ev) => { ev.preventDefault(); audio.currentTime = parseHms(from.value) || 0; void audio.play() }, 'small ghost'),
@@ -191,7 +201,9 @@ function draftItem(e, p) {
     btn.disabled = true
     btn.textContent = 'Pubblico...'
     try {
-      drawProgs(await progApi('/api/puntate', { azione: 'pubblica', id: e.id, inizio: a, fine: b, title: title.value, description: desc.value }))
+      const r = await progApi('/api/puntate', { azione: 'pubblica', id: e.id, inizio: a, fine: b, title: title.value, description: desc.value })
+      correzioni.delete(e.id)
+      drawProgs(r)
       notice(e.stereotool ? 'Passa in Stereo Tool: tra qualche minuto sarà pubblicata' : 'Puntata pubblicata')
     } catch (err) {
       btn.disabled = false
@@ -277,7 +289,7 @@ function replayChooser(p, published) {
     Object.assign(el('option', null, `L'ultima: ${published[0].title} · ${dayTime(published[0].recordedFrom)}`), { value: published[0].id }),
     ...published.slice(1).map((e) => Object.assign(el('option', null, `${e.title} · ${dayTime(e.recordedFrom)}`), { value: e.id }))
   )
-  const go = async (where) => {
+  const go = unaAllaVolta(async (where) => {
     if (!studio) return notice('La regia è scollegata: la replica si manda dalla regia')
     try {
       await send({ type: 'replay', programId: p.id, episodeId: sel.value, where })
@@ -286,7 +298,7 @@ function replayChooser(p, published) {
     } catch (err) {
       notice(err.message)
     }
-  }
+  })
   box.append(
     el('span', null, 'Puntata'),
     sel,
@@ -398,9 +410,11 @@ function editProgram(p) {
 $('prog-new').addEventListener('click', () => editProgram(null))
 $('prog-cancel').addEventListener('click', () => ($('prog-form').hidden = true))
 $('prog-slot-add').addEventListener('click', () => $('prog-slots').append(slotRow({ days: [], start: '10:00', end: '11:00' })))
-$('prog-form').addEventListener('submit', async (ev) => {
+$('prog-form').addEventListener('submit', (ev) => {
   ev.preventDefault()
-  const f = ev.target
+  void salvaProgramma(ev.target)
+})
+const salvaProgramma = unaAllaVolta(async (f) => {
   const slots = [...$('prog-slots').querySelectorAll('.slot')].map((row) => {
     const t = row.querySelectorAll('input[type=time]')
     return { days: [...row.querySelectorAll('input[type=checkbox]:checked')].map((c) => Number(c.value)), start: t[0].value, end: t[1].value }
@@ -494,7 +508,17 @@ function drawImport(st) {
   const conti = `${st.programs} programmi e ${st.episodes} puntate importati${st.skipped ? `, ${st.skipped} già presenti` : ''}`
   const errori = st.errors.length ? ` Problemi: ${st.errors.join('; ')}` : ''
   msg.textContent = st.running ? `⏳ Importazione in corso: ${st.progress}. Finora ${conti}.` : `${st.errors.length ? '⚠️' : '✅'} Importazione ${st.progress}: ${conti}.${errori}`
-  if (st.running) importTimer = setTimeout(() => !$('progs').hidden && loadProgs(), 3000)
+  if (st.running) importTimer = setTimeout(guardaImportazione, 3000)
+}
+/** Durante l'importazione l'elenco si aggiorna spesso, ma non mentre si scrive o si ascolta: lì solo lo stato. */
+async function guardaImportazione() {
+  if ($('progs').hidden) return
+  if (!progBusy()) return loadProgs()
+  try {
+    drawImport((await progApi('/api/programmi')).importazione)
+  } catch {
+    importTimer = setTimeout(guardaImportazione, 3000)
+  }
 }
 
 $('az-form').addEventListener('submit', async (ev) => {
