@@ -79,11 +79,6 @@ export interface RotationRules {
   jingleEvery: number
 }
 
-export interface RotationState {
-  /** Brani musicali messi in coda dall'ultimo jingle. */
-  musicSinceJingle: number
-}
-
 function normArtist(a: string): string {
   return a.trim().toLowerCase()
 }

@@ -146,7 +146,7 @@ interface Running {
   proc: Proc | null
   out: WriteStream
   stopping: boolean
-  /** Il file non si può più scrivere (disco pieno...): si smette di registrare. */
+  /** Il file adesso non si scrive (disco pieno...): si riprova ogni RIPROVA_FILE_MS, nello stesso file. */
   broken: boolean
   restart: ReturnType<typeof setTimeout> | null
   /** Avviata a mano (app Radio Esterna): non segue le fasce, finisce con stopManual o dopo `to`. */
@@ -161,6 +161,9 @@ interface Running {
   /** Avviso "non salva audio" già mandato (si manda di nuovo solo dopo che è ripartita). */
   avvisatoFermo: boolean
 }
+
+/** File che non si scrive: ogni quanto si riprova (liberando spazio la registrazione riprende da sola). */
+export const RIPROVA_FILE_MS = 60_000
 
 /** Durata massima di una registrazione avviata a mano, se nessuno la ferma (ore). */
 export const MANUAL_MAX_HOURS = 8
@@ -258,7 +261,7 @@ export class Recorder {
       if (!r.avvisatoFermo && now - r.fermoDa >= SENZA_AUDIO_MS) {
         r.avvisatoFermo = true
         this.avvisa(
-          `⚠️ La registrazione di "${r.title}" non sta salvando audio da ${Math.round((now - r.fermoDa) / 60_000)} minuti${r.broken ? ' (il file non si scrive)' : ''}. Il server continua a riprovare da solo.`
+          `⚠️ La registrazione di "${r.title}" non sta salvando audio da ${Math.round((now - r.fermoDa) / 60_000)} minuti. Il server continua a riprovare da solo.`
         )
       }
     }
@@ -451,17 +454,38 @@ export class Recorder {
       fermoDa: now,
       avvisatoFermo: false
     }
-    r.out.on('error', (err) => {
-      if (r.broken) return
-      r.broken = true
-      this.fail(`registrazione di ${e.title} interrotta, il file non si scrive`, err)
-      this.avvisa(`⚠️ Registrazione di "${e.title}" interrotta: il file non si scrive (${err instanceof Error ? err.message : String(err)}).`)
-      r.proc?.kill()
-    })
+    this.sorvegliaFile(r)
     this.running.set(programId, r)
     this.avvisa(`🔴 Registrazione ${old ? 'ripresa' : 'partita'}: "${e.title}".`)
     this.launch(r)
     this.d.onChange?.()
+  }
+
+  /** Il file smette di scriversi (disco pieno...): si avvisa una volta e si riprova da soli, accodando allo stesso file. */
+  private sorvegliaFile(r: Running): void {
+    const out = r.out
+    out.on('error', (err) => {
+      if (r.broken || r.out !== out) return
+      r.broken = true
+      this.fail(`registrazione di ${r.title} interrotta, il file non si scrive`, err)
+      if (!r.avvisatoFermo) {
+        this.avvisa(`⚠️ Registrazione di "${r.title}" interrotta: il file non si scrive (${err instanceof Error ? err.message : String(err)}). Riprovo da solo ogni minuto.`)
+      }
+      r.avvisatoFermo = true
+      // quello che sta leggendo non si può più salvare: si chiude subito
+      r.proc?.kill('SIGKILL')
+      if (r.stopping) return
+      if (r.restart) clearTimeout(r.restart)
+      r.restart = setTimeout(() => {
+        r.restart = null
+        if (r.stopping) return
+        r.out = createWriteStream(this.d.programs.rawFile(r.episodeId), { flags: 'a' })
+        r.broken = false
+        r.bytes = 0
+        this.sorvegliaFile(r)
+        this.launch(r)
+      }, RIPROVA_FILE_MS)
+    })
   }
 
   private launch(r: Running): void {
@@ -475,7 +499,8 @@ export class Recorder {
     proc.on('exit', () => {
       if (r.proc !== proc) return
       r.proc = null
-      if (r.stopping) return
+      // file che non si scrive: riparte tutto insieme quando si riprova il file (vedi sorvegliaFile)
+      if (r.stopping || r.broken) return
       // ffmpeg si è fermato da solo: si riprova tra poco, accodando allo stesso file
       this.log(`ffmpeg fermo${err.trim() ? ` (${err.trim().split('\n').pop()})` : ''}: riparto tra 5 secondi`)
       r.restart = setTimeout(() => {

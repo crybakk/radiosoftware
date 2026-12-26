@@ -22,7 +22,6 @@ import type { Track } from '../core/types'
 
 export const AI_MODEL = {
   name: 'Qwen3 4B Instruct',
-  license: 'Apache 2.0',
   file: 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
   url: 'https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
   sizeMb: 2500

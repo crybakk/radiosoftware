@@ -373,6 +373,14 @@ function Registrazione({ imp, programmi, stato }: { imp: Impostazioni; programmi
   )
 }
 
+/**
+ * Domande IN ONDA e FUORI ONDA: la risposta compare dove c'era il tasto di prima, e un doppio clic premerebbe anche
+ * quella senza averla letta. Il secondo clic di un doppio clic non conta (detail = quanti clic di fila).
+ */
+const clicSingolo = (fn: () => void) => (e: { detail: number }): void => {
+  if (e.detail < 2) fn()
+}
+
 export function Diretta({
   imp,
   setImp,
@@ -471,7 +479,7 @@ export function Diretta({
           conferma ? (
             <div className="riga">
               <span className="domanda">Hai finito? La radio torna allo studio.</span>
-              <button className="enorme fuori" onClick={() => onda(false)}>
+              <button className="enorme fuori" onClick={clicSingolo(() => onda(false))}>
                 Sì, FUORI ONDA
               </button>
               <button onClick={() => setConferma(false)}>No, resto in onda</button>
@@ -492,7 +500,7 @@ export function Diretta({
           entra === 1 && collegato ? (
             <div className="riga">
               <span className="domanda">Vuoi andare in onda al posto dello studio?</span>
-              <button className="enorme dentro" onClick={() => setEntra(2)}>
+              <button className="enorme dentro" onClick={clicSingolo(() => setEntra(2))}>
                 Sì
               </button>
               <button onClick={() => setEntra(0)}>No</button>
@@ -502,19 +510,19 @@ export function Diretta({
               <span className="domanda">{brano ? 'Sei sicuro? Quando vuoi che ti sentano tutti gli ascoltatori?' : 'Sei sicuro? Da adesso ti sentono tutti gli ascoltatori.'}</span>
               {brano ? (
                 <div className="quando">
-                  <button className="enorme dentro" onClick={() => ondaFine(true)}>
+                  <button className="enorme dentro" onClick={clicSingolo(() => ondaFine(true))}>
                     Sì, ALLA FINE DEL BRANO
                     <small>
                       tra {durata(brano.alle - now)}, quando finisce {brano.titolo || 'quello che suona'}
                     </small>
                   </button>
-                  <button className="enorme dentro" onClick={() => onda(true)}>
+                  <button className="enorme dentro" onClick={clicSingolo(() => onda(true))}>
                     Sì, SUBITO
                     <small>il brano si interrompe</small>
                   </button>
                 </div>
               ) : (
-                <button className="enorme dentro" onClick={() => onda(true)}>
+                <button className="enorme dentro" onClick={clicSingolo(() => onda(true))}>
                   Sì, VAI IN ONDA
                 </button>
               )}

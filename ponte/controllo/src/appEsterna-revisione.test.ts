@@ -80,4 +80,34 @@ describe('app Radio Esterna: revisione', () => {
       vi.useRealTimers()
     }
   })
+
+  it('IN ONDA e subito FUORI ONDA con il mixer lento: i comandi arrivano in ordine e si resta fuori onda', async () => {
+    const mandati: boolean[] = []
+    const risposte: (() => void)[] = []
+    const app = new AppEsterna({
+      lq: (path, body) => {
+        if (path !== '/app/onda') return Promise.resolve(true)
+        mandati.push((body as { on: boolean }).on)
+        return new Promise((r) => risposte.push(() => r(true)))
+      },
+      icecastUrl: 'icecast://source:pw@liquidsoap:9011/app',
+      programTitle: () => null,
+      stationName: 'Radio',
+      onAir: () => {},
+      log: () => {}
+    })
+    const flush = () => new Promise((r) => setImmediate(r))
+    const h = app.attach(new FakePeer(), 'mario')
+    h.message(Buffer.from(JSON.stringify({ t: 'onda', on: true })), false)
+    h.message(Buffer.from(JSON.stringify({ t: 'onda', on: false })), false)
+    await flush()
+    // il secondo aspetta che il mixer abbia finito con il primo
+    expect(mandati).toEqual([true])
+    risposte[0]()
+    await flush()
+    expect(mandati).toEqual([true, false])
+    risposte[1]()
+    await flush()
+    expect(app.status().inOnda).toBe(false)
+  })
 })

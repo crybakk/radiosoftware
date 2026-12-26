@@ -14,7 +14,9 @@
  * - la diretta autonoma si riaccende subito, ma il brano si rimette solo quando non è in onda un'esterna (durante
  *   le esterne la diretta autonoma è in pausa): un brano solo, e una volta sola per riavvio;
  * - l'app Radio Esterna si considera persa solo se il suo audio arriva al mixer ma non è in onda (senza audio
- *   il mixer non la mette in onda comunque); quando il mixer è ripartito la si rimanda in ogni caso.
+ *   il mixer non la mette in onda comunque); quando il mixer è ripartito la si rimanda in ogni caso;
+ * - diretta autonoma accesa ma senza niente da suonare per due giri di fila (il brano preparato era un file rovinato
+ *   o sparito): se ne mette un altro, altrimenti resterebbe muta fino a un "salta" a mano.
  */
 
 /** Risposta di GET /stato di Liquidsoap (solo i campi che servono qui). */
@@ -25,6 +27,8 @@ export interface StatoMixer {
   /** App Radio Esterna in onda nel mixer (IN ONDA e audio). */
   app_onda?: boolean
   autonoma?: boolean
+  /** La diretta autonoma ha un brano da suonare (assente nei mixer di prima del 26/12/2026). */
+  autonoma_pronta?: boolean
   /** Voci del pannello: [nome, in onda]. */
   voce?: [string, boolean][]
 }
@@ -48,6 +52,8 @@ export interface ControlloMixerOpzioni {
   riaccendiAutonoma(): Promise<boolean>
   /** Rimette un brano della diretta autonoma nel mixer. */
   riprendiAutonoma(): Promise<boolean>
+  /** Diretta autonoma accesa ma senza brani: se ne prepara un altro al posto di quello che non si è aperto. */
+  rifornisciAutonoma(): Promise<boolean>
   voce(nome: string): Promise<boolean>
   app(): Promise<boolean>
   /** Allarme (Telegram/email e pannello) con il sistema degli allarmi. */
@@ -67,6 +73,8 @@ export class ControlloMixer {
   private avvisato = false
   /** Diretta autonoma riaccesa dopo un riavvio, il brano non è ancora nel mixer. */
   private daRiempire = false
+  /** Giri di fila in cui la diretta autonoma era accesa ma senza niente da suonare. */
+  private giriVuoti = 0
   private timer: ReturnType<typeof setInterval> | null = null
 
   constructor(o: ControlloMixerOpzioni) {
@@ -111,6 +119,14 @@ export class ControlloMixer {
     if (appPersa || (perso.length && c.app && !mx.app_onda)) perso.push('app Radio Esterna')
 
     if (!c.autonoma) this.daRiempire = false
+    const inPausa = !!mx.esterna || !!mx.app_onda || c.appDavvero
+    if (c.autonoma && mx.autonoma && mx.autonoma_pronta === false && !this.daRiempire && !inPausa) this.giriVuoti++
+    else this.giriVuoti = 0
+    if (this.giriVuoti >= 2) {
+      this.giriVuoti = 0
+      this.o.log('[mixer] diretta autonoma accesa ma senza niente da suonare (file rovinato o sparito?): preparo un altro brano')
+      if (!(await this.o.rifornisciAutonoma())) this.daRiempire = true
+    }
     if (!perso.length && !this.daRiempire) {
       this.avvisato = false
       return
@@ -132,8 +148,7 @@ export class ControlloMixer {
 
     // il brano della diretta autonoma: non durante un'esterna (la diretta autonoma è in pausa), un solo brano
     if (this.daRiempire) {
-      const esterna = !!mx.esterna || !!mx.app_onda || c.appDavvero
-      if (esterna) return
+      if (inPausa) return
       if (await this.o.riprendiAutonoma()) {
         this.daRiempire = false
         this.o.log('[mixer] diretta autonoma: brano rimesso nel mixer')

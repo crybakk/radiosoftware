@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { replayTrack } from '../src/core/eventActions'
@@ -123,6 +123,32 @@ describe('puntata scaricata sul PC', () => {
     expect(richieste.length).toBe(1)
   })
 
+  it('disco non scrivibile: lo scaricamento fallisce con un errore, senza bloccare o chiudere la regia', async () => {
+    const dir = cartella()
+    const cache = new ReplicheCache(dir, server().fetchFn, undefined, { velocitaMax: 0, attesaTentativiMs: 1 })
+    // al posto del file parziale c'è una cartella: la scrittura fallisce subito
+    mkdirSync(`${cache.fileFor(URL_PUNTATA)}.part`)
+    await expect(cache.scarica(URL_PUNTATA)).rejects.toThrow(/EISDIR/)
+    expect(cache.pronto(URL_PUNTATA)).toBeNull()
+  })
+
+  it('puntata rifatta più corta sul server: il pezzo vecchio si butta e si riscarica', async () => {
+    const vero = server().fetchFn
+    const fetchFn: typeof vero = async (u, i) => {
+      const da = Number(/bytes=(\d+)-/.exec(i?.headers?.Range ?? '')?.[1] ?? 0)
+      if (da >= audio.length) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${audio.length}` } })
+      return vero(u, i)
+    }
+    const cache = new ReplicheCache(cartella(), fetchFn, undefined, { velocitaMax: 0, attesaTentativiMs: 1 })
+    const parte = `${cache.fileFor(URL_PUNTATA)}.part`
+    writeFileSync(parte, Buffer.alloc(audio.length + 5000))
+    expect(readFileSync(await cache.scarica(URL_PUNTATA))).toEqual(Buffer.from(audio))
+    // e se il pezzo è già la puntata intera si usa com'è
+    const altra = new ReplicheCache(cartella(), fetchFn, undefined, { velocitaMax: 0 })
+    writeFileSync(`${altra.fileFor(URL_PUNTATA)}.part`, audio)
+    expect(readFileSync(await altra.scarica(URL_PUNTATA))).toEqual(Buffer.from(audio))
+  })
+
   it('le puntate vecchie di più di due giorni si cancellano', () => {
     const dir = cartella()
     const cache = new ReplicheCache(dir, server().fetchFn)
@@ -154,6 +180,18 @@ describe('streaming con ripresa automatica', () => {
     const { fetchFn } = server({ taglia: 50_000, appesa: true })
     const f = await flussoConRipresa(fetchFn, URL_PUNTATA, { attesaMs: 1, silenzioMs: 50 })
     expect(await tutto(f.body)).toEqual(audio)
+  })
+
+  it('se chi ascolta se ne va durante l\'attesa non ci si ricollega', async () => {
+    const { fetchFn, richieste } = server({ taglia: 1000 })
+    const f = await flussoConRipresa(fetchFn, URL_PUNTATA, { attesaMs: 30 })
+    const r = f.body!.getReader()
+    await r.read()
+    void r.read().catch(() => undefined)
+    await new Promise((ok) => setTimeout(ok, 10))
+    await r.cancel()
+    await new Promise((ok) => setTimeout(ok, 60))
+    expect(richieste).toEqual([null])
   })
 
   it('dopo troppo tempo senza linea si arrende', async () => {

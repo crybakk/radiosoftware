@@ -45,6 +45,11 @@ export const DJ_LATE_SECONDS = 2
 export const START_LIMIT_SECONDS = 30
 /** Tempo massimo per le richieste al resto della regia (riempimento coda, eventi). */
 export const HOST_LIMIT_SECONDS = 20
+/**
+ * Preparazione di un evento: più lunga, perché notiziario e voce hanno già i loro limiti (vedi eventActions.ts) e
+ * scaduti quelli il resto dell'evento va in onda. Intanto la musica continua.
+ */
+export const EVENT_LIMIT_SECONDS = 75
 /** Tempo massimo per scrivere nel registro di trasmissione (inizio e fine brano). */
 export const LOG_LIMIT_SECONDS = 5
 
@@ -236,6 +241,8 @@ export class PlayoutEngine {
   private eventsCancelled = 0
   /** Jingle della cartwall che stanno caricando. */
   private cartsStarting = new Set<string>()
+  /** Cresce a ogni "Ferma jingle": quelli che stavano caricando non vanno in onda. */
+  private cartsGeneration = 0
   private filling = false
   /** Annunci a orario che si stanno preparando (voce sintetica). */
   private punctualPreparing = 0
@@ -243,8 +250,8 @@ export class PlayoutEngine {
   private esternaAttende = false
   /** Cresce a ogni cambio di rotazione: un riempimento partito prima non mette in coda brani della fascia vecchia. */
   private fillGeneration = 0
-  /** Prossimo annuncio a orario (undefined = da ricalcolare) e quando è stato cercato. */
-  private punctual: { event: ScheduledEvent; at: Date } | null | undefined
+  /** Prossimi annunci a orario, tutti quelli della stessa ora (undefined = da ricalcolare), e quando sono stati cercati. */
+  private punctual: { events: ScheduledEvent[]; at: Date } | null | undefined
   private punctualCheckedAt = 0
   private lastError: string | null = null
   /** Tolleranza degli eventi soft: uid del brano evento da proteggere -> ora limite. */
@@ -318,6 +325,8 @@ export class PlayoutEngine {
   /** Avvia il primo brano in coda se non c'è nulla in onda. */
   async play(): Promise<void> {
     this.stopped = false
+    // STOP e subito PLAY con un brano ancora in caricamento: si aspetta che quel caricamento sia annullato
+    if (this.starting && !(await this.waitStarting())) return
     if (!this.current()) await this.startNext()
   }
 
@@ -328,9 +337,20 @@ export class PlayoutEngine {
   async next(): Promise<void> {
     this.stopped = false
     if (this.djStarting) await this.abortDjStart()
-    const cur = this.current()
-    if (cur) this.fade(cur, this.options.crossfadeSeconds)
-    await this.startNext()
+    // sfuma tutto quello che suona: anche il brano che stava già uscendo (dissolvenza lunga o Mix DJ in corso),
+    // altrimenti il successivo entrerebbe sopra a due brani insieme
+    for (const s of [...this.slots]) this.fade(s, this.options.crossfadeSeconds)
+    if (!this.starting) return this.startNext()
+    // un brano sta già caricando (cambio appena partito, o AVANTI premuto due volte): il successivo è lui. Se invece
+    // non parte (STOP premuto un attimo prima, file rovinato) si riprova, così il comando non va perso
+    if ((await this.waitStarting()) && !this.current()) await this.startNext()
+  }
+
+  /** Aspetta il cambio di brano in corso. Falso se intanto è stato premuto STOP: il comando non vale più. */
+  private async waitStarting(): Promise<boolean> {
+    const gen = this.generation
+    while (this.startingTask) await this.startingTask
+    return gen === this.generation
   }
 
   /** Ferma tutto con una breve sfumatura e passa in manuale. Annulla anche gli eventi che si stavano preparando. */
@@ -389,9 +409,12 @@ export class PlayoutEngine {
 
   /**
    * Doppio clic su un brano in coda (14/12/2026): va in onda adesso. Sale in cima alla coda e parte come con AVANTI
-   * (il brano in onda sfuma); se non suona nulla parte come con PLAY.
+   * (il brano in onda sfuma); se non suona nulla parte come con PLAY. Se un altro brano sta caricando si aspetta
+   * che sia partito: il comando non va perso e va in onda quello scelto.
    */
   async playNow(uid: string): Promise<void> {
+    if (this.djStarting) await this.abortDjStart()
+    if (this.starting && !(await this.waitStarting())) return
     const i = this.queue.findIndex((q) => q.uid === uid)
     if (i < 0) return
     if (i > 0) {
@@ -430,12 +453,13 @@ export class PlayoutEngine {
    * Se lo stesso jingle sta già suonando (o sta partendo) il clic viene ignorato: niente due copie sovrapposte.
    */
   async playCart(track: Track): Promise<void> {
-    const key = cartKey(track)
-    if (this.cartsStarting.has(key) || this.carts.some((c) => !c.ended && !c.fading && cartKey(c.item.track) === key)) return
+    const generation = this.cartsGeneration
+    const key = `${generation}:${cartKey(track)}`
+    if (this.cartsStarting.has(key) || this.carts.some((c) => !c.ended && !c.fading && cartKey(c.item.track) === cartKey(track))) return
     const item: QueueItem = { uid: newUid(), track, origin: 'manual' }
     this.cartsStarting.add(key)
     try {
-      const slot = await this.launch(item, this.carts)
+      const slot = await this.launch(item, this.carts, undefined, 0, () => generation !== this.cartsGeneration)
       if (!slot) this.emit()
     } finally {
       this.cartsStarting.delete(key)
@@ -443,6 +467,7 @@ export class PlayoutEngine {
   }
 
   stopCarts(): void {
+    this.cartsGeneration++
     for (const c of this.carts) this.fade(c, 0.5)
     this.emit()
   }
@@ -472,9 +497,10 @@ export class PlayoutEngine {
     const np = this.nextPunctual(now)
     if (np && this.mode === 'auto') {
       const left = (np.at.getTime() - now.getTime()) / 1000
-      const key = `${np.event.id}@${np.at.getTime()}`
+      const keyOf = (e: ScheduledEvent): string => `${e.id}@${np.at.getTime()}`
+      const waiting = np.events.filter((e) => !this.firedEvents.has(keyOf(e)))
       const cur = this.current()
-      if (cur && left > 0 && !this.firedEvents.has(key)) {
+      if (cur && left > 0 && waiting.length) {
         // il prossimo è l'annuncio: il brano in onda suona fino alla fine (gli annunci non si mixano)
         const change = this.secondsToChange(cur, BREAK_NEXT)
         // se anche il brano dopo finisce prima dell'ora (o più vicino all'ora), l'annuncio va dopo quello
@@ -483,18 +509,22 @@ export class PlayoutEngine {
         // il tempo di preparare la voce e partirebbe la canzone dopo)
         const shortBreak = !!this.queue[0] && isBreak(this.queue[0].track) && nextEnds - change < PUNCTUAL_PREPARE_SECONDS
         if (change <= PUNCTUAL_PREPARE_SECONDS && left - change <= PUNCTUAL_EARLY_SECONDS && (shortBreak || Math.abs(left - change) < Math.abs(nextEnds - left))) {
-          this.firedEvents.set(key, np.at.getTime())
-          void this.runEvent(np.event, now)
+          // più annunci alla stessa ora vanno tutti insieme, uno dopo l'altro
+          for (const e of waiting) {
+            this.firedEvents.set(keyOf(e), np.at.getTime())
+            void this.runEvent(e, now)
+          }
         }
       }
       // la coda arriva all'ora con un cambio vicino? se no si rifà (una volta per brano in onda)
-      if (cur && left > 0 && left <= REFIT_WINDOW_SECONDS && !this.firedEvents.has(key)) this.refitForPunctual(cur, np.at)
+      if (cur && left > 0 && left <= REFIT_WINDOW_SECONDS && np.events.some((e) => !this.firedEvents.has(keyOf(e)))) this.refitForPunctual(cur, np.at)
     }
 
-    // 1b. tolleranza scaduta: l'evento in testa alla coda non aspetta oltre
+    // 1b. tolleranza scaduta: l'evento in testa alla coda non aspetta oltre (se un altro brano sta partendo proprio
+    // adesso si aspetta che sia partito, altrimenti l'evento resterebbe dietro a tutto quel brano)
     const head = this.queue[0]
     const deadline = head ? this.eventDeadlines.get(head.uid) : undefined
-    if (head && deadline && now >= deadline) {
+    if (head && deadline && now >= deadline && !this.starting) {
       this.eventDeadlines.delete(head.uid)
       if (head.origin === 'event' && this.current()) await this.next()
     }
@@ -638,7 +668,7 @@ export class PlayoutEngine {
     if (cancelled !== this.eventsCancelled) return
     let steps: EngineStep[]
     try {
-      steps = await withTimeout(this.host.expandEvent(event), HOST_LIMIT_SECONDS * 1000, 'preparazione dell\'evento')
+      steps = await withTimeout(this.host.expandEvent(event), EVENT_LIMIT_SECONDS * 1000, 'preparazione dell\'evento')
     } catch (err) {
       if (cancelled !== this.eventsCancelled) return
       this.lastError = `Evento "${event.label || event.time}": ${err instanceof Error ? err.message : String(err)}`
@@ -947,9 +977,12 @@ export class PlayoutEngine {
   }
 
   private fade(slot: Slot, seconds: number): void {
-    if (slot.ended || slot.fading) return
+    if (slot.ended) return
+    const until = this.now().getTime() + seconds * 1000
+    // sta già sfumando: si accorcia soltanto (STOP o AVANTI durante una dissolvenza lunga), mai si allunga
+    if (slot.fading && slot.fadeUntil != null && until >= slot.fadeUntil) return
     slot.fading = true
-    slot.fadeUntil = this.now().getTime() + seconds * 1000
+    slot.fadeUntil = until
     slot.player.fadeOut(seconds)
   }
 
@@ -975,11 +1008,13 @@ export class PlayoutEngine {
   /** Brani in coda il cui file è già stato preparato. */
   private prepared = new Set<string>()
 
-  /** Prossimo annuncio a orario (ricercato ogni 30 s, o quando quello trovato è passato). */
-  private nextPunctual(now: Date): { event: ScheduledEvent; at: Date } | null {
+  /** Prossimi annunci a orario, quelli della stessa ora insieme (ricercati ogni 30 s, o quando quelli trovati sono passati). */
+  private nextPunctual(now: Date): { events: ScheduledEvent[]; at: Date } | null {
     const t = now.getTime()
     if (this.punctual === undefined || t - this.punctualCheckedAt > 30_000 || t < this.punctualCheckedAt || (this.punctual && this.punctual.at.getTime() <= t)) {
-      this.punctual = nextOccurrences(this.events.filter(isPunctual), now, 1)[0] ?? null
+      const next = nextOccurrences(this.events.filter(isPunctual), now, 20)
+      const at = next[0]?.at
+      this.punctual = at ? { at, events: next.filter((o) => o.at.getTime() === at.getTime()).map((o) => o.event) } : null
       this.punctualCheckedAt = t
     }
     return this.punctual

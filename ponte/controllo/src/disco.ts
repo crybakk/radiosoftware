@@ -63,8 +63,4 @@ export class DiskGuard {
     }
     return problem
   }
-
-  isFull(): boolean {
-    return this.full
-  }
 }

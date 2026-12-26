@@ -14,11 +14,6 @@ export { confrontaVersioni }
 export const REPO = 'crybakk/radiosoftware'
 const VERSIONE = /^\d+\.\d+\.\d+$/
 
-/** Ultima versione pubblicata tra le release (anche anteprime) con lo ZIP del server, o null. */
-export function ultimaVersione(release: unknown): string | null {
-  return valuta(release, '', 'server').ultima
-}
-
 export interface StatoAggiornamento {
   /** versione installata ('' se non si sa: server installato a mano da un clone) */
   attuale: string

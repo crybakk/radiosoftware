@@ -153,7 +153,6 @@ main { flex: 1; overflow: hidden; }
 .modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; z-index: 10; }
 .modal-body { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 18px; width: min(900px, 92vw); height: min(700px, 88vh); display: flex; flex-direction: column; }
 .modal-body.editor { height: auto; max-height: 92vh; overflow-y: auto; }
-.picker { height: 300px; display: flex; }
 .chosen { margin: 8px 0; }
 .days { display: flex; gap: 6px; margin: 10px 0; }
 

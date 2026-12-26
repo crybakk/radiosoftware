@@ -17,6 +17,10 @@ export interface LiquidsoapAuto {
 }
 
 const PREPARE_BEFORE_END_S = 20
+/** Il mixer non ha preso il brano successivo: si riprova dopo questi millisecondi. */
+const RIPROVA_MS = 5000
+/** Tempo che ha un brano per partire dopo "salta" o "avvia": fino ad allora un altro "salta" non fa niente. */
+const PARTENZA_MS = 3000
 const RECENT_TRACKS = 30
 const RECENT_ARTISTS = 6
 
@@ -115,9 +119,7 @@ export class AutonomousPlayer {
         return this.stop(by)
       case 'skip':
         if (!this.active) throw new Error('la diretta autonoma non è attiva')
-        if (!this.prepared) await this.prepareNext(this.now())
-        if (!(await this.lq.skip())) throw new Error('il mixer del ponte non risponde')
-        return null
+        return (this.salto ??= this.salta().finally(() => (this.salto = null)))
       case 'enqueue': {
         const t = this.lib.get(String(cmd.id))
         if (!t) throw new Error('brano non trovato sul server')
@@ -140,10 +142,42 @@ export class AutonomousPlayer {
   /** Cresce a ogni "Ferma": una preparazione cominciata prima non mette più brani nel mixer. */
   private sessione = 0
   private preparing: Promise<void> | null = null
+  /** "Salta" in corso (null = nessuno). */
+  private salto: Promise<null> | null = null
+  /** Quando un brano è stato fatto partire nel mixer, che non ha ancora avvisato della partenza (null = è partito). */
+  private inPartenza: number | null = null
+  /** "Ferma" premuto mentre la diretta si stava avviando: quell'avvio non deve andare in onda. */
+  private avvioAnnullato = false
+
+  /**
+   * Passa al brano dopo. Due "salta" di fila ne saltano uno solo: il secondo toglierebbe dal mixer anche il brano
+   * appena partito, e senza altri brani pronti la diretta resterebbe muta.
+   */
+  private async salta(): Promise<null> {
+    if (this.inPartenza !== null && this.now() - this.inPartenza < PARTENZA_MS) return null
+    if (!this.prepared) await this.prepareNext(this.now())
+    // "Ferma" durante la preparazione: non c'è più niente da saltare
+    if (!this.active) return null
+    this.inPartenza = this.now()
+    if (!(await this.lq.skip())) {
+      this.inPartenza = null
+      throw new Error('il mixer del ponte non risponde')
+    }
+    return null
+  }
 
   /** Doppio clic su "avvia": un solo avvio (un solo brano mandato al mixer, un solo avviso). */
   private start(by: string): Promise<null> {
-    this.starting ??= this.doStart(by).finally(() => (this.starting = null))
+    // "Avvia, Ferma, Avvia" di fila: il primo avvio si sta annullando, si riparte appena ha finito
+    if (this.starting && this.avvioAnnullato)
+      return this.starting.then(
+        () => this.start(by),
+        () => this.start(by)
+      )
+    this.starting ??= this.doStart(by).finally(() => {
+      this.starting = null
+      this.avvioAnnullato = false
+    })
     return this.starting
   }
 
@@ -153,11 +187,14 @@ export class AutonomousPlayer {
     // prima il brano, poi l'interruttore: così si sente subito musica
     await this.prepareNext(this.now())
     // c'era ancora una preparazione di prima di "Ferma" (che non mette brani): se ne fa una nuova
-    if (!this.prepared) await this.prepareNext(this.now())
+    if (!this.prepared && !this.avvioAnnullato) await this.prepareNext(this.now())
+    if (this.avvioAnnullato) return this.annullaAvvio()
     if (!(await this.lq.setActive(true))) {
       this.prepared = null
       throw new Error('il mixer del ponte non risponde')
     }
+    if (this.avvioAnnullato) return this.annullaAvvio()
+    this.inPartenza = this.now()
     this.active = true
     this.reserveEndsAt = null
     this.onActive(true, by)
@@ -165,9 +202,27 @@ export class AutonomousPlayer {
     return null
   }
 
+  /** "Ferma" durante l'avvio: il brano già dato al mixer si toglie (suonerebbe al posto della regia) e torna in coda. */
+  private async annullaAvvio(): Promise<null> {
+    if (this.prepared) this.queue.unshift({ ...this.prepared, uid: `a${++this.seq}` })
+    this.prepared = null
+    await this.lq.setActive(false)
+    this.emit()
+    return null
+  }
+
   private async stop(by: string): Promise<null> {
-    if (!this.active) return null
+    if (!this.active) {
+      // si stava ancora avviando (l'annuncio con la voce può metterci un po'): l'avvio si annulla
+      if (this.starting && !this.avvioAnnullato) {
+        this.avvioAnnullato = true
+        this.sessione++
+        await this.starting.catch(() => null)
+      }
+      return null
+    }
     this.active = false
+    this.inPartenza = null
     this.sessione++
     this.clearTimer()
     // il brano preparato torna in testa alla coda, per non perderlo
@@ -209,9 +264,27 @@ export class AutonomousPlayer {
     return this.prepared !== null || !this.active
   }
 
+  /**
+   * Il mixer dice che la diretta autonoma è accesa ma non ha niente da suonare: il brano preparato non si è aperto
+   * (file rovinato o sparito dal disco). Se ne prepara un altro; quello non buono si mette tra i recenti, così non
+   * viene riscelto subito. true = c'è un brano nuovo nel mixer.
+   */
+  async rifornisci(): Promise<boolean> {
+    if (!this.active || this.salto) return true
+    this.clearTimer()
+    if (this.prepared) {
+      this.history.push(this.prepared)
+      this.prepared = null
+    }
+    this.onAir = null
+    this.emit()
+    return this.riprendi()
+  }
+
   /** Liquidsoap avvisa che è partito un brano della diretta autonoma. */
   onTrackStart(file: string): void {
     if (!this.active) return
+    this.inPartenza = null
     const t =
       this.prepared && this.lib.path(this.prepared) === file
         ? this.prepared
@@ -222,13 +295,22 @@ export class AutonomousPlayer {
     this.onPlay(t)
     this.history.push(t)
     if (this.history.length > RECENT_TRACKS) this.history.shift()
-    this.clearTimer()
     const len = netDuration(t)
     const wait = len > 0 ? Math.max(0, len - PREPARE_BEFORE_END_S) : 0
     // il prossimo parte alla fine di questo: un annuncio dirà l'ora di quel momento
     const endsAt = this.onAir.startedAt + Math.max(0, len) * 1000
-    this.timer = setTimeout(() => void this.prepareNext(endsAt).catch(() => {}), wait * 1000)
+    this.programma(endsAt, wait * 1000)
     this.emit()
+  }
+
+  /** Prepara il brano dopo tra `ms`; se il mixer non lo prende si riprova, altrimenti la diretta finirebbe qui. */
+  private programma(endsAt: number, ms: number): void {
+    this.clearTimer()
+    this.timer = setTimeout(() => {
+      this.prepareNext(endsAt).catch(() => {
+        if (this.active && !this.prepared) this.programma(endsAt, RIPROVA_MS)
+      })
+    }, ms)
   }
 
   /** Brano "virtuale" per un annuncio (il file è nella cartella della musica, fuori dalla libreria). */

@@ -45,8 +45,8 @@ async function plBrani() {
     if (ctl) {
       const a = el('div', 't-actions')
       a.append(
-        button('⤒', 'Metti come prossimo', () => command({ type: 'enqueue', trackId: t.id, where: 'next' }).then(() => notice(`"${t.title}" è il prossimo`)), 'small'),
-        button('+', 'Aggiungi in fondo alla coda', () => command({ type: 'enqueue', trackId: t.id, where: 'end' }).then(() => notice(`"${t.title}" aggiunto in coda`)), 'small'),
+        button('⤒', 'Metti come prossimo', clicSingolo(() => command({ type: 'enqueue', trackId: t.id, where: 'next' }, `"${t.title}" è il prossimo`)), 'small'),
+        button('+', 'Aggiungi in fondo alla coda', clicSingolo(() => command({ type: 'enqueue', trackId: t.id, where: 'end' }, `"${t.title}" aggiunto in coda`)), 'small'),
         button('✕', 'Togli dalla playlist (il brano resta in libreria)', async () => {
           try {
             await send({ type: 'playlistRemove', itemId: t.itemId })
@@ -86,7 +86,7 @@ $('pl-sel').addEventListener('change', () => {
 })
 $('pl-reload').addEventListener('click', () => void plCarica())
 for (const [id, where] of [['pl-next', 'next'], ['pl-end', 'end']]) {
-  $(id).addEventListener('click', async () => {
+  $(id).addEventListener('click', clicSingolo(async () => {
     const cur = plCorrente()
     if (!cur) return
     try {
@@ -95,7 +95,7 @@ for (const [id, where] of [['pl-next', 'next'], ['pl-end', 'end']]) {
     } catch (e) {
       notice(e.message)
     }
-  })
+  }))
 }
 // la regia potrebbe essere già collegata quando questo file viene caricato
 void plCarica()

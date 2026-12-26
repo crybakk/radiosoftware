@@ -31,6 +31,7 @@ class FintoEl {
     if (k === 'src') this.src = ''
   }
   replaceChildren(): void {}
+  load(): void {}
   addEventListener(ev: string, cb: Ascoltatore): void {
     this.ascoltatori.set(ev, [...(this.ascoltatori.get(ev) ?? []), cb])
   }

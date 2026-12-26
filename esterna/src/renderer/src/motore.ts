@@ -241,6 +241,8 @@ export class Motore {
     if (!m.pc.attivo) {
       if (this.pc) this.chiudi(this.pc)
       this.pc = null
+      // riacceso va ricollegato alla cuffia da capo
+      this.pcInCuffia = false
       this.errori.delete('pc')
       return
     }

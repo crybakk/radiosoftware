@@ -20,13 +20,3 @@ export function botName(userAgent: string): string {
   const named = /([A-Za-z][A-Za-z0-9_.-]*(bot|Bot|crawler|spider|Robot|Monitor|check))/.exec(userAgent)?.[1]
   return named ?? /^([A-Za-z][A-Za-z0-9 _.-]{0,29})/.exec(userAgent)?.[1]?.replace(/[ ._-]+$/, '') ?? 'bot'
 }
-
-/** Quanti ascoltatori dell'elenco di Icecast (/admin/listclients, XML) sono bot; null se non si legge. */
-export function botsInListClients(xml: string): { total: number; bots: number } | null {
-  if (!/<icestats|<source/i.test(xml)) return null
-  const agents = [...xml.matchAll(/<listener\b[^>]*>[\s\S]*?<\/listener>/g)].map((m) => {
-    const ua = /<UserAgent>([\s\S]*?)<\/UserAgent>/.exec(m[0])?.[1] ?? ''
-    return ua.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-  })
-  return { total: agents.length, bots: agents.filter(isBot).length }
-}

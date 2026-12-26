@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, writeFileSync, existsSync, readFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AggiornamentoServer, confrontaVersioni, ultimaVersione } from './aggiornamentoServer.ts'
+import { AggiornamentoServer, confrontaVersioni } from './aggiornamentoServer.ts'
+import { valuta } from './novita.ts'
+
+/** Ultima versione pubblicata con lo ZIP del server. */
+const ultima = (release: unknown): string | null => valuta(release, '', 'server').ultima
 
 const rel = (v: string, zip = true, draft = false) => ({ tag_name: `v${v}`, draft, assets: zip ? [{ name: `RadioPonte-server-${v}.zip` }] : [] })
 
@@ -13,8 +17,8 @@ describe('aggiornamento del server', () => {
     expect(confrontaVersioni('1.0.0', '1.0.0')).toBe(0)
   })
   it("sceglie l'ultima release con lo ZIP del server, saltando bozze e tag strani", () => {
-    expect(ultimaVersione([rel('0.1.2'), rel('0.1.10'), rel('0.1.11', false), rel('0.2.0', true, true), { tag_name: 'prova' }])).toBe('0.1.10')
-    expect(ultimaVersione({ message: 'Not Found' })).toBeNull()
+    expect(ultima([rel('0.1.2'), rel('0.1.10'), rel('0.1.11', false), rel('0.2.0', true, true), { tag_name: 'prova' }])).toBe('0.1.10')
+    expect(ultima({ message: 'Not Found' })).toBeNull()
   })
   it('dice se c’è una versione nuova e lascia la richiesta solo per quella', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'agg-'))

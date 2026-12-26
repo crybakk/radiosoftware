@@ -39,6 +39,34 @@ function notice(text) {
   n.hidden = !text
   if (text) setTimeout(() => { if (n.textContent === text) n.hidden = true }, 5000)
 }
+/** Pulsante che vale una volta sola anche con un doppio clic (con due clic il brano andrebbe in coda due volte). */
+const clicSingolo = (fn) => (e) => {
+  if (!e || !(e.detail > 1)) return fn(e)
+}
+/** Finché la prima richiesta non ha avuto risposta le altre non partono (Salva premuto due volte = due eventi uguali). */
+function unaAllaVolta(fn) {
+  let inCorso = false
+  return async (...args) => {
+    if (inCorso) return
+    inCorso = true
+    try {
+      return await fn(...args)
+    } finally {
+      inCorso = false
+    }
+  }
+}
+/**
+ * Ridisegna solo se i dati sono cambiati. Lo stato della regia arriva due volte al secondo: rifacendo ogni volta i
+ * pulsanti, quello che si stava premendo spariva sotto al dito e il clic andava perso (circa uno su sei).
+ */
+const disegnati = new Map()
+function seCambia(nome, dati, disegna) {
+  const firma = JSON.stringify(dati)
+  if (disegnati.get(nome) === firma) return
+  disegnati.set(nome, firma)
+  disegna()
+}
 /** Funzioni accese per questo utente (scelte dall'amministratore; senza elenco, quelle del ruolo). */
 const ROLE_FEATURES = {
   amministratore: ['regia', 'microfono', 'ospiti', 'autonoma', 'video', 'puntate', 'sconosciuti', 'ascoltatori', 'eventi', 'programmi', 'annunci', 'impostazioni', 'utenti'],
@@ -235,7 +263,8 @@ function request(msg) {
   })
 }
 const send = (cmd) => request({ t: 'cmd', cmd })
-const command = (cmd) => send(cmd).catch((e) => notice(e.message))
+/** Manda il comando; "fatto" si legge solo se la regia l'ha eseguito davvero. */
+const command = (cmd, fatto) => send(cmd).then(() => fatto && notice(fatto), (e) => notice(e.message))
 
 function setState(s) {
   state = s
@@ -263,8 +292,12 @@ function render() {
   renderMic()
   renderAuto()
   renderGuests()
-  if (state?.lastError) notice(state.lastError)
+  // l'errore resta nello stato finché non parte un altro brano: si dice una volta, senza coprire gli altri messaggi
+  const errore = state?.lastError || null
+  if (errore && errore !== ultimoErrore) notice(errore)
+  ultimoErrore = errore
 }
+let ultimoErrore = null
 
 function renderNow() {
   const cur = state?.onAir
@@ -313,16 +346,19 @@ function trackRow(t, left) {
 }
 
 function renderQueue(ctl) {
+  const q = (state?.queue ?? []).map((t) => ({ ...t, eta: hhmm(t.eta) }))
+  seCambia('coda', [ctl, state?.mode, q], () => drawQueue(ctl, q))
+}
+function drawQueue(ctl, q) {
   const ul = $('queue')
   ul.replaceChildren()
-  const q = state?.queue ?? []
   if (!q.length) ul.append(el('li', 'hint', state?.mode === 'auto' ? 'La coda si riempie da sola…' : 'Coda vuota'))
-  q.forEach((t, i) => {
-    const li = trackRow(t, hhmm(t.eta))
+  q.forEach((t) => {
+    const li = trackRow(t, t.eta)
     if (ctl) {
       const a = el('div', 't-actions')
       a.append(
-        button('▲', 'Su', () => command({ type: 'move', uid: t.uid, delta: -1 }), i === 0 ? 'small' : 'small'),
+        button('▲', 'Su', () => command({ type: 'move', uid: t.uid, delta: -1 }), 'small'),
         button('▼', 'Giù', () => command({ type: 'move', uid: t.uid, delta: 1 }), 'small'),
         button('✕', 'Togli dalla coda', () => command({ type: 'remove', uid: t.uid }), 'small')
       )
@@ -333,6 +369,9 @@ function renderQueue(ctl) {
 }
 
 function renderCarts(ctl) {
+  seCambia('jingle', [ctl, state?.carts], () => drawCarts(ctl))
+}
+function drawCarts(ctl) {
   const box = $('carts')
   box.replaceChildren()
   for (const c of state?.carts ?? []) {
@@ -347,7 +386,8 @@ function renderCarts(ctl) {
 // ---------- comandi ----------
 
 for (const b of document.querySelectorAll('[data-cmd]')) {
-  b.addEventListener('click', () => command({ type: b.dataset.cmd }))
+  // doppio clic su AVANTI: si salta un brano solo
+  b.addEventListener('click', clicSingolo(() => command({ type: b.dataset.cmd })))
 }
 $('mode').addEventListener('click', () => command({ type: 'mode', mode: state?.mode === 'auto' ? 'manual' : 'auto' }))
 
@@ -365,8 +405,8 @@ $('search-form').addEventListener('submit', async (e) => {
       if (canCommand()) {
         const a = el('div', 't-actions')
         a.append(
-          button('⤒', 'Metti come prossimo', () => command({ type: 'enqueue', trackId: t.id, where: 'next' }).then(() => notice(`"${t.title}" è il prossimo`)), 'small'),
-          button('+', 'Aggiungi in fondo alla coda', () => command({ type: 'enqueue', trackId: t.id, where: 'end' }).then(() => notice(`"${t.title}" aggiunto in coda`)), 'small')
+          button('⤒', 'Metti come prossimo', clicSingolo(() => command({ type: 'enqueue', trackId: t.id, where: 'next' }, `"${t.title}" è il prossimo`)), 'small'),
+          button('+', 'Aggiungi in fondo alla coda', clicSingolo(() => command({ type: 'enqueue', trackId: t.id, where: 'end' }, `"${t.title}" aggiunto in coda`)), 'small')
         )
         const stella = typeof plStella === 'function' ? plStella(t) : null
         if (stella) a.prepend(stella)
@@ -422,10 +462,13 @@ function renderMicChannels() {
     for (const d of micInputs) opts.push([d.deviceId, d.label])
     // un ingresso scelto ma non più collegato resta visibile, così non si perde la scelta
     if (m.device && !micInputs.some((d) => d.deviceId === m.device)) opts.push([m.device, 'Ingresso non trovato (scollegato?)'])
-    e.dev.replaceChildren(...opts.map(([v, t]) => { const o = el('option', null, t); o.value = v; return o }))
-    e.dev.value = m.device === null ? '__none' : m.device
-    e.chan.replaceChildren(...Object.entries(CANALI_MIC).map(([v, t]) => { const o = el('option', null, t); o.value = v; return o }))
-    e.chan.value = m.channel
+    // un elenco aperto non si rifà sotto al dito: solo se gli ingressi sono cambiati
+    const voci = (elenco) => elenco.map(([v, t]) => { const o = el('option', null, t); o.value = v; return o })
+    seCambia(`mic-ingressi-${i}`, opts, () => e.dev.replaceChildren(...voci(opts)))
+    seCambia(`mic-canali-${i}`, CANALI_MIC, () => e.chan.replaceChildren(...voci(Object.entries(CANALI_MIC))))
+    const dev = m.device === null ? '__none' : m.device
+    if (e.dev.value !== dev) e.dev.value = dev
+    if (e.chan.value !== m.channel) e.chan.value = m.channel
     const off = m.device === null
     e.box.classList.toggle('off', off)
     // durante la diretta si cambiano solo volume e muto; per cambiare ingresso si chiude e riapre
@@ -684,7 +727,8 @@ function renderGuests() {
   for (const g of guestList) {
     let r = guestRows.get(g.id)
     if (!r) {
-      r = { row: el('div', 'g-row'), info: el('div', 'g-info'), vol: guestVolume(g.id) }
+      r = { row: el('div', 'g-row'), info: el('div', 'g-info'), name: el('div', 'g-name'), tasti: '', vol: guestVolume(g.id) }
+      r.info.append(r.name)
       r.vol.input.setAttribute('aria-label', `Volume di ${g.name}`)
       r.row.append(r.info, r.vol.box)
       guestRows.set(g.id, r)
@@ -693,12 +737,15 @@ function renderGuests() {
     r.vol.box.hidden = !ctl || g.state === 'attesa'
     r.vol.mostra(g.volume)
     const row = r.info
-    row.replaceChildren()
-    const name = el('div', 'g-name', g.name)
-    name.append(el('small', null, g.state === 'attesa' ? `in sala d'attesa da ${hhmm(g.since)}` : g.connected ? (g.onAir ? 'IN ONDA' : 'collegato, fuori onda') : 'si sta collegando…'))
+    const name = r.name
+    name.replaceChildren(g.name, el('small', null, g.state === 'attesa' ? `in sala d'attesa da ${hhmm(g.since)}` : g.connected ? (g.onAir ? 'IN ONDA' : 'collegato, fuori onda') : 'si sta collegando…'))
     const linea = g.connected ? lineaEl(g.linea) : null
     if (linea) name.append(linea)
-    row.append(name)
+    // i pulsanti si rifanno solo quando cambiano, altrimenti un clic poteva andare perso
+    const tasti = JSON.stringify([ctl, g.state, g.onAir, g.connected])
+    if (r.tasti === tasti) continue
+    r.tasti = tasti
+    row.replaceChildren(name)
     if (ctl) {
       if (g.state === 'attesa') {
         row.append(button('Fai entrare', '', () => guestAct({ type: 'admit', id: g.id }), 'primary small'), button('Rifiuta', '', () => guestAct({ type: 'reject', id: g.id }), 'small'))
@@ -715,8 +762,7 @@ function inviteUrl(inv) {
   return `${location.origin}/ospite.html?t=${encodeURIComponent(inv.token)}`
 }
 
-$('invite-form').addEventListener('submit', async (e) => {
-  e.preventDefault()
+const creaInvito = unaAllaVolta(async () => {
   try {
     const inv = await guestCmd({ type: 'invite', label: $('invite-label').value.trim() })
     $('invite-url').value = inviteUrl(inv)
@@ -727,6 +773,10 @@ $('invite-form').addEventListener('submit', async (e) => {
   } catch (err) {
     notice(err.message)
   }
+})
+$('invite-form').addEventListener('submit', (e) => {
+  e.preventDefault()
+  void creaInvito()
 })
 $('invite-copy').addEventListener('click', async () => {
   try {
@@ -800,18 +850,20 @@ function renderAuto() {
   $('auto-skip').disabled = $('auto-stop').disabled = !ctl
   // libreria e coda solo quando si è in diretta autonoma (richiesta di cristian, 23/11/2026)
   $('auto-lib').hidden = !auto.active
-  const ul = $('auto-queue')
-  ul.replaceChildren()
-  if (!auto.queue.length) ul.append(el('li', 'hint', 'Coda vuota: il server sceglie da solo'))
-  for (const t of auto.queue) {
-    const li = trackRow(t)
-    if (ctl) {
-      const a = el('div', 't-actions')
-      a.append(button('✕', 'Togli dalla coda', () => autoCmd({ type: 'remove', uid: t.uid }).catch((e) => notice(e.message)), 'small'))
-      li.append(a)
+  seCambia('coda-server', [ctl, auto.queue], () => {
+    const ul = $('auto-queue')
+    ul.replaceChildren()
+    if (!auto.queue.length) ul.append(el('li', 'hint', 'Coda vuota: il server sceglie da solo'))
+    for (const t of auto.queue) {
+      const li = trackRow(t)
+      if (ctl) {
+        const a = el('div', 't-actions')
+        a.append(button('✕', 'Togli dalla coda', () => autoCmd({ type: 'remove', uid: t.uid }).catch((e) => notice(e.message)), 'small'))
+        li.append(a)
+      }
+      ul.append(li)
     }
-    ul.append(li)
-  }
+  })
   $('auto-file').disabled = !ctl
   // il caricamento serve anche prima di partire se la libreria del server è vuota
   $('auto-upload-btn').hidden = !ctl || !(auto.active || !auto.libraryCount)
@@ -834,8 +886,8 @@ $('auto-search-form').addEventListener('submit', async (e) => {
       if (has('autonoma')) {
         const a = el('div', 't-actions')
         a.append(
-          button('⤒', 'Metti come prossimo', () => autoCmd({ type: 'enqueue', id: t.id, where: 'next' }).then(() => notice(`"${t.title}" è il prossimo`), (e) => notice(e.message)), 'small'),
-          button('+', 'Aggiungi in fondo alla coda', () => autoCmd({ type: 'enqueue', id: t.id, where: 'end' }).then(() => notice(`"${t.title}" aggiunto in coda`), (e) => notice(e.message)), 'small')
+          button('⤒', 'Metti come prossimo', clicSingolo(() => autoCmd({ type: 'enqueue', id: t.id, where: 'next' }).then(() => notice(`"${t.title}" è il prossimo`), (e) => notice(e.message))), 'small'),
+          button('+', 'Aggiungi in fondo alla coda', clicSingolo(() => autoCmd({ type: 'enqueue', id: t.id, where: 'end' }).then(() => notice(`"${t.title}" aggiunto in coda`), (e) => notice(e.message))), 'small')
         )
         li.append(a)
       }
@@ -1325,6 +1377,14 @@ start()
 
 // ---------- app Radio Esterna: chi è fuori, se è in onda, e ascolto prima del passaggio ----------
 let esternaAscolto = null
+/** Chiude l'ascolto e lascia andare il collegamento con il server (senza load() resterebbe aperto). */
+function smettiAscolto() {
+  const audio = $('esterna-audio')
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+  $('esterna-ascolta').textContent = '🎧 Ascolta chi è fuori (solo tu)'
+}
 function renderEsterna(st) {
   const card = $('esterna-card')
   const audio = $('esterna-audio')
@@ -1333,9 +1393,7 @@ function renderEsterna(st) {
   card.classList.toggle('live', !!st?.inOndaDavvero)
   if (!visibile) {
     esternaAscolto = null
-    audio.pause()
-    audio.removeAttribute('src')
-    $('esterna-ascolta').textContent = '🎧 Ascolta chi è fuori (solo tu)'
+    if (audio.getAttribute('src')) smettiAscolto()
     return
   }
   // frasi semplici, come in regia (27/11/2026)
@@ -1365,12 +1423,7 @@ function renderEsterna(st) {
 }
 $('esterna-ascolta').addEventListener('click', () => {
   const audio = $('esterna-audio')
-  if (!audio.paused) {
-    audio.pause()
-    audio.removeAttribute('src')
-    $('esterna-ascolta').textContent = '🎧 Ascolta chi è fuori (solo tu)'
-    return
-  }
+  if (!audio.paused) return smettiAscolto()
   if (!esternaAscolto) return
   audio.src = `/api/esterna/ascolta?t=${encodeURIComponent(esternaAscolto)}`
   audio
@@ -1378,6 +1431,9 @@ $('esterna-ascolta').addEventListener('click', () => {
     .then(() => ($('esterna-ascolta').textContent = '■ Smetti di ascoltare'))
     .catch(() => ($('esterna-nota').textContent = "L'audio dell'esterna non arriva ancora: riprova tra poco."))
 })
+
+// il suono finisce da solo (linea caduta): il pulsante non deve restare su "Smetti di ascoltare"
+$('esterna-audio').addEventListener('ended', smettiAscolto)
 
 // ---------- titolo parlato (scelte di cristian, 24/11/2026) ----------
 // Quando non suona nessun brano il ponte manda come titolo il programma e il conduttore (o il nome della radio).
