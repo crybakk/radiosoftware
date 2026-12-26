@@ -66,7 +66,7 @@ describe('limiti delle parti pubbliche (audit 07/12/2026)', () => {
     expect(hs.current(100_000)).toHaveLength(1)
 
     const es = new EpisodeSessions(600_000)
-    const ep = { episodeId: 'e', programId: 'p', title: 't', programTitle: 'g' }
+    const ep = { episodeId: 'e', programId: 'p', title: 't', programTitle: 'g', length: 3600 }
     for (let i = 0; i < 300; i++) es.hit('1.2.3.4', `L${i}`, ep, 0)
     expect(es.current(0)).toHaveLength(MAX_APERTI_PER_RETE)
 

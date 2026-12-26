@@ -44,6 +44,10 @@ export interface Session {
   g?: string
   et?: string
   gt?: string
+  /** Solo puntate: secondi sentiti davvero (li misura la pagina delle puntate; mancano con gli altri lettori). */
+  m?: number
+  /** Solo puntate: durata della puntata in secondi, quando l'ascolto è misurato. */
+  l?: number
 }
 
 /** Puntata ascoltata on demand. */
@@ -52,6 +56,8 @@ export interface EpisodeRef {
   programId: string
   title: string
   programTitle: string
+  /** Durata in secondi. */
+  length: number
 }
 
 const KEEP_DAYS = 366
@@ -263,11 +269,12 @@ export class SessionRecorder {
     return true
   }
 
-  record(x: { ip: string; ua: string; start: number; seconds: number; stream: Stream; episode?: EpisodeRef }): Session | null {
+  record(x: { ip: string; ua: string; start: number; seconds: number; stream: Stream; episode?: EpisodeRef; heard?: number | null }): Session | null {
     // una puntata conta anche se il lettore l'ha scaricata in pochi secondi (la richiesta è una sola)
     if (!(x.seconds >= MIN_SECONDS) && !x.episode) return null
     if (!this.dentroIlGiorno(maskIp(x.ip), x.start)) return null
     const ep = x.episode ? { e: x.episode.episodeId, g: x.episode.programId, et: x.episode.title, gt: x.episode.programTitle } : {}
+    const misura = x.episode && x.heard ? { m: Math.round(x.heard), l: Math.round(x.episode.length) } : {}
     const ip = maskIp(x.ip)
     // i bot si contano a parte e non entrano tra gli ascoltatori (né tra i nuovi/abituali)
     if (isBot(x.ua)) {
@@ -289,7 +296,8 @@ export class SessionRecorder {
       c: place.city,
       a: agent.app,
       v: agent.device,
-      ...ep
+      ...ep,
+      ...misura
     }
     this.log.add(s)
     return s
@@ -359,13 +367,34 @@ export class HlsSessions {
 
 // ---------- ascolti delle puntate (on demand) ----------
 
+/** Codice che la pagina delle puntate inventa per ogni ascolto (non dice chi ascolta). */
+const CODICE_ASCOLTO = /^[A-Za-z0-9]{8,40}$/
+/** Codici ricordati per ogni ascolto (chi ricarica la pagina ne usa uno nuovo). */
+const MAX_CODICI = 20
+
+interface OpenEpisode {
+  ip: string
+  ua: string
+  start: number
+  last: number
+  episode: EpisodeRef
+  /** Secondi sentiti per ogni codice, misurati dalla pagina delle puntate. */
+  heard: Map<string, number>
+}
+
 /**
  * Il lettore chiede l'audio di una puntata a pezzi (richieste "Range") mentre si ascolta o ci si sposta.
- * Un ascolto va dalla prima all'ultima richiesta; finisce dopo 10 minuti senza richieste (i lettori
- * scaricano in anticipo, quindi la durata vera non si sa: si conta chi l'ha ascoltata).
+ * Un ascolto va dalla prima all'ultima richiesta; finisce dopo 10 minuti senza richieste.
+ *
+ * Tempo di ascolto (richiesta di cristian, 26/12/2026): i lettori scaricano in anticipo, quindi dalle richieste non
+ * si ricava. Lo misura la pagina delle puntate, che dice ogni mezzo minuto quanti secondi di puntata ha suonato
+ * (POST /api/player/puntata). Il codice messo nell'indirizzo dell'audio lega le misure all'ascolto anche se il
+ * lettore audio si presenta con un altro nome (iPhone) o il telefono cambia rete. Con gli altri lettori il tempo
+ * resta sconosciuto e non entra nella media.
  */
 export class EpisodeSessions {
-  private open = new Map<string, { ip: string; ua: string; start: number; last: number; episode: EpisodeRef }>()
+  private open = new Map<string, OpenEpisode>()
+  private readonly codici = new Map<string, string>()
   private readonly perRete = new Map<string, number>()
   private readonly idleMs: number
 
@@ -373,12 +402,31 @@ export class EpisodeSessions {
     this.idleMs = idleMs
   }
 
-  hit(ip: string, ua: string, episode: EpisodeRef, now = Date.now()): void {
+  hit(ip: string, ua: string, episode: EpisodeRef, now = Date.now(), codice = ''): void {
     const ipm = maskIp(ip)
-    const id = `${ipm}\n${ua}\n${episode.episodeId}`
-    const o = this.open.get(id)
+    const valido = CODICE_ASCOLTO.test(codice)
+    // stesso ascolto da un'altra rete (dal Wi-Fi al 4G): continua quello di prima
+    const noto = valido ? this.codici.get(codice) : undefined
+    const id = noto && this.open.get(noto)?.episode.episodeId === episode.episodeId ? noto : `${ipm}\n${ua}\n${episode.episodeId}`
+    let o = this.open.get(id)
     if (o) o.last = now
-    else if (this.open.size < 20_000 && contaRete(this.perRete, ipm)) this.open.set(id, { ip: ipm, ua, start: now, last: now, episode })
+    else if (this.open.size < 20_000 && contaRete(this.perRete, ipm)) {
+      o = { ip: ipm, ua, start: now, last: now, episode, heard: new Map() }
+      this.open.set(id, o)
+    }
+    if (o && valido && !this.codici.has(codice) && o.heard.size < MAX_CODICI) {
+      o.heard.set(codice, 0)
+      this.codici.set(codice, id)
+    }
+  }
+
+  /** Secondi di puntata suonati finora dalla pagina; false se l'ascolto non è (più) aperto o la misura non vale. */
+  listened(codice: string, seconds: number, now = Date.now()): boolean {
+    const o = this.open.get(this.codici.get(codice) ?? '')
+    if (!o || !Number.isFinite(seconds) || seconds <= 0) return false
+    o.heard.set(codice, Math.max(o.heard.get(codice) ?? 0, seconds))
+    o.last = now
+    return true
   }
 
   /** Ascolti in corso (per l'elenco "chi sta ascoltando adesso"). */
@@ -386,13 +434,19 @@ export class EpisodeSessions {
     return [...this.open.values()].filter((o) => now - o.last <= this.idleMs)
   }
 
-  finished(now = Date.now(), all = false): { ip: string; ua: string; start: number; seconds: number; stream: Stream; episode: EpisodeRef }[] {
+  finished(now = Date.now(), all = false): { ip: string; ua: string; start: number; seconds: number; stream: Stream; episode: EpisodeRef; heard: number | null }[] {
     const out = []
     for (const [id, o] of this.open) {
-      if (!all && now - o.last <= this.idleMs) continue
+      const sentiti = [...o.heard.values()].reduce((a, b) => a + b, 0)
+      // chi mette in pausa la pagina riprende senza nuove richieste: si aspetta di più prima di chiudere
+      if (!all && now - o.last <= this.idleMs * (sentiti ? 3 : 1)) continue
       this.open.delete(id)
+      for (const c of o.heard.keys()) this.codici.delete(c)
       toglieRete(this.perRete, o.ip)
-      out.push({ ip: o.ip, ua: o.ua, start: o.start, seconds: (o.last - o.start) / 1000, stream: 'puntata' as const, episode: o.episode })
+      const seconds = (o.last - o.start) / 1000
+      // mai più della puntata intera né del tempo passato: una misura inventata non gonfia la media
+      const heard = sentiti ? Math.min(sentiti, seconds, o.episode.length) : null
+      out.push({ ip: o.ip, ua: o.ua, start: o.start, seconds, stream: 'puntata' as const, episode: o.episode, heard })
     }
     return out
   }
@@ -549,6 +603,15 @@ export interface Row {
   n: number
 }
 
+/** Ascolto medio di una puntata o di un programma, solo dagli ascolti misurati (null = nessuno). */
+export interface AvgListen {
+  avgMinutes: number | null
+  /** Parte della puntata sentita in media, in percentuale. */
+  avgPercent: number | null
+  /** Già scritto per le tabelle: "23 min (45%)", "–" se non si sa. */
+  avgText: string
+}
+
 export interface Details {
   /** Ascoltatori diversi nel periodo. */
   listeners: number
@@ -564,8 +627,8 @@ export interface Details {
   devices: Row[]
   streams: Row[]
   /** Puntate ascoltate on demand nel periodo (ascoltatori diversi e ascolti), e per programma. */
-  episodes: { id: string; title: string; program: string; listeners: number; plays: number }[]
-  episodePrograms: { id: string; title: string; listeners: number; plays: number }[]
+  episodes: ({ id: string; title: string; program: string; listeners: number; plays: number } & AvgListen)[]
+  episodePrograms: ({ id: string; title: string; listeners: number; plays: number } & AvgListen)[]
   episodeListeners: number
   /** Collegamenti di bot tolti dalle statistiche, e quali. */
   bots: number
@@ -623,18 +686,30 @@ export function cityName(s: Pick<Session, 'p' | 'r' | 'c'>): string {
   return s.p === 'IT' ? (s.r ? `${s.c} (${s.r})` : s.c) : `${s.c}, ${countryName(s.p)}`
 }
 
+/** Media dei secondi sentiti negli ascolti misurati. */
+function avgListen(list: Session[]): AvgListen {
+  const misurati = list.filter((s) => s.m && s.l)
+  if (!misurati.length) return { avgMinutes: null, avgPercent: null, avgText: '–' }
+  const media = (f: (s: Session) => number): number => misurati.reduce((n, s) => n + f(s), 0) / misurati.length
+  const sec = media((s) => s.m!)
+  const pct = Math.round(media((s) => Math.min(1, s.m! / s.l!)) * 100)
+  const min = Math.round(sec / 60)
+  const tempo = sec < 60 ? 'meno di 1 min' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`
+  return { avgMinutes: Math.round((sec / 60) * 10) / 10, avgPercent: pct, avgText: `${tempo} (${pct}%)` }
+}
+
 /** Ascoltatori diversi e ascolti per puntata o per programma, dal più ascoltato. */
-function group<T extends object>(list: Session[], id: (s: Session) => string, info: (s: Session) => T): (T & { id: string; listeners: number; plays: number })[] {
-  const m = new Map<string, { info: T; keys: Set<string>; plays: number }>()
+function group<T extends object>(list: Session[], id: (s: Session) => string, info: (s: Session) => T): (T & { id: string; listeners: number; plays: number } & AvgListen)[] {
+  const m = new Map<string, { info: T; keys: Set<string>; list: Session[] }>()
   for (const s of list) {
     const k = id(s)
-    const x = m.get(k) ?? { info: info(s), keys: new Set<string>(), plays: 0 }
+    const x = m.get(k) ?? { info: info(s), keys: new Set<string>(), list: [] }
     x.keys.add(s.k)
-    x.plays++
+    x.list.push(s)
     m.set(k, x)
   }
   return [...m]
-    .map(([k, x]) => ({ ...x.info, id: k, listeners: x.keys.size, plays: x.plays }))
+    .map(([k, x]) => ({ ...x.info, id: k, listeners: x.keys.size, plays: x.list.length, ...avgListen(x.list) }))
     .sort((a, b) => b.listeners - a.listeners || b.plays - a.plays)
 }
 

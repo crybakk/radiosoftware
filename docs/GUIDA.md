@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 26/12/2026, RodeCaster acceso dopo la regia o staccato: torna da solo; titoli giusti dopo le dirette esterne; altre correzioni.
+**Ultimo aggiornamento:** 26/12/2026, il RodeCaster staccato torna da solo, titoli giusti dopo le dirette esterne, ascolto medio delle puntate.
 
 ## Indice
 
@@ -1248,7 +1248,10 @@ città compare solo quando smette di ascoltare.
 - **quanto dura un ascolto** (meno di 5 minuti, fino a mezz'ora, fino a 2 ore, di più) e la durata media;
 - **indirizzo usato**: il player della radio, l'indirizzo MP3 o quello vecchio con `:8000` (TuneIn e radio internet).
 - **puntate ascoltate**: per ogni puntata on demand quante persone l'hanno ascoltata e quante volte, e il totale per
-  programma. Non conta le repliche scaricate dalla regia.
+  programma. Non conta le repliche scaricate dalla regia. **Ascolto medio** dice quanto si ferma chi ascolta e che
+  parte della puntata sente, per esempio "23 min (45%)". Lo misura la pagina delle puntate della radio, senza contare
+  pause e salti: con altre app il tempo non si può sapere, e se nessun ascolto è misurato vedi "–". Si raccoglie dal
+  giorno in cui aggiorni il server.
 
 Un ascolto si conta quando finisce, e quelli sotto i 10 secondi non contano (sono prove dei lettori). I **bot**
 (programmi automatici come i motori di ricerca, i controlli "il sito funziona?" o gli elenchi di radio che verificano
@@ -1928,4 +1931,5 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 24/12/2026 | Server standalone: si può aggiungere una regia su PC in un secondo momento, portandosi dietro tutto, e tornare indietro |
 | 26/12/2026 | Controllo generale: STOP e AVANTI fermano anche il brano che sta già sfumando, comandi premuti di fila non si perdono; notiziario lento sostituito dopo 25 secondi; **Salta** e **Ferma** più sicuri nella diretta autonoma; player di Radio Esterna |
 | 26/12/2026 | Pannello e regia: i pulsanti rispondono sempre al primo clic, un doppio clic non salta due brani e non salva due volte; nelle puntate da rivedere titolo e taglio non si perdono più; **▶ Esegui ora** negli eventi chiede conferma |
+| 26/12/2026 | Statistiche: **ascolto medio** di ogni puntata on demand (minuti e parte della puntata), anche in Excel e PDF |
 | 26/12/2026 | Terzo e quarto controllo: il RodeCaster spento o staccato si ricollega da solo; il titolo torna giusto dopo una diretta esterna; l'allarme silenzio resta finché l'audio non torna; i brani caricati con lo stesso nome non si sostituiscono; copia di sicurezza di Radio Esterna più sicura |
