@@ -87,8 +87,11 @@ export async function flussoConRipresa(
             return ctrl.error(err)
           }
           await pausa(attesa)
+          // chi ascoltava se n'è andato (AVANTI, STOP) durante l'attesa: non ci si ricollega per niente
+          if (chiuso) return
           try {
             const res = await fetchFn(url, { headers: { ...opts.headers, Range: `bytes=${letti}-` } })
+            if (chiuso) return void (await res.body?.cancel().catch(() => undefined))
             if (res.status !== 206 || !res.body) {
               await res.body?.cancel().catch(() => undefined)
               continue

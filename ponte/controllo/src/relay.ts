@@ -86,10 +86,6 @@ export class Relay {
     return this.studio !== null
   }
 
-  lastState(): RemoteState | null {
-    return this.state
-  }
-
   // ---------- regia ----------
 
   /** Nuova connessione della regia: diventa valida solo dopo il messaggio di autenticazione. */

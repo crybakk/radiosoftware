@@ -57,11 +57,6 @@ export function giaInMemoria(url: string): Uint8Array | null {
   return inMemoria.get(url)?.bytes ?? null
 }
 
-/** Svuota i brani in memoria (prove). */
-export function svuotaMemoria(): void {
-  inMemoria.clear()
-}
-
 async function leggi(url: string): Promise<ArrayBuffer> {
   if (lettore && leggibile(url)) {
     // già in memoria, o in lettura proprio adesso: non si legge una seconda volta
@@ -929,11 +924,6 @@ export class PreviewPlayer {
     this.trackId = trackId
     this.audio.currentTime = from
     await this.audio.play()
-  }
-
-  /** Salta agli ultimi secondi del brano per sentire il finale. */
-  jumpToEnd(seconds = 15): void {
-    if (Number.isFinite(this.audio.duration)) this.audio.currentTime = Math.max(0, this.audio.duration - seconds)
   }
 
   stop(): void {

@@ -764,7 +764,7 @@ harbor.http.register.simple(port=8092, method="POST", "/app/metadata", set_app_m
 def stato(_) =
   http.response(
     content_type="application/json",
-    data=json.stringify({studio=studio.is_ready(), esterna=esterna.is_ready(), app=app_ingresso.is_ready(), app_onda=source.is_ready(app_esterna), voce=list.map(fun (v) -> (v.nome, v.in_onda()), voci), autonoma=autonoma_attiva(), stereotool=stereotool_stato()})
+    data=json.stringify({studio=studio.is_ready(), esterna=esterna.is_ready(), app=app_ingresso.is_ready(), app_onda=source.is_ready(app_esterna), voce=list.map(fun (v) -> (v.nome, v.in_onda()), voci), autonoma=autonoma_attiva(), autonoma_pronta=source.is_ready(autonoma), stereotool=stereotool_stato()})
   )
 end
 harbor.http.register.simple(port=8092, method="GET", "/stato", stato)

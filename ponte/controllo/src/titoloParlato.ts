@@ -98,10 +98,6 @@ export class SpokenTitles {
     if (!on) this.sent.studio = ''
   }
 
-  regiaParlato(): boolean {
-    return this.regia
-  }
-
   /** La regia si è ricollegata: il titolo parlato si rimanda. */
   studioConnected(): void {
     this.sent.studio = ''

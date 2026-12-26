@@ -76,12 +76,6 @@ export function percorsoScarto(path: string, cartelle: string[]): string | null 
   return P.join(best, CARTELLA_SCARTI, rel)
 }
 
-/** Il percorso è dentro una cartella degli scarti (la scansione la salta). */
-export function negliScarti(path: string): boolean {
-  return path.split(/[\\/]/).includes(CARTELLA_SCARTI)
-}
-
-
 const senzaAccenti = (s: string): string =>
   s
     .normalize('NFD')

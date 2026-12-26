@@ -119,4 +119,20 @@ describe('Radio Esterna: mixer', () => {
     const ingresso = (m as unknown as { ingressi: Map<string, { gain: Nodo }> }).ingressi.get('m1')!
     expect(ingresso.gain.gain.setTargetAtTime.mock.calls.at(-1)?.[0]).toBe(0)
   })
+
+  it('audio del computer spento e riacceso: si sente di nuovo in cuffia', async () => {
+    const { Motore } = await import('../renderer/src/motore')
+    const traccia = { stop: () => {}, addEventListener: () => {} }
+    Object.assign(navigator.mediaDevices, {
+      getDisplayMedia: async () => ({ getVideoTracks: () => [], getAudioTracks: () => [traccia], getTracks: () => [traccia] })
+    })
+    const m = new Motore()
+    const con = (attivo: boolean): ImpostazioniMixer => ({ ...mixer(0), canali: [], pc: { attivo, volumeDb: -6, muto: false, inCuffia: true } })
+    const v = m as unknown as { pc: { gain: Nodo }; cuffiaBus: Nodo }
+    await m.applica(con(true))
+    expect(v.pc.gain.collegati.has(v.cuffiaBus)).toBe(true)
+    await m.applica(con(false))
+    await m.applica(con(true))
+    expect(v.pc.gain.collegati.has(v.cuffiaBus)).toBe(true)
+  })
 })
