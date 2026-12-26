@@ -71,7 +71,7 @@ export interface ProgramApiDeps {
   elaborazionePuntate?: () => string | null
   log?: (s: string) => void
   /** Qualcuno ascolta l'audio di una puntata pubblicata (statistiche degli ascoltatori). */
-  onEpisodeListen?: (req: IncomingMessage, episode: { episodeId: string; programId: string; title: string; programTitle: string }) => void
+  onEpisodeListen?: (req: IncomingMessage, episode: { episodeId: string; programId: string; title: string; programTitle: string; length: number }) => void
 }
 
 const MAX_ART_BYTES = 5 * 1024 * 1024
@@ -188,7 +188,7 @@ export async function handleProgramApi(req: IncomingMessage, res: ServerResponse
     const e = P.publicEpisodes(p.id).find((x) => x.id === eid)
     if (!e) return json(res, 404, { error: 'puntata non trovata' }, cors), true
     if (esub?.startsWith('download')) {
-      if (req.method === 'GET') d.onEpisodeListen?.(req, { episodeId: e.id, programId: p.id, title: e.title, programTitle: p.title })
+      if (req.method === 'GET') d.onEpisodeListen?.(req, { episodeId: e.id, programId: p.id, title: e.title, programTitle: p.title, length: e.length })
       // "inline": il browser la suona, non la salva
       sendFile(req, res, P.episodeFile(e.id), 'audio/mpeg', { ...cors, 'Content-Disposition': 'inline', 'Cache-Control': 'no-store' })
       return true

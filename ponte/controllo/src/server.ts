@@ -34,7 +34,8 @@
  * Titolo in onda come AzuraCast (senza accesso): GET /api/nowplaying, /api/nowplaying/<stazione>,
  *   /api/nowplaying_static/<stazione>.json, /api/station/<stazione>/playlist.m3u|pls, GET /api/logo,
  *   GET /api/copertina/<chiave>.jpg (copertine dei brani, vedi copertine.ts)
- * Player pubblico: GET /api/player (ritardo dei titoli quando si ascolta in HLS).
+ * Player pubblico: GET /api/player (ritardo dei titoli quando si ascolta in HLS),
+ *   POST /api/player/puntata (secondi di puntata sentiti, per l'ascolto medio).
  * Flusso HLS come AzuraCast: GET /hls/<stazione>/live.m3u8 e le playlist delle tre qualità (i pezzi .ts li
  *   manda Caddy); chi rilegge la playlist di una qualità conta come ascoltatore (vedi hls.ts).
  * Stereo Tool (amministratori): GET /api/impostazioni/stereotool, PUT /api/impostazioni/stereotool?nome=<file.sts>,
@@ -1754,6 +1755,11 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       const ok = HLS_ATTIVO && !isBot(ua) && hlsListeners.ascolta(clientIp(req)) && ritardoHls.misura(chi, Number(body.secondi))
       return json(res, 200, { ok }, { 'Cache-Control': 'no-store' })
     }
+    // secondi di puntata sentiti davvero, misurati dalla pagina delle puntate (vedi EpisodeSessions)
+    if (req.method === 'POST' && url.pathname === '/api/player/puntata') {
+      const body = await readJson(req, 1024)
+      return json(res, 200, { ok: episodeSessions.listened(String(body.ascolto ?? ''), Number(body.secondi)) }, { 'Cache-Control': 'no-store' })
+    }
     // pagina di Stereo Tool: solo chi ha la funzione Impostazioni del server
     if (eStereoTool(url.pathname)) {
       const me = sessionUser(req)
@@ -1823,7 +1829,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
         // ascolti delle puntate (statistiche): non la regia, che scarica le puntate per le repliche
         onEpisodeListen: (r, episode) => {
           const ua = String(r.headers['user-agent'] ?? '')
-          if (!/Electron\//.test(ua)) episodeSessions.hit(clientIp(r), ua, episode)
+          if (!/Electron\//.test(ua)) episodeSessions.hit(clientIp(r), ua, episode, Date.now(), url.searchParams.get('ascolto') ?? '')
         },
         recorder,
         elaborazionePuntate: () => elaboraPuntate.stato(),

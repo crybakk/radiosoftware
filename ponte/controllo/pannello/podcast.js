@@ -3,6 +3,9 @@
 const $ = (id) => document.getElementById(id)
 let api = ''
 let current = null
+// codice a caso di questo ascolto: lega i secondi sentiti all'ascolto contato dal server, non dice chi ascolta
+let ascolto = ''
+let inviati = 0
 
 function el(tag, cls, text) {
   const e = document.createElement(tag)
@@ -71,11 +74,36 @@ async function showProgram(id, episodeId) {
   markCurrent()
 }
 
+/** Secondi di puntata suonati davvero (senza i salti e senza contare due volte lo stesso pezzo). */
+function secondiSentiti() {
+  const r = $('audio').played
+  let s = 0
+  for (let i = 0; i < r.length; i++) s += r.end(i) - r.start(i)
+  return Math.round(s)
+}
+/** Dice al server quanto si è sentito finora: serve per l'ascolto medio delle statistiche. */
+function mandaSentiti() {
+  const secondi = secondiSentiti()
+  if (!ascolto || secondi <= inviati) return
+  inviati = secondi
+  const body = JSON.stringify({ ascolto, secondi })
+  if (navigator.sendBeacon?.('/api/player/puntata', new Blob([body], { type: 'application/json' }))) return
+  fetch('/api/player/puntata', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {})
+}
+setInterval(mandaSentiti, 30_000)
+$('audio').addEventListener('pause', mandaSentiti)
+$('audio').addEventListener('ended', mandaSentiti)
+window.addEventListener('pagehide', mandaSentiti)
+document.addEventListener('visibilitychange', () => document.hidden && mandaSentiti())
+
 function selectEpisode(e, p) {
+  mandaSentiti()
   current = e.id
   $('player').hidden = false
   $('p-title').textContent = `${p.title}: ${e.title}`
-  $('audio').src = e.links.download
+  ascolto = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  inviati = 0
+  $('audio').src = `${e.links.download}?ascolto=${ascolto}`
   markCurrent()
 }
 function playEpisode(e, p) {
