@@ -7,6 +7,7 @@ import { impostaLettore, precarica, PreviewPlayer, WebAudioBackend } from './aud
 import { UplinkCapture } from './uplinkCapture'
 import { riaggancia, type Riaggancio } from './riaggancio'
 import { tieniSveglia } from './schedaSveglia'
+import { cosaSuona, type InOnda } from '../../core/titoloParlato'
 import { executeRemote, toRemoteState } from '../../core/remote'
 
 const api = window.radio
@@ -106,7 +107,7 @@ export function useRadio() {
   const main = snapshotMain(snapshot)
   useEffect(() => {
     void api.ponteReport(main)
-  }, [main.mode, main.onAir, main.artist, main.title]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [main.mode, main.onAir, main.suona, main.artist, main.title]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // pannello remoto: stato inviato a ogni cambiamento e ogni secondo, comandi eseguiti sul motore
   const cartsRef = useRef(cartTracks)
@@ -329,7 +330,7 @@ export function useRadio() {
 
 export type Radio = ReturnType<typeof useRadio>
 
-function snapshotMain(s: PlayoutSnapshot): { mode: 'auto' | 'manual'; onAir: boolean; artist: string; title: string } {
+function snapshotMain(s: PlayoutSnapshot): { mode: 'auto' | 'manual'; onAir: boolean; suona: InOnda; artist: string; title: string } {
   const cur = s.onAir.at(-1)
-  return { mode: s.mode, onAir: !!cur, artist: cur?.track.artist ?? '', title: cur?.track.title ?? '' }
+  return { mode: s.mode, onAir: !!cur, suona: cosaSuona(s.onAir), artist: cur?.track.artist ?? '', title: cur?.track.title ?? '' }
 }

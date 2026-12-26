@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 26/12/2026, il RodeCaster staccato torna da solo, titoli giusti dopo le dirette esterne, ascolto medio delle puntate.
+**Ultimo aggiornamento:** 26/12/2026, durante jingle, spot e annunci va in onda il titolo di quando si parla.
 
 ## Indice
 
@@ -264,7 +264,9 @@ Quando non suona nessun brano (state parlando), dopo **5 secondi** la radio non 
 pezzo: manda il **titolo parlato**, cioè il **nome del programma** in palinsesto come titolo e il **conduttore**
 (il campo "Conduttori" del programma) come artista, con la copertina del programma. Se in quell'ora non c'è nessun
 programma va il nome della radio con lo slogan. Lo vedono Icecast (principale e secondario), il player, le app e il
-flusso HLS. Appena parte un brano torna il suo titolo. I jingle non contano: non cambiano il titolo.
+flusso HLS. Appena parte un brano torna il suo titolo. Anche durante **jingle, spot e annunci vocali** va
+subito il titolo parlato, senza aspettare i 5 secondi; un jingle lanciato sopra a una canzone invece lascia il titolo
+della canzone. I notiziari e le repliche hanno il loro titolo.
 
 Nel riquadro **Titolo quando si parla** (nella regia, scheda In onda, e nel pannello) vedi cosa va in onda e puoi
 scrivere un **testo in più**, per esempio *Ospite: Mario Rossi*: diventa "Nome programma – Ospite: Mario Rossi".
@@ -1933,3 +1935,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 26/12/2026 | Pannello e regia: i pulsanti rispondono sempre al primo clic, un doppio clic non salta due brani e non salva due volte; nelle puntate da rivedere titolo e taglio non si perdono più; **▶ Esegui ora** negli eventi chiede conferma |
 | 26/12/2026 | Statistiche: **ascolto medio** di ogni puntata on demand (minuti e parte della puntata), anche in Excel e PDF |
 | 26/12/2026 | Terzo e quarto controllo: il RodeCaster spento o staccato si ricollega da solo; il titolo torna giusto dopo una diretta esterna; l'allarme silenzio resta finché l'audio non torna; i brani caricati con lo stesso nome non si sostituiscono; copia di sicurezza di Radio Esterna più sicura |
+| 26/12/2026 | Durante jingle, spot e annunci vocali va in onda il **titolo di quando si parla**, non più quello della canzone di prima |

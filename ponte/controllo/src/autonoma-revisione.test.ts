@@ -156,3 +156,16 @@ describe('diretta autonoma: revisione', () => {
     }
   })
 })
+
+describe('titolo durante gli annunci con la voce', () => {
+  it('autonoma e riserva mandano il titolo di quando si parla, non il testo dell\'annuncio', async () => {
+    const m = mixer()
+    const p = new AutonomousPlayer(libreria as never, m)
+    p.titoloAnnuncio = () => ({ title: 'Il programma', artist: 'Dj' })
+    p.interject = async () => ({ id: '.annunci/a.mp3', title: 'Sono le 22', seconds: 5 })
+    expect(await p.nextReserve()).toBe('annotate:title="Il programma",artist="Dj":/musica/.annunci/a.mp3')
+    await p.run({ type: 'start' })
+    expect(m.coda[0]).toContain('title="Il programma",artist="Dj"')
+    await p.run({ type: 'stop' })
+  })
+})

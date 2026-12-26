@@ -107,7 +107,7 @@ describe('titoli con le dirette esterne', () => {
     np.set({ ...parlato, at: T0 + 10_000 }, T0 + 10_000)
     expect(np.riprende(regia, T0 + 60_000)).toBe(true)
     expect(np.current()?.title).toBe('Lungo')
-    expect(np.history().map((s) => s.title)).toEqual(['Il programma'])
+    expect(np.history().length).toBe(0)
     expect(np.riprende(regia, T0 + 61_000)).toBe(false)
     // finito da un pezzo: no
     np.set({ ...parlato, at: T0 + 100_000 }, T0 + 100_000)

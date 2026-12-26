@@ -35,7 +35,8 @@ export class NowPlaying {
     if (!s.title.trim() && !s.artist.trim()) return
     if (this.cur && s.at < this.cur.at && !this.ancoraInCorso(s, now)) return
     if (this.cur && this.cur.artist === s.artist && this.cur.title === s.title && s.at - this.cur.at < 30_000) return
-    if (this.cur) this.past = [this.cur, ...this.past].slice(0, HISTORY)
+    // il titolo di quando si parla (anche a ogni jingle) non è un brano: fuori dagli ultimi brani
+    if (this.cur && this.cur.source !== 'parlato') this.past = [this.cur, ...this.past].slice(0, HISTORY)
     this.cur = { ...s, artist: s.artist.trim(), title: s.title.trim() }
   }
 
@@ -54,7 +55,7 @@ export class NowPlaying {
     if (!(s.duration > 0) || s.at + s.duration * 1000 <= now) return false
     const uguale = (x: Song): boolean => x.at === s.at && x.title === s.title.trim() && x.artist === s.artist.trim()
     if (this.cur && uguale(this.cur)) return false
-    this.past = [...(this.cur ? [this.cur] : []), ...this.past].filter((x) => !uguale(x)).slice(0, HISTORY)
+    this.past = [...(this.cur && this.cur.source !== 'parlato' ? [this.cur] : []), ...this.past].filter((x) => !uguale(x)).slice(0, HISTORY)
     this.cur = { ...s, artist: s.artist.trim(), title: s.title.trim() }
     return true
   }

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { sanitizeRestoredFile, type RadioDb } from '../core/db'
 import { backupDue, parsePonteHost, ritardoAscoltoRegia, PonteClient, ponteControlBase, type PonteAlarm, type PonteBackup, type ListenerStats, type PonteProgram, type PonteState, type SpokenTitleState, type ManagedProgramInput, type ManagedPrograms } from '../core/ponteClient'
-import { SpokenTrigger } from '../core/titoloParlato'
+import { SpokenTrigger, type InOnda } from '../core/titoloParlato'
 import { pickReplay } from '../core/eventActions'
 import { replicheInArrivo, type ReplicheCache } from '../core/replicheCache'
 import type { PonteSettings, ScheduledEvent, Track } from '../core/types'
@@ -14,6 +14,8 @@ import { RemoteLink, remoteTrack, remoteUrl, type RemoteCommand, type RemoteLink
 export interface StudioReport {
   mode: 'auto' | 'manual'
   onAir: boolean
+  /** Per il titolo parlato: con solo jingle, spot o annunci va subito. */
+  suona: InOnda
   artist: string
   title: string
 }
@@ -83,7 +85,7 @@ export class PonteService {
   private settings: PonteSettings | null = null
   private sampleRate = 0
   private capturing = false
-  private report: StudioReport = { mode: 'manual', onAir: false, artist: '', title: '' }
+  private report: StudioReport = { mode: 'manual', onAir: false, suona: 'niente', artist: '', title: '' }
   private remote: RemoteLink
   /** Esegue nell'interfaccia i comandi che riguardano la messa in onda. */
   runInUi: (cmd: RemoteCommand, by: string) => Promise<unknown> = async () => {
@@ -233,7 +235,7 @@ export class PonteService {
 
   setReport(r: StudioReport): void {
     this.report = r
-    this.spoken.update(r.onAir)
+    this.spoken.update(r.suona)
   }
 
   /** Dopo 5 secondi senza brani il ponte manda il titolo parlato (programma e conduttore). */
@@ -274,7 +276,7 @@ export class PonteService {
 
   private async tick(): Promise<void> {
     // titolo parlato non arrivato al ponte: si riprova
-    this.spoken.update(this.report.onAir)
+    this.spoken.update(this.report.suona)
     const c = this.client()
     if (!c) {
       if (this.status.controlOk !== null) {

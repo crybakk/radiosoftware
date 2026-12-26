@@ -395,6 +395,7 @@ const logPlay = (source: PlaySource, file: string): void => {
   if (!t) {
     // il brano prima è comunque finito
     playLog.end()
+    if (file.startsWith(join(MUSIC_DIR, '.annunci'))) return mostraParlato()
     return console.log(`[registro] ${source}: brano non in libreria ${file}`)
   }
   // si scrive quando finisce, con i secondi suonati davvero
@@ -496,6 +497,14 @@ const spokenNow = (): SpokenSong => {
     slogan: env('DESCRIZIONE_RADIO')
   })
 }
+/** Il titolo di quando si parla nel player e nelle app (senza ripetere quello già mostrato). */
+function mostraParlato(s: SpokenSong = spokenNow()): void {
+  const cur = nowPlaying.current()
+  if (!s.title || (cur && cur.artist === s.artist && cur.title === s.title)) return
+  setNowPlaying({ artist: s.artist, title: s.title, duration: 0, at: Date.now(), source: 'parlato' })
+}
+// annunci della diretta autonoma e della riserva: titolo di quando si parla, come in regia
+auto.titoloAnnuncio = spokenNow
 const spoken = new SpokenTitles({
   compute: spokenNow,
   send: async (target: SpokenTarget, s) => {
@@ -509,11 +518,7 @@ const spoken = new SpokenTitles({
     if (r?.ok && target === 'studio') lastMetadata = { artist: s.artist, title: s.title, at: new Date().toISOString() }
     return !!r?.ok
   },
-  show: (s) => {
-    const cur = nowPlaying.current()
-    if (cur && cur.artist === s.artist && cur.title === s.title) return
-    setNowPlaying({ artist: s.artist, title: s.title, duration: 0, at: Date.now(), source: 'parlato' })
-  }
+  show: (s) => mostraParlato(s)
 })
 const spokenContext = (): Parameters<SpokenTitles['tick']>[0] => {
   const cur = nowPlaying.current()
@@ -529,7 +534,12 @@ const spokenTick = (): void => void spoken.tick(spokenContext()).catch(() => {})
 // ogni 5 secondi: cambio di programma, brano riconosciuto finito, esterna senza titolo
 setInterval(spokenTick, 5000).unref()
 // gli annunci non vanno nel registro, ma chiudono il brano di prima
-auto.onPlay = (t) => void (t.id.startsWith('.annunci/') ? playLog.end() : playLog.begin({ source: 'autonoma', id: t.id, title: t.title, artist: t.artist, duration: t.duration }))
+auto.onPlay = (t) => {
+  if (!t.id.startsWith('.annunci/')) return playLog.begin({ source: 'autonoma', id: t.id, title: t.title, artist: t.artist, duration: t.duration })
+  playLog.end()
+  // con un'esterna sopra la autonoma non si sente
+  if (esternaSince === null) mostraParlato()
+}
 // ---------- riconoscimento dei brani nelle dirette esterne ----------
 
 const fpStore = new FpStore(join(DATA_DIR, 'impronte'))
