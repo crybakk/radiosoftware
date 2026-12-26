@@ -4,6 +4,20 @@ function isoDay(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/**
+ * Evento "una volta sola": un orario preciso di un solo giorno. Si salva come evento valido dal giorno X al giorno X,
+ * così vanno bene anche le versioni vecchie di regia e pannello.
+ */
+export function isOneOff(ev: Pick<ScheduledEvent, 'time' | 'days' | 'repeatMinutes' | 'validFrom' | 'validTo'>): boolean {
+  if (!ev.validFrom || ev.validFrom !== ev.validTo || ev.time.startsWith('*') || ev.repeatMinutes > 0) return false
+  return ev.days.includes(new Date(`${ev.validFrom}T12:00:00`).getDay())
+}
+
+/** L'evento "una volta sola" ha già passato il suo momento: non partirà più. */
+export function oneOffPassed(ev: ScheduledEvent | Omit<ScheduledEvent, 'id'>, now: Date): boolean {
+  return isOneOff(ev) && new Date(`${ev.validFrom}T${ev.time}:00`) <= now
+}
+
 function parseHm(s: string | null | undefined): [number, number] | null {
   if (!s) return null
   const m = /^(\d{1,2}):(\d{2})$/.exec(s)
@@ -87,6 +101,12 @@ export function nextOccurrences(events: ScheduledEvent[], from: Date, count: num
   for (let dayOffset = 0; dayOffset < 8 && out.length < count * 4; dayOffset++) {
     const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + dayOffset)
     for (const ev of events) for (const at of occurrencesOnDay(ev, day)) if (at > from) out.push({ event: ev, at })
+  }
+  // gli eventi di una volta sola si vedono anche se mancano settimane
+  const oltre = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 8)
+  for (const ev of events) {
+    if (!isOneOff(ev)) continue
+    for (const at of occurrencesOnDay(ev, new Date(`${ev.validFrom}T12:00:00`))) if (at >= oltre) out.push({ event: ev, at })
   }
   return out.sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, count)
 }

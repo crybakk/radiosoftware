@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 26/12/2026, durante jingle, spot e annunci va in onda il titolo di quando si parla.
+**Ultimo aggiornamento:** 26/12/2026, eventi **Una volta sola**, in un giorno preciso.
 
 ## Indice
 
@@ -654,8 +654,9 @@ Un evento fa una serie di cose, in ordine, a un orario. Il modo più semplice: s
 
 ![Nuovo evento](immagini/regia-nuovo-evento.png)
 
-1. **Quando**: **Una volta al giorno**, **Ogni ora** (al minuto scelto) oppure **Ogni N minuti** (da un orario a
-   un altro). Sotto scegli i giorni (scorciatoie Lun-Ven, Weekend, Tutti) e, se serve, le date di validità.
+1. **Quando**: **Una volta sola** (scegli il giorno e l'ora: parte quella volta e poi basta), **Una volta al
+   giorno**, **Ogni ora** (al minuto scelto) oppure **Ogni N minuti** (da un orario a un altro). Per quelli che si
+   ripetono, sotto scegli i giorni (scorciatoie Lun-Ven, Weekend, Tutti) e, se serve, le date di validità.
 2. **Partenza**: **Dopo il brano** aspetta che finisca il brano in onda; **Dopo il brano, al massimo…** aspetta ma
    sfuma il brano dopo i secondi indicati; **Subito (sfuma il brano)** parte all'orario esatto.
 3. **Azioni**: scegli l'azione dall'elenco e premi **+ Aggiungi azione** (anche più di una).
@@ -679,7 +680,8 @@ Un evento fa una serie di cose, in ordine, a un orario. Il modo più semplice: s
 | Mix DJ | accende o spegne i cambi a tempo in automatico, anche con il livello per quella fascia (Conservativo, Morbido, DJ, Remix) ([Mix DJ](#mix-dj-cambi-a-tempo)); resta così fino a un evento che lo cambia |
 
 Con **▶ Esegui ora** fai partire subito un evento, **in onda** (la regia chiede conferma). **Duplica** crea una copia da modificare. In alto vedi
-i prossimi eventi e, se attivo, il profilo di rotazione in uso.
+i prossimi eventi e, se attivo, il profilo di rotazione in uso. Un evento **Una volta sola** resta nell'elenco con
+scritto *già passato*: eliminalo, oppure premi **Modifica** e scegli un altro giorno per riusarlo.
 
 ### Eventi e rotazioni da remoto
 
@@ -1936,3 +1938,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 26/12/2026 | Statistiche: **ascolto medio** di ogni puntata on demand (minuti e parte della puntata), anche in Excel e PDF |
 | 26/12/2026 | Terzo e quarto controllo: il RodeCaster spento o staccato si ricollega da solo; il titolo torna giusto dopo una diretta esterna; l'allarme silenzio resta finché l'audio non torna; i brani caricati con lo stesso nome non si sostituiscono; copia di sicurezza di Radio Esterna più sicura |
 | 26/12/2026 | Durante jingle, spot e annunci vocali va in onda il **titolo di quando si parla**, non più quello della canzone di prima |
+| 26/12/2026 | Eventi **Una volta sola**: partono in un giorno preciso e non si ripetono (regia e pannello) |

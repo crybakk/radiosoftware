@@ -37,6 +37,15 @@ describe('eventi e rotazione nel bot Telegram', () => {
     expect(data).toEqual(['t:1:0', 'r:1', 't:2:1', 'r:2'])
   })
 
+  it('evento di una volta sola: si vede la data', () => {
+    const i = info()
+    i.events = [{ ...i.events[1], label: 'Capodanno', time: '23:30', days: [0, 1, 2, 3, 4, 5, 6], validFrom: '2026-12-31', validTo: '2026-12-31', enabled: true }]
+    i.next = [{ id: 2, at: '2026-12-31T22:30:00.000Z' }]
+    const t = eventsView(i).text
+    expect(t).toContain('✅ Capodanno: alle 23:30, solo il 31/12/2026')
+    expect(t).toMatch(/• 31\/12 \d\d:30 Capodanno/)
+  })
+
   it('rotazione: profili degli eventi e ritorno alla normale', () => {
     const v = rotationView({ ...info(), rotation: quiet })
     expect(v.text).toContain('Attiva: Musica tranquilla · generi: jazz · energia 1-4')

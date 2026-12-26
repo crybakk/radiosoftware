@@ -85,6 +85,23 @@ async function loadEvents(quiet) {
   }
 }
 
+/** Evento "una volta sola": valido dal giorno X al giorno X, a un orario preciso. */
+function evOneOff(e) {
+  if (!e.validFrom || e.validFrom !== e.validTo || e.time.startsWith('*') || e.repeatMinutes > 0) return false
+  return e.days.includes(new Date(`${e.validFrom}T12:00:00`).getDay())
+}
+function evPassed(e) {
+  return evOneOff(e) && new Date(`${e.validFrom}T${e.time}:00`) <= new Date()
+}
+function evToday() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+/** Giorno di un prossimo evento: niente se è oggi, il giorno della settimana, o la data se è più lontano. */
+function evNextDay(d) {
+  if (d.toDateString() === new Date().toDateString()) return ''
+  return d.getTime() - Date.now() < 6 * 86400000 ? `${EV_DAYS[d.getDay()]} ` : `${d.getDate()}/${d.getMonth() + 1} `
+}
 function evWhen(e) {
   if (e.time.startsWith('*')) return `ogni ora al minuto ${e.time.slice(2)}`
   if (e.repeatMinutes > 0) return `dalle ${e.time} ogni ${e.repeatMinutes} min${e.untilTime ? ` fino alle ${e.untilTime}` : ''}`
@@ -185,13 +202,12 @@ function drawEvents(info) {
   }
   // prossimi
   const byId = new Map((i?.events ?? []).map((e) => [e.id, e]))
-  const today = new Date().toDateString()
   $('ev-next').replaceChildren(
     ...(i?.next.length
       ? i.next.map((n) => {
           const d = new Date(n.at)
           const li = el('li')
-          li.append(el('span', 't-eta', `${d.toDateString() === today ? '' : `${EV_DAYS[d.getDay()]} `}${hhmm(n.at)}`), el('span', 't-main', byId.get(n.id)?.label || ''))
+          li.append(el('span', 't-eta', `${evNextDay(d)}${hhmm(n.at)}`), el('span', 't-main', byId.get(n.id)?.label || ''))
           return li
         })
       : [el('li', 'hint', i ? 'Nessun evento in programma nei prossimi giorni.' : '')])
@@ -206,9 +222,15 @@ function evRow(e, ctl, admin) {
   const li = el('li', `ev-item${e.enabled ? '' : ' off'}`)
   const head = el('div', 'ev-head')
   head.append(el('span', 'ev-when mono', evWhen(e)), el('b', 'ev-name', `${e.locked ? '🔒 ' : ''}${e.label || '(senza nome)'}`))
-  const sub = [evDaysText(e.days)]
-  if (e.validFrom) sub.push(`dal ${evDate(e.validFrom)}`)
-  if (e.validTo) sub.push(`al ${evDate(e.validTo)}`)
+  const sub = []
+  if (evOneOff(e)) {
+    sub.push(`solo il ${evDate(e.validFrom)}`)
+    if (evPassed(e)) sub.push('già passato')
+  } else {
+    sub.push(evDaysText(e.days))
+    if (e.validFrom) sub.push(`dal ${evDate(e.validFrom)}`)
+    if (e.validTo) sub.push(`al ${evDate(e.validTo)}`)
+  }
   sub.push(e.mode === 'hard' ? 'parte subito' : e.toleranceSeconds > 0 ? `dopo il brano (max ${e.toleranceSeconds} s)` : 'dopo il brano')
   if (!e.enabled) sub.push('SPENTO')
   const ol = el('ol', 'action-summary')
@@ -341,13 +363,16 @@ async function openEvForm(d) {
   $('ev-form-error').hidden = true
   f.label.value = d.label
   const hourly = d.time.startsWith('*')
-  f.repeat.value = hourly ? 'hourly' : d.repeatMinutes > 0 ? 'every' : 'once'
+  f.repeat.value = hourly ? 'hourly' : d.repeatMinutes > 0 ? 'every' : evOneOff(d) ? 'single' : 'once'
   f.time.value = hourly ? '' : d.time
   f.minute.value = hourly ? Number(d.time.slice(2)) : 0
   f.repeatMinutes.value = d.repeatMinutes > 0 ? d.repeatMinutes : 30
   f.untilTime.value = d.untilTime || ''
-  f.validFrom.value = d.validFrom || ''
-  f.validTo.value = d.validTo || ''
+  // la data unica sta nel suo campo: se si passa a un evento che si ripete non deve restare come limite
+  const single = f.repeat.value === 'single'
+  f.singleDate.value = single ? d.validFrom : evToday()
+  f.validFrom.value = single ? '' : d.validFrom || ''
+  f.validTo.value = single ? '' : d.validTo || ''
   f.mode.value = d.mode
   f.toleranceSeconds.value = d.toleranceSeconds
   f.enabled.checked = d.enabled
@@ -381,6 +406,8 @@ function evShowWhen() {
   f.querySelector('.ev-time').hidden = r === 'hourly'
   f.querySelector('.ev-minute').hidden = r !== 'hourly'
   for (const x of f.querySelectorAll('.ev-every')) x.hidden = r !== 'every'
+  for (const x of f.querySelectorAll('.ev-single')) x.hidden = r !== 'single'
+  for (const x of f.querySelectorAll('.ev-giorni')) x.hidden = r === 'single'
   f.querySelector('.ev-tol').hidden = f.mode.value !== 'soft'
 }
 $('ev-form').repeat.addEventListener('change', evShowWhen)
@@ -618,9 +645,24 @@ const salvaEvento = unaAllaVolta(async (f) => {
   d.days = [...$('ev-days').querySelectorAll('input:checked')].map((c) => Number(c.value))
   d.validFrom = f.validFrom.value || null
   d.validTo = f.validTo.value || null
+  if (r === 'single') {
+    d.days = [0, 1, 2, 3, 4, 5, 6]
+    d.validFrom = d.validTo = f.singleDate.value || null
+  }
   d.mode = f.mode.value
   d.toleranceSeconds = Number(f.toleranceSeconds.value) || 0
   d.enabled = f.enabled.checked
+  const err =
+    r === 'single' && !d.validFrom
+      ? 'Scegli il giorno in cui deve partire'
+      : r === 'single' && d.enabled && d.time && evPassed(d)
+        ? 'Questo giorno e orario sono già passati: scegline di nuovi'
+        : ''
+  if (err) {
+    $('ev-form-error').textContent = err
+    $('ev-form-error').hidden = false
+    return
+  }
   try {
     await evSend({ type: 'eventSave', event: d })
     closeEvForm()

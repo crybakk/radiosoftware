@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dueEvents, nextOccurrences, occurrencesOnDay } from '../src/core/events'
+import { dueEvents, isOneOff, nextOccurrences, occurrencesOnDay, oneOffPassed } from '../src/core/events'
 import { validateEvent } from '../src/core/db'
 import type { ScheduledEvent } from '../src/core/types'
 
@@ -45,6 +45,32 @@ describe('eventi a orario', () => {
     expect(occurrencesOnDay(e, new Date(2026, 11, 1))).toHaveLength(1)
     expect(occurrencesOnDay(e, new Date(2026, 11, 24))).toHaveLength(1)
     expect(occurrencesOnDay(e, new Date(2026, 11, 25))).toHaveLength(0)
+  })
+  it('una volta sola: parte quel giorno e poi mai più', () => {
+    const e = ev({ time: '21:00', validFrom: '2026-12-31', validTo: '2026-12-31' })
+    expect(isOneOff(e)).toBe(true)
+    const scatti: string[] = []
+    for (let d = 1; d <= 60; d++) for (const at of occurrencesOnDay(e, new Date(2026, 11, d))) scatti.push(at.toISOString())
+    expect(scatti).toEqual([new Date(2026, 11, 31, 21, 0).toISOString()])
+    expect(dueEvents([e], new Date(2026, 11, 31, 20, 59, 59), new Date(2026, 11, 31, 21, 0, 0))).toHaveLength(1)
+    expect(dueEvents([e], new Date(2027, 0, 1, 20, 59, 59), new Date(2027, 0, 1, 21, 0, 0))).toHaveLength(0)
+    expect(oneOffPassed(e, new Date(2026, 11, 31, 20, 59))).toBe(false)
+    expect(oneOffPassed(e, new Date(2026, 11, 31, 21, 1))).toBe(true)
+  })
+  it('una volta sola: si vede tra i prossimi anche se è lontano', () => {
+    const e = ev({ time: '21:00', validFrom: '2026-12-31', validTo: '2026-12-31' })
+    expect(nextOccurrences([e], new Date(2026, 10, 16, 9, 0), 6).map((o) => o.at.getTime())).toEqual([new Date(2026, 11, 31, 21, 0).getTime()])
+    // vicino: una volta sola nell'elenco, anche a cavallo degli 8 giorni
+    for (const g of [22, 23, 24, 31]) expect(nextOccurrences([e], new Date(2026, 11, g, 9, 0), 6)).toHaveLength(1)
+    expect(nextOccurrences([e], new Date(2027, 0, 1), 6)).toHaveLength(0)
+  })
+  it('non è "una volta sola" se si ripete o vale per più giorni', () => {
+    const g = { validFrom: '2026-12-31', validTo: '2026-12-31' }
+    expect(isOneOff(ev({}))).toBe(false)
+    expect(isOneOff(ev({ ...g, time: '*:00' }))).toBe(false)
+    expect(isOneOff(ev({ ...g, repeatMinutes: 30 }))).toBe(false)
+    expect(isOneOff(ev({ ...g, validTo: '2027-01-01' }))).toBe(false)
+    expect(isOneOff(ev({ ...g, days: [1] }))).toBe(false)
   })
   it('elenca le prossime occorrenze', () => {
     const list = nextOccurrences([ev({ time: '10:00' }), ev({ id: 2, time: '*:30' })], new Date(2026, 10, 16, 9, 0), 3)

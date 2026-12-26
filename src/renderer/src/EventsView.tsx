@@ -2,7 +2,7 @@ import type { Playlist } from '../../core/db'
 import { DJ_LEVELS, type DjLevel } from '../../core/djMix'
 import { AiRotationSection } from './AiRotationSection'
 import { useEffect, useRef, useState } from 'react'
-import { nextOccurrences } from '../../core/events'
+import { isOneOff, nextOccurrences, oneOffPassed } from '../../core/events'
 import {
   ACTION_LABELS,
   TRACK_KINDS,
@@ -25,7 +25,7 @@ const DAYS = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 
 type Draft = Omit<ScheduledEvent, 'id'> & { id?: number }
-type RepeatKind = 'once' | 'hourly' | 'every'
+type RepeatKind = 'single' | 'once' | 'hourly' | 'every'
 
 const emptyDraft = (): Draft => ({
   label: '',
@@ -117,7 +117,8 @@ function modelli(news: NewsSource[]): { nome: string; spiega: string; manca?: st
 
 function repeatKind(d: Draft): RepeatKind {
   if (d.time.startsWith('*')) return 'hourly'
-  return d.repeatMinutes > 0 ? 'every' : 'once'
+  if (d.repeatMinutes > 0) return 'every'
+  return isOneOff(d) ? 'single' : 'once'
 }
 
 function whenText(e: ScheduledEvent): string {
@@ -133,6 +134,19 @@ function daysText(days: number[]): string {
   return DAY_ORDER.filter((d) => days.includes(d))
     .map((d) => DAYS[d])
     .join(' ')
+}
+
+/** Giorno di oggi "AAAA-MM-GG", ora del PC. */
+function oggi(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** Giorno di un prossimo evento: niente se è oggi, il giorno della settimana, o la data se è più lontano. */
+function prossimoGiorno(at: Date, now: Date): string {
+  if (at.toDateString() === now.toDateString()) return ''
+  if (at.getTime() - now.getTime() < 6 * 86_400_000) return `${DAYS[at.getDay()]} `
+  return `${at.getDate()}/${at.getMonth() + 1} `
 }
 
 function fmtDate(iso: string): string {
@@ -286,7 +300,7 @@ export function EventsView({ radio }: { radio: Radio }) {
           {upcoming.length
             ? upcoming.map((o, i) => (
                 <span key={i} className="tag">
-                  {o.at.toDateString() === now.toDateString() ? '' : DAYS[o.at.getDay()] + ' '}
+                  {prossimoGiorno(o.at, now)}
                   {hhmm(o.at)} {o.event.label || ''}
                 </span>
               ))
@@ -318,8 +332,9 @@ export function EventsView({ radio }: { radio: Radio }) {
               <tr key={e.id} className={e.enabled ? '' : 'disabled'}>
                 <td className="mono">{whenText(e)}</td>
                 <td>
-                  {daysText(e.days)}
-                  {(e.validFrom || e.validTo) && (
+                  {isOneOff(e) ? `solo il ${fmtDate(e.validFrom!)}` : daysText(e.days)}
+                  {oneOffPassed(e, now) && <div className="hint">già passato</div>}
+                  {!isOneOff(e) && (e.validFrom || e.validTo) && (
                     <div className="hint">
                       {e.validFrom ? `dal ${fmtDate(e.validFrom)} ` : ''}
                       {e.validTo ? `al ${fmtDate(e.validTo)}` : ''}
@@ -435,7 +450,19 @@ function EventEditor({
   const [adding, setAdding] = useState<EventAction['type']>('play')
   const [genres, setGenres] = useState<string[]>([])
   const [playlists, setPlaylists] = useState<Playlist[]>([])
-  const rk = repeatKind(draft)
+  // scelta tenuta a parte: con la data ancora vuota l'evento sembrerebbe di tutti i giorni
+  const [rk, setRk] = useState<RepeatKind>(() => repeatKind(draft))
+  const [errData, setErrData] = useState<string | null>(null)
+  // appena si corregge qualcosa l'avviso sparisce
+  useEffect(() => setErrData(null), [draft])
+  const salva = (): void => {
+    let err: string | null = null
+    if (rk === 'single' && !draft.validFrom) err = 'Scegli il giorno in cui deve partire'
+    else if (rk === 'single' && draft.enabled && draft.time && oneOffPassed(draft, new Date()))
+      err = 'Questo giorno e orario sono già passati: scegline di nuovi'
+    setErrData(err)
+    if (!err) onSave()
+  }
 
   useEffect(() => {
     void window.radio.listGenres().then(setGenres)
@@ -480,6 +507,7 @@ function EventEditor({
         <div className="row">
           {(
             [
+              ['single', 'Una volta sola'],
               ['once', 'Una volta al giorno'],
               ['hourly', 'Ogni ora'],
               ['every', 'Ogni N minuti']
@@ -489,15 +517,31 @@ function EventEditor({
               key={k}
               className={`small ${rk === k ? 'on' : ''}`}
               onClick={() => {
-                if (k === 'hourly') setDraft({ ...draft, time: '*:00', repeatMinutes: 0, untilTime: null })
-                else if (k === 'every')
+                if (k === rk) return
+                setRk(k)
+                setErrData(null)
+                // da "una volta sola" a un evento che si ripete: via la data unica
+                const base = rk === 'single' ? { ...draft, validFrom: null, validTo: null } : draft
+                if (k === 'single') {
+                  const giorno = draft.validFrom && draft.validFrom > oggi() ? draft.validFrom : oggi()
                   setDraft({
                     ...draft,
+                    time: draft.time.startsWith('*') ? '' : draft.time,
+                    days: [0, 1, 2, 3, 4, 5, 6],
+                    repeatMinutes: 0,
+                    untilTime: null,
+                    validFrom: giorno,
+                    validTo: giorno
+                  })
+                } else if (k === 'hourly') setDraft({ ...base, time: '*:00', repeatMinutes: 0, untilTime: null })
+                else if (k === 'every')
+                  setDraft({
+                    ...base,
                     time: draft.time.startsWith('*') ? '' : draft.time,
                     repeatMinutes: draft.repeatMinutes || 30
                   })
                 else
-                  setDraft({ ...draft, time: draft.time.startsWith('*') ? '' : draft.time, repeatMinutes: 0, untilTime: null })
+                  setDraft({ ...base, time: draft.time.startsWith('*') ? '' : draft.time, repeatMinutes: 0, untilTime: null })
               }}
             >
               {label}
@@ -505,6 +549,19 @@ function EventEditor({
           ))}
         </div>
         <div className="form-grid three">
+          {rk === 'single' && (
+            <label>
+              <span>Il giorno</span>
+              <input
+                type="date"
+                min={oggi()}
+                value={draft.validFrom ?? ''}
+                onChange={(e) =>
+                  setDraft({ ...draft, days: [0, 1, 2, 3, 4, 5, 6], validFrom: e.target.value || null, validTo: e.target.value || null })
+                }
+              />
+            </label>
+          )}
           {rk === 'hourly' ? (
             <label>
               <span>Al minuto</span>
@@ -550,49 +607,55 @@ function EventEditor({
             </>
           )}
         </div>
-        <div className="days">
-          {DAY_ORDER.map((d) => (
-            <button
-              key={d}
-              className={`small ${draft.days.includes(d) ? 'on' : ''}`}
-              onClick={() =>
-                setDraft({
-                  ...draft,
-                  days: draft.days.includes(d) ? draft.days.filter((x) => x !== d) : [...draft.days, d]
-                })
-              }
-            >
-              {DAYS[d]}
-            </button>
-          ))}
-          <button className="small" onClick={() => setDraft({ ...draft, days: [1, 2, 3, 4, 5] })}>
-            Lun-Ven
-          </button>
-          <button className="small" onClick={() => setDraft({ ...draft, days: [0, 6] })}>
-            Weekend
-          </button>
-          <button className="small" onClick={() => setDraft({ ...draft, days: [0, 1, 2, 3, 4, 5, 6] })}>
-            Tutti
-          </button>
-        </div>
-        <div className="form-grid">
-          <label>
-            <span>Valido dal (facoltativo)</span>
-            <input
-              type="date"
-              value={draft.validFrom ?? ''}
-              onChange={(e) => setDraft({ ...draft, validFrom: e.target.value || null })}
-            />
-          </label>
-          <label>
-            <span>Valido fino al (facoltativo)</span>
-            <input
-              type="date"
-              value={draft.validTo ?? ''}
-              onChange={(e) => setDraft({ ...draft, validTo: e.target.value || null })}
-            />
-          </label>
-        </div>
+        {rk === 'single' ? (
+          <p className="hint">Parte solo quel giorno, a quell'ora, e poi non si ripete.</p>
+        ) : (
+          <>
+            <div className="days">
+              {DAY_ORDER.map((d) => (
+                <button
+                  key={d}
+                  className={`small ${draft.days.includes(d) ? 'on' : ''}`}
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      days: draft.days.includes(d) ? draft.days.filter((x) => x !== d) : [...draft.days, d]
+                    })
+                  }
+                >
+                  {DAYS[d]}
+                </button>
+              ))}
+              <button className="small" onClick={() => setDraft({ ...draft, days: [1, 2, 3, 4, 5] })}>
+                Lun-Ven
+              </button>
+              <button className="small" onClick={() => setDraft({ ...draft, days: [0, 6] })}>
+                Weekend
+              </button>
+              <button className="small" onClick={() => setDraft({ ...draft, days: [0, 1, 2, 3, 4, 5, 6] })}>
+                Tutti
+              </button>
+            </div>
+            <div className="form-grid">
+              <label>
+                <span>Valido dal (facoltativo)</span>
+                <input
+                  type="date"
+                  value={draft.validFrom ?? ''}
+                  onChange={(e) => setDraft({ ...draft, validFrom: e.target.value || null })}
+                />
+              </label>
+              <label>
+                <span>Valido fino al (facoltativo)</span>
+                <input
+                  type="date"
+                  value={draft.validTo ?? ''}
+                  onChange={(e) => setDraft({ ...draft, validTo: e.target.value || null })}
+                />
+              </label>
+            </div>
+          </>
+        )}
 
         <div className="subsection">Partenza rispetto al brano in onda</div>
         <div className="row">
@@ -690,10 +753,10 @@ function EventEditor({
           </button>
         </div>
 
-        {error && <div className="banner error">{error}</div>}
+        {(errData ?? error) && <div className="banner error">{errData ?? error}</div>}
         <div className="row end">
           <button onClick={onClose}>Annulla</button>
-          <button className="primary" onClick={onSave}>
+          <button className="primary" onClick={salva}>
             Salva
           </button>
         </div>
