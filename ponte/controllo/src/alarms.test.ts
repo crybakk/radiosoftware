@@ -142,3 +142,19 @@ describe('allarmi del ponte', () => {
     expect(sent[1]).toMatchObject({ open: false })
   })
 })
+
+describe('silenzio con un\'esterna in onda e la regia spenta', () => {
+  it('l\'allarme resta aperto finché l\'audio non torna davvero', () => {
+    const { a, sent, advance } = setup()
+    a.onEvent('esterna_collegata')
+    advance(31)
+    a.onEvent('silenzio', '20')
+    advance(10)
+    expect(a.status().alarms.map((x) => x.key)).toContain('silenzio')
+    expect(sent.some((s) => s.text.includes('ripreso'))).toBe(false)
+    // finita l'esterna suona la riserva: l'allarme non serve più
+    a.onEvent('esterna_scollegata')
+    advance(2)
+    expect(a.status().alarms.map((x) => x.key)).not.toContain('silenzio')
+  })
+})

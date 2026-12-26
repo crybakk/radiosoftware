@@ -31,12 +31,32 @@ export class NowPlaying {
   private past: Song[] = []
 
   /** Nuovo brano in onda; ignorato se è più vecchio di quello attuale (es. etichette messe dopo). */
-  set(s: Song): void {
+  set(s: Song, now = Date.now()): void {
     if (!s.title.trim() && !s.artist.trim()) return
-    if (this.cur && s.at < this.cur.at) return
+    if (this.cur && s.at < this.cur.at && !this.ancoraInCorso(s, now)) return
     if (this.cur && this.cur.artist === s.artist && this.cur.title === s.title && s.at - this.cur.at < 30_000) return
     if (this.cur) this.past = [this.cur, ...this.past].slice(0, HISTORY)
     this.cur = { ...s, artist: s.artist.trim(), title: s.title.trim() }
+  }
+
+  /**
+   * Un brano riconosciuto in un'esterna è cominciato una ventina di secondi prima: se intanto è comparso il titolo del
+   * programma (che non è un brano e non ha durata) il brano, che sta ancora suonando, prende il suo posto.
+   */
+  private ancoraInCorso(s: Song, now: number): boolean {
+    const c = this.cur
+    return !!c && c.duration === 0 && (c.source === 'parlato' || c.source === 'esterna') && s.duration > 0 && s.at + s.duration * 1000 > now
+  }
+
+  /** Torna in onda un brano che non si era mai fermato (la regia dopo un'esterna). false se è finito o è già quello. */
+  riprende(s: Song, now = Date.now()): boolean {
+    if (!s.title.trim() && !s.artist.trim()) return false
+    if (!(s.duration > 0) || s.at + s.duration * 1000 <= now) return false
+    const uguale = (x: Song): boolean => x.at === s.at && x.title === s.title.trim() && x.artist === s.artist.trim()
+    if (this.cur && uguale(this.cur)) return false
+    this.past = [...(this.cur ? [this.cur] : []), ...this.past].filter((x) => !uguale(x)).slice(0, HISTORY)
+    this.cur = { ...s, artist: s.artist.trim(), title: s.title.trim() }
+    return true
   }
 
   current(): Song | null {

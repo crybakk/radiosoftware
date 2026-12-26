@@ -44,6 +44,8 @@ export class Registratore {
   private problema: string | null = null
   private finito: Promise<void> | null = null
   private haAudio = false
+  /** Registrazione appena fermata: per un attimo prende ancora gli ultimi pezzi, che la finestra manda dopo lo stop. */
+  private coda: { proc: Proc; haAudio: boolean } | null = null
 
   constructor(d: RegistratoreDeps) {
     this.d = d
@@ -91,11 +93,15 @@ export class Registratore {
 
   pezzo(b: Buffer): void {
     const p = this.proc
-    if (!p?.stdin) return
     // il primo pezzo deve essere l'inizio del file WebM
-    if (!this.haAudio && (b.length < 4 || b.readUInt32BE(0) !== 0x1a45dfa3)) return
-    this.haAudio = true
-    p.stdin.write(b)
+    const inizio = b.length >= 4 && b.readUInt32BE(0) === 0x1a45dfa3
+    if (p && (this.haAudio || inizio)) {
+      this.haAudio = true
+      p.stdin?.write(b)
+    } else if (this.coda && (this.coda.haAudio || inizio)) {
+      this.coda.haAudio = true
+      this.coda.proc.stdin?.write(b)
+    }
   }
 
   /** Ferma la registrazione e aspetta che il file sia chiuso. */
@@ -106,15 +112,20 @@ export class Registratore {
     this.d.pezzi(false)
     if (!p || !file || inizio === null) return null
     this.proc = null
+    // tutto quello che serve di questa registrazione: intanto può cominciarne un'altra
+    const finito = this.finito
+    const coda = { proc: p, haAudio: this.haAudio }
+    this.coda = coda
     // gli ultimi pezzi arrivano dalla finestra dopo lo stop del MediaRecorder: un attimo di margine
     await new Promise((ok) => setTimeout(ok, 400))
+    if (this.coda === coda) this.coda = null
     try {
       p.stdin?.end()
     } catch {
       // già chiuso
     }
     const t = setTimeout(() => p.kill(), 10_000)
-    await this.finito
+    await finito
     clearTimeout(t)
     let byte = 0
     try {
@@ -122,7 +133,7 @@ export class Registratore {
     } catch {
       return null
     }
-    if (!this.haAudio || byte < 1000) return null
+    if (!coda.haAudio || byte < 1000) return null
     return { file, inizio, fine: Date.now(), byte }
   }
 
@@ -137,4 +148,16 @@ export class Registratore {
     }
     return { attiva: this.proc !== null, file: this.file, inizio: this.inizio, byte, problema: this.problema }
   }
+}
+
+/** Avvia la registrazione nella prima cartella che si può usare; null se nessuna va bene. */
+export function avviaDove(r: Pick<Registratore, 'avvia'>, cartelle: string[], titolo: string): string | null {
+  for (const c of new Set(cartelle)) {
+    try {
+      return r.avvia(c, titolo)
+    } catch (e) {
+      console.error(`registrazione non partita in ${c}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  return null
 }

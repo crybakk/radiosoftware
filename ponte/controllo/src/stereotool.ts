@@ -174,7 +174,12 @@ export function nomeDaStereoTool(file: string): string {
   return nomePulito(file.replace(/\.sts$/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim() + '.sts')
 }
 
-const nomePulito = (nome: string): string => nome.replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 100) || PRESET
+/** Nome del file nell'elenco: al massimo 100 caratteri, ma sempre con ".sts" in fondo (se no non comparirebbe più). */
+const nomePulito = (nome: string): string => {
+  const pulito = nome.replace(/[^\p{L}\p{N} ._()-]/gu, '')
+  const est = /\.sts$/i.exec(pulito)?.[0] ?? ''
+  return pulito.slice(0, pulito.length - est.length).slice(0, 100 - est.length) + est || PRESET
+}
 
 export function controllaPreset(nome: string, dati: Buffer): void {
   if (!/\.sts$/i.test(nome)) throw new Error('il preset di Stereo Tool è un file .sts')

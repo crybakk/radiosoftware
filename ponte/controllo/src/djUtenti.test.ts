@@ -1,6 +1,6 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DjUsers, MAX_TENTATIVI, newDjPassword, splitLogin, validDjName } from './djUtenti.ts'
 
@@ -52,5 +52,25 @@ describe('utenti DJ delle dirette esterne', () => {
   it('senza vecchio utente nessuno entra con la password vuota', async () => {
     const d = new DjUsers(file(), { user: 'esterna', password: '' })
     expect(await d.check('esterna', '')).toBeNull()
+  })
+})
+
+describe('DJ: richieste insieme e file rovinato', () => {
+  it('due richieste insieme con lo stesso nome: un DJ solo; eliminare mentre se ne crea un altro non lo perde', async () => {
+    const d = new DjUsers(file())
+    const r = await Promise.allSettled([d.add('marco'), d.add('Marco')])
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1)
+    const nuovo = d.add('anna')
+    d.remove('marco')
+    const pw = await nuovo
+    expect(d.list().map((x) => x.name)).toEqual(['anna'])
+    expect(await d.check('anna', pw)).toBe('anna')
+  })
+
+  it('file rovinato: una copia resta da parte', async () => {
+    const f = file()
+    writeFileSync(f, '{"djs": [{"name": "mar')
+    await new DjUsers(f).add('anna')
+    expect(readdirSync(dirname(f)).some((x) => x.includes('rovinato'))).toBe(true)
   })
 })

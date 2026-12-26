@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 26/12/2026, comandi premuti di fila, doppi clic e audio che si sovrappone: controllo generale e correzioni.
+**Ultimo aggiornamento:** 26/12/2026, RodeCaster acceso dopo la regia o staccato: torna da solo; titoli giusti dopo le dirette esterne; altre correzioni.
 
 ## Indice
 
@@ -1928,3 +1928,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 24/12/2026 | Server standalone: si può aggiungere una regia su PC in un secondo momento, portandosi dietro tutto, e tornare indietro |
 | 26/12/2026 | Controllo generale: STOP e AVANTI fermano anche il brano che sta già sfumando, comandi premuti di fila non si perdono; notiziario lento sostituito dopo 25 secondi; **Salta** e **Ferma** più sicuri nella diretta autonoma; player di Radio Esterna |
 | 26/12/2026 | Pannello e regia: i pulsanti rispondono sempre al primo clic, un doppio clic non salta due brani e non salva due volte; nelle puntate da rivedere titolo e taglio non si perdono più; **▶ Esegui ora** negli eventi chiede conferma |
+| 26/12/2026 | Terzo e quarto controllo: il RodeCaster spento o staccato si ricollega da solo; il titolo torna giusto dopo una diretta esterna; l'allarme silenzio resta finché l'audio non torna; i brani caricati con lo stesso nome non si sostituiscono; copia di sicurezza di Radio Esterna più sicura |

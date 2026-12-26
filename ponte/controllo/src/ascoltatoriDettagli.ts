@@ -11,7 +11,7 @@
  * si scollega; per l'HLS la sessione finisce quando il lettore smette di chiedere la playlist.
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { join } from 'node:path'
 import { botName, isBot } from './bot.ts'
@@ -178,7 +178,9 @@ export class Visitors {
 
   save(): void {
     if (!this.dirty) return
-    writeFileSync(this.file, JSON.stringify(Object.fromEntries(this.seen)))
+    // prima un file provvisorio: se manca la corrente a metà, tutti gli ascoltatori sembrerebbero nuovi
+    writeFileSync(`${this.file}.tmp`, JSON.stringify(Object.fromEntries(this.seen)))
+    renameSync(`${this.file}.tmp`, this.file)
     this.dirty = false
   }
 

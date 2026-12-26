@@ -231,8 +231,8 @@ export class Alarms {
     const siAggiorna = this.aggiornamento !== null
     if (!siAggiorna && !this.studioConnected && this.disconnectedAt != null && t - this.disconnectedAt >= this.config.disconnectedSeconds * 1000) {
       this.open('studio_scollegato')
-      // a regia scollegata il silenzio non ha senso come allarme separato
-      this.close('silenzio')
+      // con la musica di riserva il silenzio non ha senso come allarme separato; con un'esterna o la autonoma in onda sì
+      if (!this.onAirSource()) this.close('silenzio')
     }
     if (!siAggiorna && this.lastHeartbeat != null && t - this.lastHeartbeat >= this.config.heartbeatSeconds * 1000) {
       this.open('regia_muta')

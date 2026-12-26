@@ -55,6 +55,8 @@ import { filePagina, passaAlMotore, percorsoMotore } from './paginaMusica.ts'
 import { apiSchedule, azuracastPublic, isOldRadioPath, playlistText, sseMessage } from './paginePubblicheAzuracast.ts'
 import { creaCodice, indirizzoLocale } from './codiceCollegamento.ts'
 import { DjUsers } from './djUtenti.ts'
+import { scriviPezzo } from './ascoltoLento.ts'
+import { nomeLibero } from './nomeLibero.ts'
 import { Frequenza, indirizzoLimite, PerIndirizzo } from './limiti.ts'
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -373,7 +375,10 @@ auto.onChange = (st) => relay.setAuto(st)
 auto.onActive = (on, by) => {
   alarms.setAutonomous(on)
   // diretta autonoma fermata: il suo brano finisce qui
-  if (!on) playLog.end(['autonoma'])
+  if (!on) {
+    playLog.end(['autonoma'])
+    tornaTitoloRegia()
+  }
   const text = on
     ? `📻 Diretta autonoma avviata${by ? ` da ${by}` : ''}: il ponte suona la libreria del server al posto della regia.`
     : `🏠 Diretta autonoma fermata${by ? ` da ${by}` : ''}.`
@@ -403,6 +408,13 @@ const setNowPlaying = (s: Song): void => {
   const cur = nowPlaying.current()
   // il titolo parlato non è un brano: niente copertina (si usa quella del programma o il logo)
   if (cur && cur.source !== 'parlato') void covers.lookup(cur.artist, cur.title)
+}
+/** Brano che la regia sta suonando, anche mentre in onda c'è altro (null = si parla). */
+let branoDellaRegia: Song | null = null
+/** Finita un'esterna o la autonoma, o tornata la regia: il titolo torna quello del suo brano, se sta ancora suonando. */
+const tornaTitoloRegia = (): void => {
+  if (!branoDellaRegia || esternaSince !== null || auto.state().active || !alarms.status().studioConnected) return
+  if (nowPlaying.riprende(branoDellaRegia)) void covers.lookup(branoDellaRegia.artist, branoDellaRegia.title)
 }
 playLog.onAdd = (e) => {
   setNowPlaying({ artist: e.artist, title: e.title, duration: e.duration, at: Date.parse(e.at), source: e.source })
@@ -1384,14 +1396,16 @@ async function receiveFile(req: IncomingMessage, tmp: string, max: number, tooBi
   return size
 }
 
-async function saveUpload(req: IncomingMessage, file: string): Promise<string> {
+/** `nuovo`: un altro file con lo stesso nome non si sostituisce (vedi nomeLibero.ts). */
+async function saveUpload(req: IncomingMessage, file: string, nuovo = false): Promise<string> {
   const dir = dirname(file)
   await mkdir(dir, { recursive: true })
   // nome provvisorio unico: due caricamenti dello stesso file insieme non si mescolano
   const tmp = join(dir, `.${file.slice(dir.length + 1)}.${randomBytes(6).toString('hex')}.part`)
-  await receiveFile(req, tmp, MAX_UPLOAD_BYTES, 'file troppo grande (massimo 300 MB)')
-  await rename(tmp, file)
-  return file
+  const byte = await receiveFile(req, tmp, MAX_UPLOAD_BYTES, 'file troppo grande (massimo 300 MB)')
+  const dest = nuovo ? await nomeLibero(file, byte) : file
+  await rename(tmp, dest)
+  return dest
 }
 
 /** Mette nella libreria un file appena ricevuto; se non si riesce il file si toglie (niente file orfani). */
@@ -1677,6 +1691,7 @@ async function proxyAscolto(req: IncomingMessage, res: ServerResponse, mount: 'e
   const stop = new AbortController()
   const fine = (): void => stop.abort()
   req.on('close', fine)
+  res.on('close', fine)
   try {
     const r = await fetch(ASCOLTO_INTERNO[mount], { signal: stop.signal }).catch(() => null)
     if (!r?.ok || !r.body) {
@@ -1688,7 +1703,7 @@ async function proxyAscolto(req: IncomingMessage, res: ServerResponse, mount: 'e
     while (!stop.signal.aborted) {
       const { done, value } = await reader.read()
       if (done) break
-      if (!res.write(value)) await new Promise((ok) => res.once('drain', ok))
+      await scriviPezzo(res, value)
     }
     res.end()
   } catch {
@@ -1697,6 +1712,7 @@ async function proxyAscolto(req: IncomingMessage, res: ServerResponse, mount: 'e
   } finally {
     ascolti--
     req.off('close', fine)
+    res.off('close', fine)
     stop.abort()
   }
 }
@@ -1969,7 +1985,7 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       const name = safeName(url.searchParams.get('nome') ?? '')
       if (!name) return json(res, 400, { error: 'formato non supportato (mp3, m4a, aac, flac, ogg, opus, wav)' })
       needSpace(MUSIC_DIR)
-      const file = await saveUpload(req, join(UPLOAD_DIR, name))
+      const file = await saveUpload(req, join(UPLOAD_DIR, name), true)
       const t = await addUploaded(file)
       library.save()
       relay.setAuto(auto.state())
@@ -2354,15 +2370,15 @@ async function handlePublic(req: IncomingMessage, res: ServerResponse): Promise<
       // la regia non suona niente da 5 secondi: titolo parlato (programma e conduttore, o nome della radio)
       if (body.parlato === true) {
         spoken.setRegia(true)
+        branoDellaRegia = null
         await spoken.tick(spokenContext())
         return json(res, 200, { ok: true, ...spokenNow() })
       }
       spoken.setRegia(false)
       lastMetadata = { artist, title, at: new Date().toISOString() }
       // con la diretta esterna o la autonoma in onda la regia non si sente: il suo brano non è "in onda"
-      if (esternaSince === null && !auto.state().active) {
-        setNowPlaying({ artist, title, duration: Number(body.duration) || 0, at: Date.now(), source: 'regia' })
-      }
+      branoDellaRegia = { artist, title, duration: Number(body.duration) || 0, at: Date.now(), source: 'regia' }
+      if (esternaSince === null && !auto.state().active) setNowPlaying(branoDellaRegia)
       const r = await fetch(`${LIQUIDSOAP}/metadata`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2816,6 +2832,7 @@ function onLqEvent(kind: string, detail: string): void {
   if (kind === 'esterna_scollegata') spoken.esternaDisconnected()
   if (kind === 'studio_connesso') spoken.studioConnected()
   alarms.onEvent(kind, detail)
+  if (kind === 'esterna_scollegata' || kind === 'studio_connesso') tornaTitoloRegia()
   spokenTick()
 }
 

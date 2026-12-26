@@ -1,5 +1,6 @@
 import { ALL_MIX_STYLES, DEFAULT_DJ_LEVEL, DJ_LEVELS, MIX_STYLES, type DjLevel } from '../../core/djMix'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { unisciBozza } from './bozza'
 import type { Settings, Track } from '../../core/types'
 import type { NewsSource } from '../../core/news'
 import type { AggiornamentoStato } from '../../shared/api'
@@ -306,7 +307,12 @@ export function SettingsView({ radio }: { radio: Pick<Radio, 'settings' | 'saveS
   const setNews = (i: number, n: NewsSource | null): void =>
     setDraft({ ...draft, news: n ? draft.news.map((x, j) => (j === i ? n : x)) : draft.news.filter((_, j) => j !== i) })
 
-  useEffect(() => setDraft(radio.settings), [radio.settings])
+  const viste = useRef(radio.settings)
+  useEffect(() => {
+    const prima = viste.current
+    viste.current = radio.settings
+    setDraft((d) => unisciBozza(d, prima, radio.settings))
+  }, [radio.settings])
   useEffect(() => {
     if (!web) void listOutputDevices().then(setDevices)
   }, [web])
@@ -577,6 +583,8 @@ export function SettingsView({ radio }: { radio: Pick<Radio, 'settings' | 'saveS
               const v = Number.isFinite(clamp[n.key]) ? Number(clamp[n.key]) : Number(radio.settings[n.key])
               ;(clamp as unknown as Record<string, number>)[n.key] = Math.min(n.max, Math.max(n.min, Number.isFinite(v) ? v : n.min))
             }
+            // salvato tutto: si rilegge quello che la regia ha tenuto davvero
+            viste.current = draft
             await radio.saveSettings(clamp)
             setSaved(true)
           }}

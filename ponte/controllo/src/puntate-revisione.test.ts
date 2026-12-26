@@ -60,7 +60,8 @@ describe('registrazione delle puntate: revisione', () => {
       avvisa: (t) => void avvisi.push(t)
     })
     const giro = async (ok: () => boolean): Promise<void> => {
-      for (let i = 0; i < 2000 && !ok(); i++) await new Promise((r) => setImmediate(r))
+      // a tempo e non a giri: con il computer carico il disco può metterci più di qualche millisecondo
+      for (const fino = Date.now() + 10_000; Date.now() < fino && !ok(); ) await new Promise((r) => setImmediate(r))
       expect(ok()).toBe(true)
     }
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
