@@ -10,7 +10,7 @@
  */
 import { createSocket, type Socket } from 'node:dgram'
 import { lookup } from 'node:dns/promises'
-import { MediaStreamTrack, RTCPeerConnection, RTCRtpCodecParameters } from 'werift'
+import { GenericNack, MediaStreamTrack, RTCPeerConnection, RTCRtpCodecParameters, RtcpTransportLayerFeedback } from 'werift'
 import type { OpusCodec } from './opus.ts'
 import type { MicStatus } from './protocol.ts'
 import { Ricevitore } from './ricevitore.ts'
@@ -18,6 +18,8 @@ import { Ricevitore } from './ricevitore.ts'
 /** Una sessione WebRTC aperta con un browser. */
 export interface RtcSession {
   answer: string
+  /** Chiede di nuovo i pacchetti persi (solo con l'opzione rinvio). */
+  chiediRinvio?(ssrc: number, seqs: number[]): void
   close(): void
 }
 
@@ -267,6 +269,8 @@ export interface WeriftOptions {
   addresses: string[]
   /** Parametri Opus chiesti a chi manda (default: voce del pannello, fino a 128 kbit/s). */
   opus?: string
+  /** I pacchetti persi si possono chiedere di nuovo (NACK): lo dice al browser, che li tiene da parte. */
+  rinvio?: boolean
 }
 
 /** Voce del pannello e degli ospiti. */
@@ -296,6 +300,11 @@ export function checkOffer(sdp: string): void {
   if (media.length > 1 && !/^a=group:BUNDLE /m.test(sdp)) throw new Error('offerta audio non valida')
 }
 
+/** Aggiunge alla risposta la richiesta di tenere da parte i pacchetti e rimandarli (NACK): werift non la mette. */
+export function rispostaRinvio(sdp: string): string {
+  return sdp.replace(/^a=rtpmap:(\d+) opus\/48000\/2\r?\n/gim, (r, pt: string) => (new RegExp(`^a=rtcp-fb:${pt} nack\\s*$`, 'm').test(sdp) ? r : `${r}a=rtcp-fb:${pt} nack\r\n`))
+}
+
 export function weriftFactory(o: WeriftOptions): SessionFactory {
   return async (offerSdp, h, host) => {
     checkOffer(offerSdp)
@@ -316,7 +325,7 @@ export function weriftFactory(o: WeriftOptions): SessionFactory {
       iceAdditionalHostAddresses: await resolveAll(host ? [host, ...o.addresses] : o.addresses)
     })
     const ret = new MediaStreamTrack({ kind: 'audio' })
-    pc.addTransceiver(ret, { direction: 'sendrecv' })
+    const tr = pc.addTransceiver(ret, { direction: 'sendrecv' })
     pc.onTrack.subscribe((track) => {
       track.onReceiveRtp.subscribe((rtp) => h.onVoice(rtp.serialize()))
     })
@@ -347,9 +356,14 @@ export function weriftFactory(o: WeriftOptions): SessionFactory {
       throw new Error(`offerta del browser non valida: ${e instanceof Error ? e.message : String(e)}`)
     }
     return {
-      answer: pc.localDescription?.sdp ?? '',
+      answer: o.rinvio ? rispostaRinvio(pc.localDescription?.sdp ?? '') : (pc.localDescription?.sdp ?? ''),
       sendReturn: (pkt) => {
         if (pc.connectionState === 'connected') ret.writeRtp(pkt)
+      },
+      chiediRinvio: (ssrc, seqs) => {
+        if (!o.rinvio || pc.connectionState !== 'connected') return
+        const nack = new GenericNack({ senderSsrc: tr.receiver.rtcpSsrc, mediaSourceSsrc: ssrc, lost: seqs })
+        void tr.receiver.dtlsTransport.sendRtcp([new RtcpTransportLayerFeedback({ feedback: nack })]).catch(() => {})
       },
       close: () => {
         clearTimeout(guard)

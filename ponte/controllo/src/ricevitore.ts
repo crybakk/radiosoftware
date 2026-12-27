@@ -5,8 +5,10 @@
  * I pacchetti Opus arrivano dalla rete in disordine, in ritardo o mancanti. Qui:
  *   - si mettono in fila in un buffer che si allarga da solo quando la linea balla e si stringe piano
  *     quando torna buona (buffer adattivo, da 40 ms a 1 secondo);
- *   - un pacchetto perso si ricostruisce con la copia di riserva che Opus mette nel pacchetto dopo (FEC),
- *     o, se manca anche quella, con la ricostruzione di Opus (PLC);
+ *   - app Radio Esterna (27/12/2026): un pacchetto perso si chiede di nuovo (rinvio, NACK) e di solito arriva in
+ *     tempo; se la linea ne perde spesso il buffer cresce da solo quanto serve ad aspettarli, e poi torna piccolo;
+ *   - un pacchetto perso e non rimandato si ricostruisce con la copia di riserva che Opus mette nel pacchetto dopo
+ *     (FEC, c'è solo a qualità basse), o, se manca anche quella, con la ricostruzione di Opus (PLC);
  *   - l'audio esce con il passo regolare del server e si ricodifica in alta qualità verso Liquidsoap
  *     (sulla rete interna, dove non si perde niente);
  *   - si misura la linea, per l'indicatore verde/giallo/rosso.
@@ -47,6 +49,8 @@ export interface RicevitoreOpzioni {
   /** false nei test: il passo si dà a mano con tick(). */
   timer?: boolean
   bitrate?: number
+  /** Chiede di nuovo i pacchetti persi (numeri di sequenza RTP). Assente = niente rinvio (microfono e ospiti). */
+  rinvio?(ssrc: number, seqs: number[]): void
 }
 
 const FRAME = 960 // 20 ms a 48 kHz, quello che esce verso Liquidsoap
@@ -59,6 +63,16 @@ const STOP_MS = 300
 const ASSENTE_MS = 2000
 const FINESTRA_JITTER_MS = 10_000
 const SECONDI_STATISTICA = 5
+/** Un pacchetto che manca si aspetta un attimo (può essere solo fuori posto), poi si chiede. */
+const RINVIO_DOPO_MS = 10
+/** Oltre questo tempo un pacchetto mancante non serve più. */
+const RINVIO_MAX_MS = 1200
+const RINVIO_VOLTE = 8
+/** Dopo un'interruzione lunga si chiedono solo gli ultimi: gli altri arriverebbero tardi. */
+const RINVIO_ULTIMI = 50
+/** Il buffer cresce per i rinvii solo se in questo tempo ne sono serviti almeno RINVII_MIN (linea davvero cattiva). */
+const FINESTRA_RINVII_MS = 30_000
+const RINVII_MIN = 3
 const SSRC_USCITA = 0x52414449 // "RADI", come rtp.ts
 
 interface Pkt {
@@ -71,13 +85,14 @@ interface Secondo {
   ricevuti: number
   attesi: number
   fec: number
+  rinviati: number
   plc: number
   vuoti: number
   tardi: number
   usciti: number
 }
 
-const nuovoSecondo = (at: number): Secondo => ({ at, ricevuti: 0, attesi: 0, fec: 0, plc: 0, vuoti: 0, tardi: 0, usciti: 0 })
+const nuovoSecondo = (at: number): Secondo => ({ at, ricevuti: 0, attesi: 0, fec: 0, rinviati: 0, plc: 0, vuoti: 0, tardi: 0, usciti: 0 })
 
 /** Differenza con segno tra due numeri a 16 bit (sequenza RTP). */
 const diff16 = (a: number, b: number): number => ((((a - b) & 0xffff) + 0x8000) & 0xffff) - 0x8000
@@ -104,6 +119,16 @@ export class Ricevitore {
   private jitter: { at: number; rel: number }[] = []
   private ricalcolo = 0
   target = 120
+
+  // --- rinvio dei pacchetti persi ---
+  private readonly mancanti = new Map<number, { da: number; chiesto: number; volte: number }>()
+  private rinvii: { at: number; rel: number }[] = []
+  /** Quanto ci mette un pacchetto richiesto ad arrivare (ms). */
+  private giro = 100
+  /** Audio in fila visto negli ultimi pacchetti, al netto degli aggiustamenti fatti (ms). */
+  private fila: number[] = []
+  private aggiustato = 0
+  private daAggiusto = 0
 
   // --- uscita ---
   private playing = false
@@ -148,6 +173,8 @@ export class Ricevitore {
     this.aperto = false
     this.ferma()
     this.pkts.clear()
+    this.mancanti.clear()
+    this.rinvii = []
     this.ssrc = null
     if (this.timer) clearInterval(this.timer)
     this.timer = null
@@ -183,19 +210,34 @@ export class Ricevitore {
       this.hiTsRaw = ts
       this.next = -1
       this.jitter = []
+      this.mancanti.clear()
+      this.rinvii = []
       this.ferma()
     }
     const ext = this.hi + diff16(seq, this.hi & 0xffff)
     const extTs = this.hiTs + diff32(ts, this.hiTsRaw)
     if (ext > this.hi) {
       s.attesi += ext - this.hi
+      if (this.o.rinvio && this.codec) {
+        for (let m = Math.max(this.hi + 1, ext - RINVIO_ULTIMI); m < ext; m++) this.mancanti.set(m, { da: t, chiesto: 0, volte: 0 })
+      }
       this.hi = ext
       this.hiTs = extTs
       this.hiTsRaw = ts
     }
     this.ultimoArrivo = t
     s.ricevuti++
-    this.jitter.push({ at: t, rel: t - extTs / 48 })
+    const rel = t - extTs / 48
+    const m = this.mancanti.get(ext)
+    this.mancanti.delete(ext)
+    if (m?.volte) {
+      // rimandato: dice quanto bisogna aspettare i persi, non quanto balla la linea
+      this.rinvii.push({ at: t, rel })
+      if (m.volte === 1) this.giro = this.giro * 0.8 + (t - m.chiesto) * 0.2
+      s.rinviati++
+    } else {
+      this.jitter.push({ at: t, rel })
+    }
 
     if (!this.codec) {
       // senza libopus: come prima
@@ -223,6 +265,7 @@ export class Ricevitore {
     this.adatta(t)
     this.misura(t)
     if (!this.codec) return
+    this.chiedi(t)
     if (!this.playing) {
       if (!this.pkts.size) return
       const keys = [...this.pkts.keys()]
@@ -252,6 +295,24 @@ export class Ricevitore {
       this.usciti++
       this.pezzo(t)
     }
+  }
+
+  /** Chiede di nuovo i pacchetti che mancano, finché possono ancora arrivare in tempo. */
+  private chiedi(t: number): void {
+    if (!this.mancanti.size || this.ssrc === null) return
+    const seqs: number[] = []
+    for (const [ext, m] of this.mancanti) {
+      if (t - m.da > RINVIO_MAX_MS) {
+        this.mancanti.delete(ext)
+        continue
+      }
+      // la prima richiesta si fa sempre (così si impara quanto ci mette), le altre solo se serve ancora
+      if (m.volte ? ext < this.next || m.volte >= RINVIO_VOLTE || t - m.chiesto < Math.max(40, this.giro * 1.25) : t - m.da < RINVIO_DOPO_MS) continue
+      m.volte++
+      m.chiesto = t
+      seqs.push(ext & 0xffff)
+    }
+    if (seqs.length) this.o.rinvio!(this.ssrc, seqs)
   }
 
   /** Un pezzo da 20 ms verso Liquidsoap. */
@@ -302,6 +363,10 @@ export class Ricevitore {
       const n = dec.samples(p.data) || this.campioniPacchetto
       this.campioniPacchetto = n
       const pcm = dec.decode(p.data, n)
+      if (this.o.rinvio) {
+        this.metti(this.aggiusta(pcm, t))
+        return true
+      }
       // troppo ritardo accumulato (la linea è tornata buona): si salta un pezzo, meglio se silenzioso
       if (this.troppo(t) && (silenzioso(pcm) || t - this.troppoDa > 3000)) {
         this.troppoDa = t
@@ -315,7 +380,9 @@ export class Ricevitore {
       const q = this.pkts.get(this.next + 1)
       this.next++
       if (q) {
-        s.fec++
+        // senza la copia di riserva nel pacchetto dopo, Opus inventa: è un buco, anche se piccolo
+        if (dec.riserva(q.data)) s.fec++
+        else s.plc++
         this.metti(dec.decode(q.data, this.campioniPacchetto, true))
       } else {
         s.plc++
@@ -342,6 +409,34 @@ export class Ricevitore {
     this.fifoLen += pcm.length / CHANNELS
   }
 
+  /**
+   * Porta l'audio in fila alla misura giusta senza che si senta: ogni tanto ripete o toglie un periodo dell'onda
+   * (5-12 ms). Serve quando la linea diventa cattiva (bisogna aspettare i rinvii) e quando torna buona.
+   */
+  private aggiusta(pcm: Int16Array, t: number): Int16Array {
+    const inFila = (this.hi - this.next + 1) * (this.campioniPacchetto / 48) + this.fifoLen / 48
+    this.fila.push(inFila - this.aggiustato)
+    if (this.fila.length > 25) this.fila.shift()
+    if (++this.daAggiusto < 3 || this.fila.length < 10) return pcm
+    // il massimo di mezzo secondo: i pacchetti arrivati in ritardo non contano
+    const vera = Math.max(...this.fila) + this.aggiustato
+    let out = pcm
+    if (vera < this.target - 10) {
+      this.troppoDa = 0
+      out = allunga(pcm)
+    } else if (vera > this.target + 60) {
+      this.troppoDa ||= t
+      if (t - this.troppoDa > 1000) out = accorcia(pcm)
+    } else {
+      this.troppoDa = 0
+    }
+    if (out !== pcm) {
+      this.aggiustato += (out.length - pcm.length) / CHANNELS / 48
+      this.daAggiusto = 0
+    }
+    return out
+  }
+
   /** In fila c'è più audio di quanto serve, da almeno un secondo. */
   private troppo(t: number): boolean {
     const inFila = this.pkts.size * (this.campioniPacchetto / 48)
@@ -361,6 +456,8 @@ export class Ricevitore {
     this.fifo = []
     this.fifoLen = 0
     this.vuotoDa = 0
+    this.fila = []
+    this.aggiustato = 0
   }
 
   /** Buffer giusto per la linea: il 95% dei pacchetti deve arrivare in tempo. Su presto, giù piano. */
@@ -373,7 +470,13 @@ export class Ricevitore {
     for (const j of this.jitter) base = Math.min(base, j.rel)
     const d = this.jitter.map((j) => j.rel - base).sort((a, b) => a - b)
     const p95 = d[Math.floor(d.length * 0.95)]
-    const voluto = Math.max(MIN_MS, Math.min(MAX_MS, p95 + 2 * FRAME_MS))
+    let serve = p95 + 2 * FRAME_MS
+    while (this.rinvii.length && t - this.rinvii[0].at > FINESTRA_RINVII_MS) this.rinvii.shift()
+    if (this.rinvii.length >= RINVII_MIN) {
+      const r = this.rinvii.map((x) => x.rel - base).sort((a, b) => a - b)
+      serve = Math.max(serve, r[Math.floor(r.length * 0.95)] + 2 * FRAME_MS)
+    }
+    const voluto = Math.max(MIN_MS, Math.min(MAX_MS, serve))
     this.target = voluto > this.target ? voluto : this.target * 0.85 + voluto * 0.15
   }
 
@@ -399,7 +502,7 @@ export class Ricevitore {
     const usciti = sum('usciti')
     // senza libopus la perdita sulla rete è anche quello che si sente
     const perdita = this.codec
-      ? (100 * (sum('fec') + sum('plc') + sum('tardi'))) / Math.max(1, usciti)
+      ? (100 * (sum('rinviati') + sum('fec') + sum('plc') + sum('tardi'))) / Math.max(1, usciti)
       : (100 * Math.max(0, attesi - ricevuti)) / Math.max(1, attesi)
     const buchi = this.codec ? (100 * (sum('plc') + sum('vuoti'))) / Math.max(1, usciti) : perdita
     return valutaLinea({
@@ -454,6 +557,61 @@ export class LineaArrivi {
     for (let i = 1; i < a.length; i++) gap(a[i] - a[i - 1])
     if (a.length) gap(t - a[a.length - 1])
     return valutaLinea({ perdita: (100 * fatica) / 5000, buchi: (100 * buchi) / 5000, ritardo: 0, assente: !ultimo || t - ultimo > ASSENTE_MS })
+  }
+}
+
+/** Periodo dell'onda (240-600 campioni) con cui il pezzo si può ripetere o accorciare senza scalini. */
+function periodo(pcm: Int16Array, sfuma: number): number {
+  let meglio = 240
+  let max = -Infinity
+  for (let l = 240; l <= 600; l += 2) {
+    let xy = 0
+    let yy = 1
+    for (let i = 0; i < sfuma; i += 3) {
+      const a = pcm[2 * i] + pcm[2 * i + 1]
+      const b = pcm[2 * (i + l)] + pcm[2 * (i + l) + 1]
+      xy += a * b
+      yy += b * b
+    }
+    const c = xy / Math.sqrt(yy)
+    if (c > max) {
+      max = c
+      meglio = l
+    }
+  }
+  return meglio
+}
+
+const SFUMA = 360
+
+/** Lo stesso pezzo con un periodo in più. */
+export function allunga(pcm: Int16Array): Int16Array {
+  if (pcm.length !== FRAME * CHANNELS) return pcm
+  const l = periodo(pcm, SFUMA)
+  const out = new Int16Array(pcm.length + l * CHANNELS)
+  out.set(pcm.subarray(0, l * CHANNELS))
+  sfuma(out, l, pcm, l, 0)
+  out.set(pcm.subarray(SFUMA * CHANNELS), (l + SFUMA) * CHANNELS)
+  return out
+}
+
+/** Lo stesso pezzo con un periodo in meno. */
+export function accorcia(pcm: Int16Array): Int16Array {
+  if (pcm.length !== FRAME * CHANNELS) return pcm
+  const l = periodo(pcm, SFUMA)
+  const out = new Int16Array(pcm.length - l * CHANNELS)
+  sfuma(out, 0, pcm, 0, l)
+  out.set(pcm.subarray((l + SFUMA) * CHANNELS), SFUMA * CHANNELS)
+  return out
+}
+
+/** Passa piano dal pezzo che comincia in "da" a quello che comincia in "a" (posizioni in campioni). */
+function sfuma(out: Int16Array, dove: number, pcm: Int16Array, da: number, a: number): void {
+  for (let i = 0; i < SFUMA; i++) {
+    const w = (i + 0.5) / SFUMA
+    for (let c = 0; c < CHANNELS; c++) {
+      out[(dove + i) * CHANNELS + c] = Math.round(pcm[(da + i) * CHANNELS + c] * (1 - w) + pcm[(a + i) * CHANNELS + c] * w)
+    }
   }
 }
 

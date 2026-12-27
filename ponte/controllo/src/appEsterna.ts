@@ -241,6 +241,7 @@ export class AppEsterna {
       ? new Ricevitore({
           codec: d.rtc.codec,
           send: (pkt) => d.rtc!.sendAudio(pkt),
+          rinvio: (ssrc, seqs) => this.conn?.rtc?.chiediRinvio?.(ssrc, seqs),
           onLinea: (l) => this.rtcLinea(l),
           now: this.now,
           timer: d.rtc.timer

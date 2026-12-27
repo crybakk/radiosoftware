@@ -18,6 +18,8 @@ export interface OpusDecoder {
   decode(data: Buffer | null, samples: number, fec?: boolean): Int16Array
   /** Campioni per canale di un pacchetto (0 se non valido). */
   samples(data: Buffer): number
+  /** Il pacchetto porta davvero la copia di riserva (FEC) di quello prima? */
+  riserva(data: Buffer): boolean
   close(): void
 }
 
@@ -33,6 +35,22 @@ export interface OpusCodec {
 }
 
 const NAMES = ['libopus.so.0', 'libopus.so', 'libopus.0.dylib', 'opus.dll']
+
+/**
+ * La copia di riserva (FEC) c'è solo nei pacchetti "voce" di Opus (SILK o misti), e solo se il codificatore l'ha
+ * messa. Alle qualità alte (musica, 160 kbit/s) Opus usa CELT, che non ce l'ha mai: chiedendola, il decodificatore
+ * inventa l'audio senza dirlo. (opus_packet_has_lbrr c'è solo nelle libopus recenti: qui si guardano i bit.)
+ */
+export function conRiserva(data: Buffer): boolean {
+  if (data.length < 2 || data[0] & 0x80) return false // da 16 in su: CELT
+  if (data[0] & 0x03) return false // più pezzi nello stesso pacchetto: i browser non li mandano
+  const config = data[0] >> 3
+  const durata = config < 12 ? [10, 20, 40, 60][config & 3] : [10, 20][config & 1]
+  const pezzi = Math.max(1, durata / 20)
+  // per ogni canale: un bit "c'è voce" per pezzo, poi il bit della copia di riserva
+  const bit = (n: number): boolean => ((data[1] >> (7 - n)) & 1) === 1
+  return bit(pezzi) || ((data[0] & 0x04) !== 0 && bit(2 * pezzi + 1))
+}
 
 /** Carica libopus; null se non c'è (il ricevitore passa i pacchetti come prima). */
 export function loadOpus(names: string[] = NAMES): OpusCodec | null {
@@ -72,6 +90,7 @@ export function loadOpus(names: string[] = NAMES): OpusCodec | null {
           const n = nbSamples(data, data.length, RATE)
           return n > 0 ? n : 0
         },
+        riserva: conRiserva,
         close() {
           if (st) decDestroy(st)
           st = null
