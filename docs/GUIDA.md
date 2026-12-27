@@ -6,7 +6,7 @@ volta sola) è più in fondo.
 La guida si apre anche **dentro la regia** (scheda **Guida**) e **nel pannello** dal telefono (menu **☰** →
 **📖 Guida**). I numeri gialli sulle immagini corrispondono ai numeri nel testo.
 
-**Ultimo aggiornamento:** 26/12/2026, eventi **Una volta sola**, in un giorno preciso.
+**Ultimo aggiornamento:** 27/12/2026, **Radio Esterna** salta molto meno quando il 4G è debole.
 
 ## Indice
 
@@ -1939,3 +1939,4 @@ indirizzo, il pannello blocca i tentativi per un minuto.
 | 26/12/2026 | Terzo e quarto controllo: il RodeCaster spento o staccato si ricollega da solo; il titolo torna giusto dopo una diretta esterna; l'allarme silenzio resta finché l'audio non torna; i brani caricati con lo stesso nome non si sostituiscono; copia di sicurezza di Radio Esterna più sicura |
 | 26/12/2026 | Durante jingle, spot e annunci vocali va in onda il **titolo di quando si parla**, non più quello della canzone di prima |
 | 26/12/2026 | Eventi **Una volta sola**: partono in un giorno preciso e non si ripetono (regia e pannello) |
+| 27/12/2026 | **Radio Esterna** con il 4G debole: i pezzi di audio persi si rimandano da soli e in onda si sentono molti meno salti; in cambio, solo quando la linea è cattiva, la voce arriva fino a un secondo più tardi |

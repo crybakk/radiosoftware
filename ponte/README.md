@@ -254,6 +254,15 @@ libopus della libreria di sistema): buffer anti-scatti che si regola da solo (40
 la linea), pacchetti persi ricostruiti con la copia di riserva di Opus (FEC) o con la ricostruzione di Opus, audio
 ricodificato a 256 kbit/s verso Liquidsoap. Il ricevitore misura la linea: pallino verde/giallo/rosso in pannello,
 regia, pagina dell'ospite e app. Anche i ritorni in cuffia hanno la FEC. Nessuna impostazione.
+La copia di riserva c'è solo quando Opus lavora in modo "voce" (qualità basse o linea molto cattiva): a 160 kbit/s
+quasi mai, quindi un pezzo ricostruito senza copia conta come buco nel pallino della linea.
+
+**Rinvio dei pacchetti persi (27/12/2026, solo app Radio Esterna).** Il ricevitore chiede di nuovo i pacchetti che
+mancano (RTCP NACK; il motore dell'app li tiene da parte e li rimanda, senza aggiornare l'app). Se in 30 secondi ne
+servono almeno 3 il buffer cresce quanto basta ad aspettarli (fino a 1 s), allungando l'audio di pochi millisecondi
+alla volta; con la linea buona torna piccolo da solo. Misure con una linea 4G simulata (app a 160 kbit/s, Electron 45):
+buchi dall'1,8% a quasi 0 con il 2% di perdite, dal 6,4% allo 0,7% con il 6%, dal 9% all'1,9% con il 12%; dati in
+più dal 2 al 14%. La doppia copia (RED) raddoppiava quasi i dati (+90%) e recuperava molto meno.
 
 **App Radio Esterna in WebRTC.** L'app prova prima il WebRTC (stesse porte `WEBRTC_PORTE`); l'audio pulito va a
 Liquidsoap sulla 41050 (ingresso `app_rtp`, che ha la precedenza sull'ingresso HTTPS 9011) e il ritorno in cuffia

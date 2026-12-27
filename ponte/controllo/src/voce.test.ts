@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkOffer, VoiceHub, type RtcSessionHandlers } from './voce.ts'
+import { checkOffer, rispostaRinvio, VoiceHub, type RtcSessionHandlers } from './voce.ts'
 import { Relay, type Peer } from './relay.ts'
 
 function setup(liquidsoapOk = true) {
@@ -230,5 +230,14 @@ describe('offerta del browser', () => {
     expect(() => checkOffer(head(10) + Array.from({ length: 10 }, (_, i) => audio(i)).join(''))).toThrow()
     expect(() => checkOffer('v=0\r\n' + audio(0) + audio(1))).toThrow()
     expect(() => checkOffer('v=0\r\n')).toThrow()
+  })
+})
+
+describe('rinvio dei pacchetti persi', () => {
+  it('la risposta dice al browser di tenere da parte i pacchetti (una volta sola)', () => {
+    const sdp = 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 stereo=1\r\n'
+    const r = rispostaRinvio(sdp)
+    expect(r).toContain('a=rtpmap:111 opus/48000/2\r\na=rtcp-fb:111 nack\r\na=fmtp:111')
+    expect(rispostaRinvio(r)).toBe(r)
   })
 })

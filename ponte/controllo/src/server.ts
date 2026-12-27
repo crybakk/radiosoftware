@@ -470,7 +470,7 @@ const appEsterna = new AppEsterna({
   // audio dell'app in WebRTC: a Liquidsoap sulla 41050, ritorno in cuffia da Liquidsoap sulla 41060 (rete interna)
   rtc: APP_PASSWORD
     ? {
-        factory: weriftFactory({ ...rtcOptions, opus: OPUS_APP }),
+        factory: weriftFactory({ ...rtcOptions, opus: OPUS_APP, rinvio: true }),
         codec,
         sendAudio: (pkt) => appSockets?.sendVoice(pkt)
       }
